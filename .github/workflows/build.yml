@@ -64,7 +64,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates curl python3 mmdebstrap \
-            debian-archive-keyring dosfstools mtools e2fsprogs fdisk xz-utils
+            debian-archive-keyring gpg dosfstools mtools e2fsprogs fdisk xz-utils
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:

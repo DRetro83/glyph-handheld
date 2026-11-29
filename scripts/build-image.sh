@@ -59,6 +59,7 @@ MIRROR="http://deb.debian.org/debian"
 COMP="main contrib non-free non-free-firmware"
 mmdebstrap --arch=arm64 --variant=apt --components="$COMP" \
   --include="$(IFS=,; echo "${PKGS[*]}")" \
+  --customize-hook='mkdir -p "$1/tmp/glyph"' \
   --customize-hook="sync-in '$W/stage' /tmp/glyph" \
   --customize-hook='chroot "$1" /bin/bash /tmp/glyph/setup-in-chroot.sh' \
   --customize-hook='rm -rf "$1/tmp/glyph"' \
