@@ -1,0 +1,9 @@
+#!/bin/sh
+# First start: make the root partition fill the whole SD card.
+set -e
+ROOT=$(findmnt -no SOURCE /)
+DISK=/dev/$(lsblk -no PKNAME "$ROOT")
+PART=$(cat "/sys/class/block/$(basename "$ROOT")/partition")
+growpart "$DISK" "$PART" || true
+resize2fs "$ROOT"
+systemctl disable glyph-grow-root.service

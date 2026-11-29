@@ -1,0 +1,80 @@
+# Glyph handheld
+
+**Debian 13 + the ROCKNIX kernel + [Glyph](https://github.com/DRetro83/glyph), on an SD card, for Qualcomm handhelds.**
+
+ROCKNIX gives the hardware support: its kernel, patches, devicetrees and firmware.
+Debian gives a normal system with `apt`. Glyph is the desktop on top.
+Nothing of ROCKNIX's own system is used.
+
+> **Status: first test builds.** The image is built automatically but has not
+> been started on a device yet. Expect things to be missing.
+
+## Devices
+
+| Device | SoC | File |
+|---|---|---|
+| Retroid Pocket 6 | SM8550 (Snapdragon 8 Gen 2) | `devices/rp6.conf` |
+
+## How it starts
+
+The handheld's own bootloader (ABL) is replaced by **[OpenABL](https://github.com/OpenHandheldCollective/OpenABL)**,
+the same one ROCKNIX uses. OpenABL reads the boot entry on the SD card
+(`\loader\entries\glyph.conf`) and starts the kernel with the device's devicetree.
+Android on the internal storage keeps working (Volume Up at power-on).
+
+If ROCKNIX already runs from an SD card on your device, OpenABL is already
+installed: just write this image to an SD card instead.
+
+Otherwise, install OpenABL the way ROCKNIX describes it (back up your ABL first).
+
+## Use it
+
+1. Download `glyph-handheld-rp6-DATE.img.xz` from the release **rp6**.
+2. Write it to an SD card (Raspberry Pi Imager, balenaEtcher, or `xzcat … | sudo dd of=/dev/sdX bs=4M`).
+3. Put the card in and power on. The first start makes the system fill the card.
+
+Glyph starts by itself as the user **glyph**, password **glyph** (for `sudo` and
+the lock screen). Change it: `passwd`.
+
+## To test on the device
+
+- [ ] it starts at all (OpenABL finds the entry, the kernel finds the root partition)
+- [ ] the screen turned the right way (`screen_DSI-1` in `~/.config/glyph/glyph.conf`, or Settings → Display)
+- [ ] GPU: `glxinfo -B` / `vulkaninfo --summary` show the Adreno 740
+- [ ] touch, Wi-Fi, Bluetooth, sound (speakers, headphones), brightness, battery
+- [ ] the gamepad (`evtest`); as mouse and keys on the desktop: still to be done
+- [ ] suspend and wake up
+
+## Build it yourself
+
+On GitHub: **Actions → build → Run workflow**. Locally on Debian 13 (arm64, or a PC with cross tools):
+
+```bash
+scripts/fetch-rocknix.sh SM8550        # ROCKNIX's kernel parts, at the commit in rocknix.lock
+scripts/build-kernel.sh SM8550         # -> work/out/linux-image-*.deb
+sudo scripts/build-image.sh rp6        # -> work/out/glyph-handheld-rp6-*.img.xz
+```
+
+## How it is put together
+
+| Part | Where it comes from |
+|---|---|
+| Kernel 7.3.5 | kernel.org, with ROCKNIX's patches applied in ROCKNIX's order |
+| Kernel config, devicetrees | ROCKNIX `projects/ROCKNIX/devices/SM8550` (no built-in initramfs) |
+| Firmware | Debian's `firmware-qcom-soc`, `firmware-atheros` + ROCKNIX `extra-firmware` |
+| Gamepad maps, hwdb | ROCKNIX `devices/SM8550/filesystem` |
+| System | Debian 13 (trixie) arm64, Mesa from backports when newer |
+| Desktop | `glyph-desktop` and `labwc-glyph` (arm64) from the Glyph releases |
+| Sign-in | greetd: Glyph starts by itself for the user glyph |
+| Boot | a FAT partition `glyph-boot` (kernel, devicetrees, boot entry) and an ext4 partition `glyph-root` |
+
+A new kernel installed with `apt` lands on the boot partition by itself
+(`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
+
+**Another device** with a chip ROCKNIX supports: add `devices/NAME.conf` with its
+SoC, devicetree and screen.
+
+## Licences
+
+The scripts here: GPL-3.0, like Glyph. The kernel and ROCKNIX's patches: GPL-2.0.
+Firmware files keep their own (often non-free) licences.

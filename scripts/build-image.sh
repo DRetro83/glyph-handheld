@@ -1,0 +1,93 @@
+#!/bin/bash
+# Build an SD card image: Debian 13 (arm64) + the ROCKNIX kernel + Glyph.
+#   sudo scripts/build-image.sh DEVICE        (for example rp6)
+# Needs: work/out/linux-image-*.deb (scripts/build-kernel.sh), mmdebstrap,
+# dosfstools, mtools, e2fsprogs, fdisk, xz-utils, curl. On a PC (not arm64)
+# also qemu-user-static and binfmt-support.
+# Result: work/out/glyph-handheld-DEVICE-DATE.img.xz
+set -euo pipefail
+export LC_ALL=C
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+DEVICE=${1:?usage: build-image.sh DEVICE}
+CONF="$HERE/devices/$DEVICE.conf"
+[ -f "$CONF" ] || { echo "no devices/$DEVICE.conf" >&2; exit 1; }
+. "$CONF"
+. "$HERE/rocknix.lock"
+[ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+
+OUT="$HERE/work/out"
+W="$HERE/work/image-$DEVICE"
+rm -rf "$W"; mkdir -p "$W/stage/debs" "$W/stage/firmware"
+
+# 1. what goes into the system besides Debian
+ls "$OUT"/linux-image-*.deb >/dev/null || { echo "no kernel in work/out (run build-kernel.sh $SOC)" >&2; exit 1; }
+cp "$OUT"/linux-image-*.deb "$W/stage/debs/"
+
+asset() {   # asset RELEASE PATTERN -> download URL of the newest matching asset
+  curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+    "https://api.github.com/repos/DRetro83/glyph/releases/tags/$1" |
+    python3 -c 'import json,re,sys; a=[x for x in json.load(sys.stdin)["assets"] if re.fullmatch(sys.argv[1], x["name"])]; a.sort(key=lambda x: x["updated_at"]); print(a[-1]["browser_download_url"])' "$2"
+}
+curl -fsSL -o "$W/stage/debs/glyph-desktop.deb" "$(asset glyph-desktop 'glyph-desktop_.*_all\.deb')"
+curl -fsSL -o "$W/stage/debs/labwc-glyph.deb" "$(asset labwc-glyph 'labwc_.*\+glyph[0-9]+_arm64\.deb')"
+
+curl -fsSL -o "$W/extra-firmware.tar.gz" "https://github.com/ROCKNIX/extra-firmware/archive/$EXTRA_FIRMWARE_COMMIT.tar.gz"
+echo "$EXTRA_FIRMWARE_SHA256  $W/extra-firmware.tar.gz" | sha256sum -c -
+tar -C "$W" -xzf "$W/extra-firmware.tar.gz"
+cp -a "$W/extra-firmware-$EXTRA_FIRMWARE_COMMIT/$SOC/." "$W/stage/firmware/"
+
+# ROCKNIX's files for this SoC (inputplumber gamepad maps, udev hwdb)
+[ -d "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" ] &&
+  cp -a "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" "$W/stage/rocknix-files"
+
+cp -a "$HERE/rootfs" "$W/stage/rootfs"
+cp "$CONF" "$W/stage/glyph-handheld.conf"
+cp "$HERE/scripts/setup-in-chroot.sh" "$W/stage/"
+
+# 2. Debian 13 with what a handheld desktop needs
+PKGS=(
+  systemd-sysv udev dbus dbus-user-session polkitd sudo locales console-setup keyboard-configuration
+  systemd-timesyncd systemd-zram-generator kmod linux-base
+  network-manager wpasupplicant iw rfkill wireless-regdb bluez ca-certificates curl
+  pipewire-audio wireplumber alsa-ucm-conf alsa-utils
+  libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers
+  firmware-qcom-soc firmware-atheros firmware-misc-nonfree
+  greetd cloud-guest-utils e2fsprogs dosfstools exfatprogs ntfs-3g
+  python3 xdg-utils fonts-dejavu-core less nano
+)
+MIRROR="http://deb.debian.org/debian"
+COMP="main contrib non-free non-free-firmware"
+mmdebstrap --arch=arm64 --variant=apt --components="$COMP" \
+  --include="$(IFS=,; echo "${PKGS[*]}")" \
+  --customize-hook="sync-in '$W/stage' /tmp/glyph" \
+  --customize-hook='chroot "$1" /bin/bash /tmp/glyph/setup-in-chroot.sh' \
+  --customize-hook='rm -rf "$1/tmp/glyph"' \
+  trixie "$W/rootfs" \
+  "deb $MIRROR trixie $COMP" \
+  "deb $MIRROR trixie-updates $COMP" \
+  "deb $MIRROR trixie-backports $COMP" \
+  "deb http://security.debian.org/debian-security trixie-security $COMP"
+
+# 3. the SD card image: a FAT boot partition for OpenABL, then the system
+BOOT_MB=512
+ROOT_MB=$(( $(du -sm --exclude=./boot/efi "$W/rootfs" | cut -f1) * 12 / 10 + 1024 ))
+truncate -s ${BOOT_MB}M "$W/boot.img"
+mkfs.vfat -F 32 -n GLYPH-BOOT "$W/boot.img" >/dev/null
+mcopy -s -i "$W/boot.img" "$W/rootfs/boot/efi/"* ::
+find "$W/rootfs/boot/efi" -mindepth 1 -delete
+mkfs.ext4 -q -L glyph-root -d "$W/rootfs" "$W/root.img" ${ROOT_MB}M
+
+IMG="$W/glyph-handheld-$DEVICE-$(date -u +%Y%m%d).img"
+truncate -s $(( 1 + BOOT_MB + ROOT_MB + 1 ))M "$IMG"
+sfdisk -q "$IMG" <<EOF
+label: gpt
+start=1MiB, size=${BOOT_MB}MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=glyph-boot
+start=$(( 1 + BOOT_MB ))MiB, size=${ROOT_MB}MiB, type=B921B045-1DF0-41C3-AF44-4C6F280D3FAE, name=glyph-root
+EOF
+dd if="$W/boot.img" of="$IMG" bs=1M seek=1 conv=notrunc status=none
+dd if="$W/root.img" of="$IMG" bs=1M seek=$(( 1 + BOOT_MB )) conv=notrunc status=none
+sfdisk -l "$IMG"
+
+xz -T0 -6 -f "$IMG"
+mv "$IMG.xz" "$OUT/"
+ls -la "$OUT"

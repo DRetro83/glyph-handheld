@@ -1,0 +1,2 @@
+PARTLABEL=glyph-root  /          ext4  defaults,noatime,commit=60  0  1
+PARTLABEL=glyph-boot  /boot/efi  vfat  umask=0077,shortname=winnt   0  2

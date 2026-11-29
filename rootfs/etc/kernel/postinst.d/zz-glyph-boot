@@ -1,0 +1,3 @@
+#!/bin/sh
+# A kernel was installed: put it on the boot partition for OpenABL.
+exec /usr/sbin/glyph-boot-update "$1"

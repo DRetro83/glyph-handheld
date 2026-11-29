@@ -1,0 +1,102 @@
+# Builds the Glyph handheld image: the ROCKNIX kernel as Debian packages, then
+# Debian 13 + Glyph on an SD card image, and puts it on the release "DEVICE".
+# Everything runs on GitHub's arm64 runners, so nothing is cross-compiled.
+name: build
+
+on:
+  push:
+    paths:
+      - "devices/**"
+      - "rootfs/**"
+      - "scripts/**"
+      - "rocknix.lock"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  DEVICE: rp6
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    outputs:
+      soc: ${{ steps.dev.outputs.soc }}
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl rsync cpio kmod xz-utils python3 \
+            build-essential bc bison flex libssl-dev libelf-dev libdw-dev debhelper wireless-regdb
+      - uses: actions/checkout@v4
+      - id: dev
+        run: . devices/$DEVICE.conf && echo "soc=$SOC" >> "$GITHUB_OUTPUT"
+      - name: Kernel from an earlier build, when nothing changed
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: work/out
+          key: kernel-${{ steps.dev.outputs.soc }}-${{ hashFiles('rocknix.lock', 'scripts/build-kernel.sh', 'scripts/fetch-rocknix.sh') }}
+      - name: ROCKNIX's kernel parts
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/fetch-rocknix.sh ${{ steps.dev.outputs.soc }}
+      - name: Build the kernel
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          scripts/build-kernel.sh ${{ steps.dev.outputs.soc }} > kernel.log 2>&1 || { tail -80 kernel.log; exit 1; }
+          grep -E 'applying|ROCKNIX patches' kernel.log | head -3; tail -15 kernel.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel
+          path: work/out/linux-image-*.deb
+
+  image:
+    needs: kernel
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl python3 mmdebstrap \
+            debian-archive-keyring dosfstools mtools e2fsprogs fdisk xz-utils
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel
+          path: work/out
+      - name: ROCKNIX's files for this device
+        run: scripts/fetch-rocknix.sh ${{ needs.kernel.outputs.soc }}
+      - name: Build the image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/build-image.sh $DEVICE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: work/out/glyph-handheld-*.img.xz
+          compression-level: 0
+
+  release:
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+          path: out
+      - name: Publish to the release "${{ env.DEVICE }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -la out
+          gh release view "$DEVICE" >/dev/null 2>&1 || \
+            gh release create "$DEVICE" --prerelease --title "Glyph handheld: $DEVICE (test build)" \
+              --notes "Debian 13 + the ROCKNIX kernel + Glyph, as an SD card image. Built automatically; not tested on a device yet. See the README for how to start it."
+          gh release upload "$DEVICE" out/* --clobber

@@ -1,0 +1,15 @@
+# What is taken from ROCKNIX, pinned so a build is the same every time.
+# To follow ROCKNIX: change these, build, test on the device.
+
+# github.com/ROCKNIX/distribution: kernel config, patches and devicetrees
+ROCKNIX_COMMIT=e1ccfe503e722df800d8d5cc47280d4f9916739b
+
+# the kernel ROCKNIX uses for SM8550 (projects/ROCKNIX/packages/linux/package.mk)
+KERNEL_VERSION=7.3.5
+KERNEL_SHA256=8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990
+# extra patch folders for this kernel version (PKG_PATCH_DIRS)
+KERNEL_PATCH_DIRS="mainline SM8550 default 7.3"
+
+# github.com/ROCKNIX/extra-firmware: device firmware (projects/ROCKNIX/packages/linux-firmware/extra-firmware)
+EXTRA_FIRMWARE_COMMIT=8834a0c80f5b24fee5ed9e18c1560dc48a6f1bd9
+EXTRA_FIRMWARE_SHA256=00dcd41f961a8caa5e33a6a9194591a53d835c93df8b60dcd99716ec1524763d

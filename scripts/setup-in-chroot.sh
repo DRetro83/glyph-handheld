@@ -1,0 +1,58 @@
+#!/bin/bash
+# Runs inside the new system while build-image.sh builds it.
+set -euxo pipefail
+G=/tmp/glyph
+export DEBIAN_FRONTEND=noninteractive
+. $G/glyph-handheld.conf
+
+# 1. our own files: boot entry helper, first-start resize, greetd, fstab
+cp -a $G/rootfs/. /
+chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
+cp $G/glyph-handheld.conf /etc/glyph-handheld.conf
+echo glyph > /etc/hostname
+printf '127.0.0.1\tlocalhost\n127.0.1.1\tglyph\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' > /etc/hosts
+
+# 2. firmware: ROCKNIX's extra firmware for this SoC on top of Debian's,
+#    and ROCKNIX's files for it (gamepad maps, hwdb)
+cp -a $G/firmware/. /usr/lib/firmware/
+[ -d $G/rocknix-files ] && cp -a $G/rocknix-files/. /
+
+# 3. a newer Mesa from backports when there is one (better Adreno support)
+apt-get update
+apt-get install -y -t trixie-backports libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers || true
+
+# 4. the kernel; its postinst hook writes the boot partition (/boot/efi here)
+mkdir -p /boot/efi
+GLYPH_IMAGE_BUILD=1 apt-get install -y $G/debs/linux-image-*.deb
+GLYPH_IMAGE_BUILD=1 glyph-boot-update
+ls -R /boot/efi/loader; cat /boot/efi/loader/entries/glyph.conf
+
+# 5. Glyph: labwc-glyph (arm64) and the desktop, kept on labwc-glyph like the ISO does
+apt-get install -y --no-install-recommends $G/debs/labwc-glyph.deb
+apt-get install -y $G/debs/glyph-desktop.deb
+case "$(dpkg-query -W -f='${Version}' labwc)" in *glyph*) ;; *) echo "labwc is not labwc-glyph" >&2; exit 1 ;; esac
+mkdir -p /etc/apt/preferences.d
+printf 'Package: labwc\nPin: version *glyph*\nPin-Priority: 1001\n' > /etc/apt/preferences.d/glyph-labwc
+# labwc's own session is not offered
+sed -i '/^\[Desktop Entry\]/a NoDisplay=true\nHidden=true' /usr/share/wayland-sessions/labwc.desktop 2>/dev/null || true
+
+# 6. the user "glyph" (password "glyph"), signed in by itself with greetd
+groups=$(for g in sudo video audio input render netdev bluetooth plugdev; do getent group $g >/dev/null && printf '%s,' $g; done)
+useradd -m -s /bin/bash -G "${groups%,}" glyph
+echo 'glyph:glyph' | chpasswd
+for d in /etc/skel /home/glyph; do
+  mkdir -p $d/.config/glyph
+  # the built-in screen: turned and scaled (glyph-screens puts it back at every sign-in)
+  echo "screen_${SCREEN}=on;;;${SCREEN_TRANSFORM};${SCREEN_SCALE}" >> $d/.config/glyph/glyph.conf
+done
+chown -R glyph:glyph /home/glyph
+
+# 7. language, services
+sed -i 's/^# *\(en_US.UTF-8\)/\1/; s/^# *\(nl_BE.UTF-8\)/\1/' /etc/locale.gen
+locale-gen
+echo 'LANG=en_US.UTF-8' > /etc/default/locale
+systemctl enable greetd.service NetworkManager.service glyph-grow-root.service
+systemctl set-default graphical.target
+
+apt-get clean
+rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Put the newest kernel and its devicetrees on the boot partition and write the
+# boot entry that OpenABL starts (Boot Loader Specification, \loader\entries).
+# Runs after every kernel install (/etc/kernel/postinst.d/zz-glyph-boot).
+#   glyph-boot-update [VERSION]
+set -e
+. /etc/glyph-handheld.conf
+ESP=/boot/efi
+V=${1:-$(linux-version list | linux-version sort | tail -1)}
+[ -f "/boot/vmlinuz-$V" ] || { echo "glyph-boot-update: no /boot/vmlinuz-$V" >&2; exit 1; }
+mountpoint -q "$ESP" || [ -n "$GLYPH_IMAGE_BUILD" ] || { echo "glyph-boot-update: $ESP is not mounted" >&2; exit 1; }
+
+mkdir -p "$ESP/glyph" "$ESP/dtbs" "$ESP/loader/entries"
+cp "/boot/vmlinuz-$V" "$ESP/glyph/vmlinuz.new" && mv "$ESP/glyph/vmlinuz.new" "$ESP/glyph/vmlinuz"
+# every devicetree of this kernel, so OpenABL's "Device model" can choose one too
+cp -r "/usr/lib/linux-image-$V/"* "$ESP/dtbs/"
+
+cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
+title      Glyph ($DEVICE_NAME)
+version    $V
+linux      /glyph/vmlinuz
+devicetree /dtbs/$DTB
+options    root=PARTLABEL=glyph-root rw $CMDLINE
+EOF
+mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
+[ -f "$ESP/loader/loader.conf" ] || printf 'default glyph.conf\ntimeout 0\n' > "$ESP/loader/loader.conf"
+sync
+echo "glyph-boot-update: $V on the boot partition ($DTB)"
