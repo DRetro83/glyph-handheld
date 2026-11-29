@@ -17,9 +17,13 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tglyph\n::1\t\tlocalhost ip6-localhost i
 cp -a $G/firmware/. /usr/lib/firmware/
 [ -d $G/rocknix-files ] && cp -a $G/rocknix-files/. /
 
-# 3. a newer Mesa from backports when there is one (better Adreno support)
+# 3. a newer Mesa from backports when there is one (better Adreno support):
+#    every Mesa package from there, now and with later updates, so they always match
+mkdir -p /etc/apt/preferences.d
+printf 'Package: src:mesa\nPin: release n=trixie-backports\nPin-Priority: 990\n' > /etc/apt/preferences.d/glyph-mesa
 apt-get update
-apt-get install -y -t trixie-backports libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers || true
+apt-get full-upgrade -y
+dpkg-query -W -f='${Package} ${Version}\n' libgl1-mesa-dri mesa-vulkan-drivers
 
 # 4. the kernel; its postinst hook writes the boot partition (/boot/efi here)
 mkdir -p /boot/efi
