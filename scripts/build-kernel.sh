@@ -51,8 +51,14 @@ for p in "${list[@]}"; do
   fi
 done
 
-# 2. ROCKNIX's devicetrees for this SoC
+# 2. ROCKNIX's devicetrees for this SoC, added to the kernel's list so that
+#    "make dtbs" builds them (ROCKNIX names them on its make line instead)
 rsync -a "$DEV/linux/dts/" "$S/arch/arm64/boot/dts/"
+for f in "$DEV"/linux/dts/*/*.dts; do
+  vendor=$(basename "$(dirname "$f")"); dtb=$(basename "$f" .dts).dtb
+  mk="$S/arch/arm64/boot/dts/$vendor/Makefile"
+  grep -qw "$dtb" "$mk" || echo "dtb-y += $dtb" >> "$mk"
+done
 
 # 3. ROCKNIX's config, made fit for Debian:
 #    no built-in initramfs (Debian boots straight from the root partition),
@@ -74,7 +80,7 @@ scripts/config --set-str CONFIG_INITRAMFS_SOURCE "" \
                --disable CONFIG_DEBUG_INFO_DWARF5 \
                --enable CONFIG_DEBUG_INFO_NONE
 
-MAKE=(make ARCH=arm64 -j"$(nproc)")
+MAKE=(make ARCH=arm64 -j"$(nproc)" DTC_FLAGS=-@)
 [ "$(uname -m)" = aarch64 ] || MAKE+=(CROSS_COMPILE=aarch64-linux-gnu-)
 "${MAKE[@]}" olddefconfig
 grep -q '^CONFIG_INITRAMFS_SOURCE=""' .config

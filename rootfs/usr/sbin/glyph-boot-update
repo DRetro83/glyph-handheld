@@ -14,6 +14,7 @@ mkdir -p "$ESP/glyph" "$ESP/dtbs" "$ESP/loader/entries"
 cp "/boot/vmlinuz-$V" "$ESP/glyph/vmlinuz.new" && mv "$ESP/glyph/vmlinuz.new" "$ESP/glyph/vmlinuz"
 # every devicetree of this kernel, so OpenABL's "Device model" can choose one too
 cp -r "/usr/lib/linux-image-$V/"* "$ESP/dtbs/"
+[ -f "$ESP/dtbs/$DTB" ] || { echo "glyph-boot-update: kernel $V has no $DTB" >&2; exit 1; }
 
 cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
 title      Glyph ($DEVICE_NAME)
