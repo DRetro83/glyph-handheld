@@ -78,7 +78,7 @@ sudo scripts/build-image.sh rp6        # -> work/out/glyph-handheld-rp6-*.img.xz
 | Boot | a FAT partition `glyph-boot` at 16 MiB (EFI kernel, devicetrees, cmdline.txt) and an ext4 partition `glyph-root` |
 
 A new kernel installed with `apt` lands on the boot partition by itself, as
-`\KERNEL` (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
+`\EFI\BOOT\BOOTAA64.EFI` (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
 
 **Another device** with a chip ROCKNIX supports: add `devices/NAME.conf` with its
 SoC, devicetree and screen.
