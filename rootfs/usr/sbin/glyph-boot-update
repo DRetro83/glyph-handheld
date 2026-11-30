@@ -4,7 +4,7 @@
 #   1. EFI: \EFI\BOOT\BOOTAA64.EFI, with the devicetree \dtbs\<model>.dtb of
 #      the device model chosen in its menu and the command line from \cmdline.txt
 #   2. otherwise \KERNEL, which must be an Android boot image
-# We use 1: the kernel package is already an EFI program (EFI zboot).
+# We use 1, with the plain kernel Image (it carries an EFI stub).
 # No initramfs: the SD card, ext4 and the display are built into the kernel,
 # so it mounts root=PARTLABEL=glyph-root itself.
 # Also a Boot Loader Specification entry, for OpenABL.
@@ -22,9 +22,25 @@ mkdir -p "$ESP/loader/entries" "$ESP/dtbs"
 # the kernel as an EFI program: the ROCKNIX ABL first looks for
 # \EFI\BOOT\BOOTAA64.EFI, gives it the devicetree \dtbs\<model>.dtb and the
 # command line from \cmdline.txt. ROCKNIX's kernel package is an EFI zboot image.
-[ "$(head -c2 "$K")" = MZ ] || { echo "glyph-boot-update: $K is not an EFI program" >&2; exit 1; }
+# A plain Image, like ROCKNIX's KERNEL (KERNEL_TARGET=Image), not the EFI zboot
+# wrapper the kernel package has: take the Image out of it. It is an EFI program
+# too (EFI stub), without the extra decompression step.
 mkdir -p "$ESP/EFI/BOOT"
-cp "$K" "$ESP/EFI/BOOT/.BOOTAA64.EFI.new" && mv "$ESP/EFI/BOOT/.BOOTAA64.EFI.new" "$ESP/EFI/BOOT/BOOTAA64.EFI"
+python3 - "$K" "$ESP/EFI/BOOT/.BOOTAA64.EFI.new" <<'PY'
+import gzip, struct, sys, zlib
+b = open(sys.argv[1], "rb").read()
+if b[:2] == b"MZ" and b[4:8] == b"zimg":
+    off, size = struct.unpack("<II", b[8:16])
+    if b[24:28] != b"gzip":
+        sys.exit("glyph-boot-update: zboot payload is %r, not gzip" % b[24:32])
+    b = zlib.decompressobj(31).decompress(b[off:off + size])
+elif b[:2] == b"\x1f\x8b":
+    b = gzip.decompress(b)
+if b[56:60] != b"ARM\x64" or b[:2] != b"MZ":
+    sys.exit("glyph-boot-update: no arm64 Image with an EFI stub in the kernel")
+open(sys.argv[2], "wb").write(b)
+PY
+mv "$ESP/EFI/BOOT/.BOOTAA64.EFI.new" "$ESP/EFI/BOOT/BOOTAA64.EFI"
 
 # the devicetrees, flat in \dtbs like ROCKNIX: the ROCKNIX ABL loads
 # \dtbs\<model>.dtb for the device model chosen in its menu

@@ -63,7 +63,8 @@ done
 # 3. ROCKNIX's config, made fit for Debian:
 #    no built-in initramfs (Debian boots straight from the root partition),
 #    the Wi-Fi regulatory database inside the kernel (cfg80211 is built in and
-#    asks for it before the root partition is there), no debug info (small packages)
+#    asks for it before the root partition is there), no debug info (small packages),
+#    a built-in command line for when the bootloader passes none (it is used only then)
 cp "$DEV/linux/linux.aarch64.conf" "$S/.config"
 mkdir -p "$S/external-firmware"
 cp /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s "$S/external-firmware/"
@@ -78,7 +79,8 @@ scripts/config --set-str CONFIG_INITRAMFS_SOURCE "" \
                --disable CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT \
                --disable CONFIG_DEBUG_INFO_DWARF4 \
                --disable CONFIG_DEBUG_INFO_DWARF5 \
-               --enable CONFIG_DEBUG_INFO_NONE
+               --enable CONFIG_DEBUG_INFO_NONE \
+               --set-str CONFIG_CMDLINE "root=PARTLABEL=glyph-root rw rootwait console=tty0 earlycon=efifb keep_bootcon loglevel=7"
 
 MAKE=(make ARCH=arm64 -j"$(nproc)" DTC_FLAGS=-@)
 [ "$(uname -m)" = aarch64 ] || MAKE+=(CROSS_COMPILE=aarch64-linux-gnu-)
