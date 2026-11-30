@@ -17,15 +17,16 @@ Nothing of ROCKNIX's own system is used.
 
 ## How it starts
 
-The **ROCKNIX ABL** (what ROCKNIX and Armada install) first looks for an EFI
-program on the SD card's FAT partition, as its own debug output shows (ABL mode
-Debug, in its menu: Volume Down at power-on). The boot partition holds:
+The **ROCKNIX ABL** (what ROCKNIX and Armada install) starts the EFI program
+`\EFI\BOOT\BOOTAA64.EFI` on the SD card (its debug output shows this: ABL mode
+Debug, in its menu, Volume Down at power-on). It hands that program neither our
+command line nor a devicetree we can count on, so it is **systemd-boot**, which
+starts the kernel with ours:
 
-- `\EFI\BOOT\BOOTAA64.EFI`: the kernel (an EFI program)
-- `\dtbs\*.dtb`: the devicetrees, flat; the ABL passes the one of the device
-  model set in its menu
-- `\cmdline.txt`: the kernel command line
-- `\loader\entries\glyph.conf`: the same as a boot entry, for OpenABL
+- `\EFI\BOOT\BOOTAA64.EFI`: systemd-boot
+- `\glyph\linux.efi`: the kernel
+- `\dtbs\*.dtb`: the devicetrees
+- `\loader\entries\glyph.conf`: kernel, devicetree and command line
 
 No initramfs: the SD card, ext4 and the display are built into the kernel.
 
@@ -78,7 +79,7 @@ sudo scripts/build-image.sh rp6        # -> work/out/glyph-handheld-rp6-*.img.xz
 | Boot | a FAT partition `glyph-boot` at 16 MiB (EFI kernel, devicetrees, cmdline.txt) and an ext4 partition `glyph-root` |
 
 A new kernel installed with `apt` lands on the boot partition by itself, as
-`\EFI\BOOT\BOOTAA64.EFI` (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
+`\glyph\linux.efi` (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
 
 **Another device** with a chip ROCKNIX supports: add `devices/NAME.conf` with its
 SoC, devicetree and screen.
