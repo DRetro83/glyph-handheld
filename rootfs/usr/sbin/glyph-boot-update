@@ -32,7 +32,25 @@ mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
 # (the kernel then mounts root= itself), header v0 with the cmdline (max 512 bytes)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 K="/boot/vmlinuz-$V"
-if [ "$(head -c2 "$K" | od -An -tx1 | tr -d ' ')" = 1f8b ]; then cp "$K" "$W/kernel.gz"; else gzip -9c "$K" > "$W/kernel.gz"; fi
+# ROCKNIX's kernel is an EFI zboot image (for OpenABL); the ROCKNIX ABL wants the
+# gzip'd Image inside it, so take that out. A plain Image gets gzip'd.
+python3 - "$K" "$W/kernel.gz" <<'PY'
+import struct, sys, zlib, gzip
+b = open(sys.argv[1], "rb").read()
+if b[:2] == b"MZ" and b[4:8] == b"zimg":
+    off, size = struct.unpack("<II", b[8:16])
+    if b[24:28] != b"gzip":
+        sys.exit("glyph-boot-update: zboot payload is %r, not gzip" % b[24:32])
+    g = b[off:off + size]
+elif b[:2] == b"\x1f\x8b":
+    g = b
+else:
+    g = gzip.compress(b, 9)
+img = zlib.decompressobj(31).decompress(g)
+if img[56:60] != b"ARM\x64":
+    sys.exit("glyph-boot-update: no arm64 Image in the kernel")
+open(sys.argv[2], "wb").write(g)
+PY
 n=0
 for d in $ABL_DTBS; do
   f="/usr/lib/linux-image-$V/qcom/$d.dtb"
