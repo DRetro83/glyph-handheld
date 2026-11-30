@@ -48,6 +48,8 @@ linux      /KERNEL
 options    root=PARTLABEL=glyph-root rw $CMDLINE
 EOF
 mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
+# newer ROCKNIX ABLs read the command line from \cmdline.txt
+echo "root=PARTLABEL=glyph-root rw $CMDLINE" > "$ESP/cmdline.txt"
 # left over from earlier images
 rm -rf "$ESP/glyph" "$ESP/loader/loader.conf"
 sync
