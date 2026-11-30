@@ -17,14 +17,15 @@ Nothing of ROCKNIX's own system is used.
 
 ## How it starts
 
-The image works with both bootloaders that replace the handheld's own ABL:
+The boot partition is laid out the way ROCKNIX lays out its own (release
+20261101), so the **ROCKNIX ABL** (what ROCKNIX and Armada install) starts it:
 
-- **ROCKNIX ABL** (what ROCKNIX and Armada install): it starts `\KERNEL` from the
-  SD card's boot partition, an Android boot image with the devicetrees appended,
-  and uses the device model set in its menu (Volume Down at power-on).
-- **[OpenABL](https://github.com/OpenHandheldCollective/OpenABL)**: it reads the
-  boot entry `\loader\entries\glyph.conf`.
+- `\KERNEL`: a plain arm64 kernel Image
+- `\loader\entries\glyph.conf`: the boot entry pointing at it, without a
+  devicetree line; the bootloader uses the devicetree of the device model set
+  in its menu (Volume Down at power-on)
 
+No initramfs: the SD card, ext4 and the display are built into the kernel.
 If ROCKNIX or Armada already starts from an SD card on your device, the
 bootloader is in place: just write this image to an SD card instead.
 
@@ -74,10 +75,10 @@ sudo scripts/build-image.sh rp6        # -> work/out/glyph-handheld-rp6-*.img.xz
 | System | Debian 13 (trixie) arm64, Mesa from backports when newer |
 | Desktop | `glyph-desktop` and `labwc-glyph` (arm64) from the Glyph releases |
 | Sign-in | greetd: Glyph starts by itself for the user glyph |
-| Boot | a FAT partition `glyph-boot` (kernel, devicetrees, boot entry) and an ext4 partition `glyph-root` |
+| Boot | a FAT partition `glyph-boot` at 16 MiB (`KERNEL`, boot entry, devicetrees) and an ext4 partition `glyph-root` |
 
 A new kernel installed with `apt` lands on the boot partition by itself, as
-`\KERNEL` and as a boot entry (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
+`\KERNEL` (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
 
 **Another device** with a chip ROCKNIX supports: add `devices/NAME.conf` with its
 SoC, devicetree and screen.

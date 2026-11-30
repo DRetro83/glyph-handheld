@@ -1,73 +1,52 @@
 #!/bin/sh
-# Put the newest kernel on the boot partition, for both bootloaders:
-#   - the ROCKNIX ABL (what ROCKNIX and Armada install): \KERNEL, an Android
-#     boot image with the devicetrees appended (the same layout as Armada's)
-#   - OpenABL: a Boot Loader Specification entry (\loader\entries\glyph.conf)
+# Put the newest kernel on the boot partition the way ROCKNIX does it, so the
+# ROCKNIX ABL (and OpenABL) start it:
+#   \KERNEL                       a plain arm64 Image (not compressed, not EFI zboot)
+#   \loader\entries\glyph.conf    a Boot Loader Specification entry pointing at it,
+#                                 without a devicetree line: the bootloader adds the
+#                                 devicetree of the device model chosen in its menu
+# No initramfs, like ROCKNIX's entry: the SD card, ext4 and the display are built
+# into the kernel, so it mounts root=PARTLABEL=glyph-root itself.
 # Runs after every kernel install (/etc/kernel/postinst.d/zz-glyph-boot).
 #   glyph-boot-update [VERSION]
 set -e
 . /etc/glyph-handheld.conf
 ESP=/boot/efi
 V=${1:-$(linux-version list | linux-version sort | tail -1)}
-[ -f "/boot/vmlinuz-$V" ] || { echo "glyph-boot-update: no /boot/vmlinuz-$V" >&2; exit 1; }
-mountpoint -q "$ESP" || [ -n "$GLYPH_IMAGE_BUILD" ] || { echo "glyph-boot-update: $ESP is not mounted" >&2; exit 1; }
-
-mkdir -p "$ESP/glyph" "$ESP/dtbs" "$ESP/loader/entries"
-cp "/boot/vmlinuz-$V" "$ESP/glyph/vmlinuz.new" && mv "$ESP/glyph/vmlinuz.new" "$ESP/glyph/vmlinuz"
-# the initramfs (initramfs-tools): loads the modules and finds the root partition
-I="/boot/initrd.img-$V"
-[ -f "$I" ] || { echo "glyph-boot-update: no $I (is initramfs-tools installed?)" >&2; exit 1; }
-cp "$I" "$ESP/glyph/initrd.img.new" && mv "$ESP/glyph/initrd.img.new" "$ESP/glyph/initrd.img"
-# every devicetree of this kernel, so OpenABL's "Device model" can choose one too
-cp -r "/usr/lib/linux-image-$V/"* "$ESP/dtbs/"
-[ -f "$ESP/dtbs/$DTB" ] || { echo "glyph-boot-update: kernel $V has no $DTB" >&2; exit 1; }
-
-cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
-title      Glyph ($DEVICE_NAME)
-version    $V
-linux      /glyph/vmlinuz
-initrd     /glyph/initrd.img
-devicetree /dtbs/$DTB
-options    root=PARTLABEL=glyph-root rw $CMDLINE
-EOF
-mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
-[ -f "$ESP/loader/loader.conf" ] || printf 'default glyph.conf\ntimeout 0\n' > "$ESP/loader/loader.conf"
-
-# \KERNEL for the ROCKNIX ABL: gzip(Image) + devicetrees, the initramfs, header v0 with the cmdline (max 512 bytes)
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 K="/boot/vmlinuz-$V"
-# ROCKNIX's kernel is an EFI zboot image (for OpenABL); the ROCKNIX ABL wants the
-# gzip'd Image inside it, so take that out. A plain Image gets gzip'd.
-python3 - "$K" "$W/kernel.gz" <<'PY'
-import struct, sys, zlib, gzip
+[ -f "$K" ] || { echo "glyph-boot-update: no $K" >&2; exit 1; }
+mountpoint -q "$ESP" || [ -n "$GLYPH_IMAGE_BUILD" ] || { echo "glyph-boot-update: $ESP is not mounted" >&2; exit 1; }
+mkdir -p "$ESP/loader/entries" "$ESP/dtbs"
+
+# ROCKNIX's kernel package is an EFI zboot image; take the Image out of it
+python3 - "$K" "$ESP/.KERNEL.new" <<'PY'
+import gzip, struct, sys, zlib
 b = open(sys.argv[1], "rb").read()
 if b[:2] == b"MZ" and b[4:8] == b"zimg":
     off, size = struct.unpack("<II", b[8:16])
     if b[24:28] != b"gzip":
         sys.exit("glyph-boot-update: zboot payload is %r, not gzip" % b[24:32])
-    g = b[off:off + size]
+    b = zlib.decompressobj(31).decompress(b[off:off + size])
 elif b[:2] == b"\x1f\x8b":
-    g = b
-else:
-    g = gzip.compress(b, 9)
-img = zlib.decompressobj(31).decompress(g)
-if img[56:60] != b"ARM\x64":
+    b = gzip.decompress(b)
+if b[56:60] != b"ARM\x64":
     sys.exit("glyph-boot-update: no arm64 Image in the kernel")
-open(sys.argv[2], "wb").write(g)
+open(sys.argv[2], "wb").write(b)
 PY
-n=0
-for d in $ABL_DTBS; do
-  f="/usr/lib/linux-image-$V/qcom/$d.dtb"
-  if [ -f "$f" ]; then cat "$f" >> "$W/kernel.gz"; n=$((n + 1)); fi
-done
-[ -f "/usr/lib/linux-image-$V/$DTB" ] && [ "$n" -gt 0 ] || { echo "glyph-boot-update: no devicetrees for \\KERNEL" >&2; exit 1; }
-cmdline="root=PARTLABEL=glyph-root rw $CMDLINE"
-[ ${#cmdline} -le 512 ] || { echo "glyph-boot-update: cmdline over 512 bytes" >&2; exit 1; }
-mkbootimg --kernel "$W/kernel.gz" --ramdisk "$I" \
-  --base 0x10000000 --pagesize 2048 --kernel_offset 0x00008000 --ramdisk_offset 0x06000000 \
-  --tags_offset 0x00000100 --header_version 0 --os_version 12.0.0 --os_patch_level "$(date +%Y-%m)" \
-  --cmdline "$cmdline" -o "$W/KERNEL"
-cp "$W/KERNEL" "$ESP/.KERNEL.new" && mv "$ESP/.KERNEL.new" "$ESP/KERNEL"
+mv "$ESP/.KERNEL.new" "$ESP/KERNEL"
 
+# the devicetrees too, for a bootloader that wants them from the card
+cp -r "/usr/lib/linux-image-$V/"* "$ESP/dtbs/"
+[ -f "$ESP/dtbs/$DTB" ] || { echo "glyph-boot-update: kernel $V has no $DTB" >&2; exit 1; }
+
+cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
+title      Glyph
+version    $V
+linux      /KERNEL
+options    root=PARTLABEL=glyph-root rw $CMDLINE
+EOF
+mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
+# left over from earlier images
+rm -rf "$ESP/glyph" "$ESP/loader/loader.conf"
 sync
-echo "glyph-boot-update: $V on the boot partition ($DTB; \\KERNEL with $n devicetrees)"
+echo "glyph-boot-update: $V on the boot partition (\\KERNEL, loader/entries/glyph.conf)"

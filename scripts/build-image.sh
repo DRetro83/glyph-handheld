@@ -52,7 +52,7 @@ PKGS=(
   pipewire-audio wireplumber alsa-ucm-conf alsa-utils
   libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers
   firmware-qcom-soc firmware-atheros firmware-misc-nonfree
-  initramfs-tools mkbootimg cpio greetd cloud-guest-utils e2fsprogs dosfstools exfatprogs ntfs-3g
+  greetd cloud-guest-utils e2fsprogs dosfstools exfatprogs ntfs-3g
   python3 xdg-utils fonts-dejavu-core less nano
 )
 MIRROR="http://deb.debian.org/debian"
@@ -69,7 +69,8 @@ mmdebstrap --arch=arm64 --variant=apt --components="$COMP" \
   "deb $MIRROR trixie-backports $COMP" \
   "deb http://security.debian.org/debian-security trixie-security $COMP"
 
-# 3. the SD card image: a FAT boot partition for OpenABL, then the system
+# 3. the SD card image, laid out like ROCKNIX's: a FAT partition at 16 MiB
+#    (\KERNEL and loader\entries for the ROCKNIX ABL), then the system
 BOOT_MB=512
 ROOT_MB=$(( $(du -sm --exclude=./boot/efi "$W/rootfs" | cut -f1) * 12 / 10 + 1024 ))
 truncate -s ${BOOT_MB}M "$W/boot.img"
@@ -79,14 +80,14 @@ find "$W/rootfs/boot/efi" -mindepth 1 -delete
 mkfs.ext4 -q -L glyph-root -d "$W/rootfs" "$W/root.img" ${ROOT_MB}M
 
 IMG="$W/glyph-handheld-$DEVICE-$(date -u +%Y%m%d).img"
-truncate -s $(( 1 + BOOT_MB + ROOT_MB + 1 ))M "$IMG"
+truncate -s $(( 16 + BOOT_MB + ROOT_MB + 1 ))M "$IMG"
 sfdisk -q "$IMG" <<EOF
 label: gpt
-start=1MiB, size=${BOOT_MB}MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=glyph-boot
-start=$(( 1 + BOOT_MB ))MiB, size=${ROOT_MB}MiB, type=B921B045-1DF0-41C3-AF44-4C6F280D3FAE, name=glyph-root
+start=16MiB, size=${BOOT_MB}MiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=glyph-boot
+start=$(( 16 + BOOT_MB ))MiB, size=${ROOT_MB}MiB, type=B921B045-1DF0-41C3-AF44-4C6F280D3FAE, name=glyph-root
 EOF
-dd if="$W/boot.img" of="$IMG" bs=1M seek=1 conv=notrunc status=none
-dd if="$W/root.img" of="$IMG" bs=1M seek=$(( 1 + BOOT_MB )) conv=notrunc status=none
+dd if="$W/boot.img" of="$IMG" bs=1M seek=16 conv=notrunc status=none
+dd if="$W/root.img" of="$IMG" bs=1M seek=$(( 16 + BOOT_MB )) conv=notrunc status=none
 sfdisk -l "$IMG"
 
 xz -T0 -6 -f "$IMG"
