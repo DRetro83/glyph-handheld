@@ -14,8 +14,25 @@ jobs:
           url=$(awk '/tar.gz/{print $3; exit}' assets.txt)
           curl -fsSL -o abl.tgz "$url" && tar -xf abl.tgz
           f=$(find . -name 'abl_signed-SM8550.elf' | head -1); echo "== $f"; ls -la "$f"
-          # UEFI strings are often UTF-16: read both
-          { strings -n 4 "$f"; strings -n 4 -e l "$f"; } > s.txt
+          # the code sits LZMA-compressed in a UEFI firmware volume: unpack it all
+          pip install -q uefi_firmware >/dev/null 2>&1 || pip install -q --break-system-packages uefi_firmware
+          mkdir -p x && cp "$f" x/abl.elf
+          python3 - x/abl.elf <<'PY'
+          import sys, lzma, re
+          b = open(sys.argv[1], "rb").read()
+          # find LZMA streams (UEFI uses lzma "alone" headers: 5d 00 00 ..)
+          n = 0
+          for m in re.finditer(rb"\x5d\x00\x00[\x01-\x40]\x00", b):
+              try:
+                  d = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(b[m.start():])
+              except Exception:
+                  continue
+              if len(d) > 4096:
+                  n += 1; open("x/lzma%d.bin" % n, "wb").write(d); print("lzma at", m.start(), "->", len(d))
+          PY
+          ( cd x && uefi-firmware-parser -e -O lzma*.bin >/dev/null 2>&1 || true )
+          { find x -type f -exec strings -n 4 {} \; ; find x -type f -exec strings -n 4 -e l {} \; ; } > s.txt
+          wc -l s.txt
           echo "== git / version"; grep -iE 'dda2742|git hash|version' s.txt | head
-          echo "== paths and names"; grep -E '\\|/|\.dtb|\.conf|KERNEL|SYSTEM|dtbs|loader|entries|initrd|devicetree|options|linux|LABEL|label|ROCKNIX|STORAGE|md5|boot\.img|Image' s.txt | sort -u | head -200
+          echo "== paths and names"; grep -E '\.dtb|\.conf|KERNEL|SYSTEM|dtbs|loader|entries|initrd|devicetree|options|linux|LABEL|label|ROCKNIX|STORAGE|md5|boot\.img|Image' s.txt | sort -u | head -200
           echo "== errors"; grep -iE 'error|fail|corrupt|invalid|not found|unable|cannot' s.txt | sort -u | head -120
