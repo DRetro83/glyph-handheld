@@ -17,15 +17,16 @@ Nothing of ROCKNIX's own system is used.
 
 ## How it starts
 
-The handheld's own bootloader (ABL) is replaced by **[OpenABL](https://github.com/OpenHandheldCollective/OpenABL)**,
-the same one ROCKNIX uses. OpenABL reads the boot entry on the SD card
-(`\loader\entries\glyph.conf`) and starts the kernel with the device's devicetree.
-Android on the internal storage keeps working (Volume Up at power-on).
+The image works with both bootloaders that replace the handheld's own ABL:
 
-If ROCKNIX already runs from an SD card on your device, OpenABL is already
-installed: just write this image to an SD card instead.
+- **ROCKNIX ABL** (what ROCKNIX and Armada install): it starts `\KERNEL` from the
+  SD card's boot partition, an Android boot image with the devicetrees appended,
+  and uses the device model set in its menu (Volume Down at power-on).
+- **[OpenABL](https://github.com/OpenHandheldCollective/OpenABL)**: it reads the
+  boot entry `\loader\entries\glyph.conf`.
 
-Otherwise, install OpenABL the way ROCKNIX describes it (back up your ABL first).
+If ROCKNIX or Armada already starts from an SD card on your device, the
+bootloader is in place: just write this image to an SD card instead.
 
 ## Use it
 
@@ -68,8 +69,8 @@ sudo scripts/build-image.sh rp6        # -> work/out/glyph-handheld-rp6-*.img.xz
 | Sign-in | greetd: Glyph starts by itself for the user glyph |
 | Boot | a FAT partition `glyph-boot` (kernel, devicetrees, boot entry) and an ext4 partition `glyph-root` |
 
-A new kernel installed with `apt` lands on the boot partition by itself
-(`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
+A new kernel installed with `apt` lands on the boot partition by itself, as
+`\KERNEL` and as a boot entry (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
 
 **Another device** with a chip ROCKNIX supports: add `devices/NAME.conf` with its
 SoC, devicetree and screen.
