@@ -1,0 +1,71 @@
+# Looks inside the SD card images of ROCKNIX and Armada (which start on the RP6
+# with the ROCKNIX ABL) and prints their boot partition and KERNEL, to compare
+# with ours. Only for finding out; it builds nothing.
+name: inspect
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/inspect.yml"
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: ROCKNIX/distribution
+            asset: 'SM8550.*\.img\.gz$'
+          - repo: Ga1dz1/armada
+            asset: '(qcom-abl|abl).*\.(img\.xz|img\.zst|img\.gz|raw\.xz)$'
+          - repo: DRetro83/glyph-handheld
+            asset: 'rp6.*\.img\.xz$'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq mtools zstd xz-utils
+      - name: Download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          curl -fsSL "https://api.github.com/repos/${{ matrix.repo }}/releases?per_page=10" -o rel.json
+          python3 - "${{ matrix.asset }}" <<'PY' > pick.txt
+          import json, re, sys
+          for r in json.load(open("rel.json")):
+              for a in r["assets"]:
+                  if re.search(sys.argv[1], a["name"]):
+                      print(r["tag_name"], a["name"], a["size"], a["browser_download_url"]); sys.exit()
+          PY
+          cat pick.txt
+          read tag name size url < pick.txt
+          curl -fsSL -o "$name" "$url"
+          case "$name" in
+            *.gz) gunzip -c "$name" > disk.img ;;
+            *.xz) xz -dc "$name" > disk.img ;;
+            *.zst) zstd -dc "$name" > disk.img ;;
+          esac
+          rm -f "$name"
+      - name: Partitions
+        run: sfdisk -l disk.img; sfdisk -J disk.img > parts.json
+      - name: Every FAT partition
+        run: |
+          python3 - <<'PY' > fats.txt
+          import json
+          t = json.load(open("parts.json"))["partitiontable"]
+          ss = t.get("sectorsize", 512)
+          for p in t["partitions"]:
+              print(p["node"], p["start"] * ss, p.get("name", ""), p.get("type", ""))
+          PY
+          cat fats.txt
+          while read node off name type; do
+            dd if=disk.img of=part.img bs=1M iflag=skip_bytes,count_bytes skip=$off count=$((600*1024*1024)) status=none
+            if mdir -i part.img ::/ >/dev/null 2>&1; then
+              echo "################ $node ($name) is FAT"
+              rm -rf fat && mkdir fat && mcopy -s -n -i part.img ::/* fat/ 2>/dev/null
+              python3 scripts/inspect-boot.py fat | grep -v -E '^ +[0-9]+  dtbs?/.*\.dtbo?$' | head -150
+              find fat -iname '*.conf' -o -iname '*.cfg' -o -iname '*.txt' -o -iname '*.ini' | head -20 | while read f; do echo "== $f"; head -40 "$f"; done
+            fi
+          done < fats.txt
