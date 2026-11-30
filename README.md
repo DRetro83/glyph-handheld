@@ -22,8 +22,9 @@ The boot partition is laid out the way ROCKNIX lays out its own (release
 
 - `\KERNEL`: a plain arm64 kernel Image
 - `\loader\entries\glyph.conf`: the boot entry pointing at it, without a
-  devicetree line; the bootloader uses the devicetree of the device model set
-  in its menu (Volume Down at power-on)
+  devicetree line
+- `\dtbs\*.dtb`: the devicetrees, flat; the bootloader loads the one of the
+  device model set in its menu (Volume Down at power-on)
 
 No initramfs: the SD card, ext4 and the display are built into the kernel.
 If ROCKNIX or Armada already starts from an SD card on your device, the

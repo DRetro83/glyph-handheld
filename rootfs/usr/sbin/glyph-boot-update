@@ -35,9 +35,11 @@ open(sys.argv[2], "wb").write(b)
 PY
 mv "$ESP/.KERNEL.new" "$ESP/KERNEL"
 
-# the devicetrees too, for a bootloader that wants them from the card
-cp -r "/usr/lib/linux-image-$V/"* "$ESP/dtbs/"
-[ -f "$ESP/dtbs/$DTB" ] || { echo "glyph-boot-update: kernel $V has no $DTB" >&2; exit 1; }
+# the devicetrees, flat in \dtbs like ROCKNIX: the ROCKNIX ABL loads
+# \dtbs\<model>.dtb for the device model chosen in its menu
+rm -rf "$ESP/dtbs"; mkdir -p "$ESP/dtbs"
+for f in /usr/lib/linux-image-$V/$DTB_GLOB; do [ -f "$f" ] && cp "$f" "$ESP/dtbs/"; done
+[ -f "$ESP/dtbs/$(basename "$DTB")" ] || { echo "glyph-boot-update: kernel $V has no $DTB" >&2; exit 1; }
 
 cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
 title      Glyph
