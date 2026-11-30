@@ -14,6 +14,10 @@ mountpoint -q "$ESP" || [ -n "$GLYPH_IMAGE_BUILD" ] || { echo "glyph-boot-update
 
 mkdir -p "$ESP/glyph" "$ESP/dtbs" "$ESP/loader/entries"
 cp "/boot/vmlinuz-$V" "$ESP/glyph/vmlinuz.new" && mv "$ESP/glyph/vmlinuz.new" "$ESP/glyph/vmlinuz"
+# the initramfs (initramfs-tools): loads the modules and finds the root partition
+I="/boot/initrd.img-$V"
+[ -f "$I" ] || { echo "glyph-boot-update: no $I (is initramfs-tools installed?)" >&2; exit 1; }
+cp "$I" "$ESP/glyph/initrd.img.new" && mv "$ESP/glyph/initrd.img.new" "$ESP/glyph/initrd.img"
 # every devicetree of this kernel, so OpenABL's "Device model" can choose one too
 cp -r "/usr/lib/linux-image-$V/"* "$ESP/dtbs/"
 [ -f "$ESP/dtbs/$DTB" ] || { echo "glyph-boot-update: kernel $V has no $DTB" >&2; exit 1; }
@@ -22,14 +26,14 @@ cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
 title      Glyph ($DEVICE_NAME)
 version    $V
 linux      /glyph/vmlinuz
+initrd     /glyph/initrd.img
 devicetree /dtbs/$DTB
 options    root=PARTLABEL=glyph-root rw $CMDLINE
 EOF
 mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
 [ -f "$ESP/loader/loader.conf" ] || printf 'default glyph.conf\ntimeout 0\n' > "$ESP/loader/loader.conf"
 
-# \KERNEL for the ROCKNIX ABL: gzip(Image) + devicetrees, an empty ramdisk
-# (the kernel then mounts root= itself), header v0 with the cmdline (max 512 bytes)
+# \KERNEL for the ROCKNIX ABL: gzip(Image) + devicetrees, the initramfs, header v0 with the cmdline (max 512 bytes)
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 K="/boot/vmlinuz-$V"
 # ROCKNIX's kernel is an EFI zboot image (for OpenABL); the ROCKNIX ABL wants the
@@ -57,10 +61,9 @@ for d in $ABL_DTBS; do
   if [ -f "$f" ]; then cat "$f" >> "$W/kernel.gz"; n=$((n + 1)); fi
 done
 [ -f "/usr/lib/linux-image-$V/$DTB" ] && [ "$n" -gt 0 ] || { echo "glyph-boot-update: no devicetrees for \\KERNEL" >&2; exit 1; }
-(cd "$W" && mkdir r && cd r && find . | cpio -o -H newc --quiet | gzip -9 > "$W/ramdisk.gz")
 cmdline="root=PARTLABEL=glyph-root rw $CMDLINE"
 [ ${#cmdline} -le 512 ] || { echo "glyph-boot-update: cmdline over 512 bytes" >&2; exit 1; }
-mkbootimg --kernel "$W/kernel.gz" --ramdisk "$W/ramdisk.gz" \
+mkbootimg --kernel "$W/kernel.gz" --ramdisk "$I" \
   --base 0x10000000 --pagesize 2048 --kernel_offset 0x00008000 --ramdisk_offset 0x06000000 \
   --tags_offset 0x00000100 --header_version 0 --os_version 12.0.0 --os_patch_level "$(date +%Y-%m)" \
   --cmdline "$cmdline" -o "$W/KERNEL"

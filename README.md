@@ -37,6 +37,13 @@ bootloader is in place: just write this image to an SD card instead.
 Glyph starts by itself as the user **glyph**, password **glyph** (for `sudo` and
 the lock screen). Change it: `passwd`.
 
+## When it does not start
+
+Put the SD card in a PC and open `glyph-log.txt` on the boot partition
+(GLYPH-BOOT). It is written at every start, as soon as the system is up and
+again a minute later. No file means it stopped before that: in the kernel or
+while looking for the root partition.
+
 ## To test on the device
 
 - [ ] it starts at all (OpenABL finds the entry, the kernel finds the root partition)

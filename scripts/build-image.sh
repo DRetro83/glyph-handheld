@@ -52,7 +52,7 @@ PKGS=(
   pipewire-audio wireplumber alsa-ucm-conf alsa-utils
   libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers
   firmware-qcom-soc firmware-atheros firmware-misc-nonfree
-  mkbootimg cpio greetd cloud-guest-utils e2fsprogs dosfstools exfatprogs ntfs-3g
+  initramfs-tools mkbootimg cpio greetd cloud-guest-utils e2fsprogs dosfstools exfatprogs ntfs-3g
   python3 xdg-utils fonts-dejavu-core less nano
 )
 MIRROR="http://deb.debian.org/debian"

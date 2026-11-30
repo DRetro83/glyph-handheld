@@ -1,0 +1,11 @@
+[Unit]
+Description=Glyph: write the boot log to the boot partition (glyph-log.txt)
+After=local-fs.target
+RequiresMountsFor=/boot/efi
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/glyph-boot-log
+
+[Install]
+WantedBy=multi-user.target

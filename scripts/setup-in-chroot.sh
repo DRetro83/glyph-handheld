@@ -7,7 +7,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 # 1. our own files: boot entry helper, first-start resize, greetd, fstab
 cp -a $G/rootfs/. /
-chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
+chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-boot-log /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
 cp $G/glyph-handheld.conf /etc/glyph-handheld.conf
 echo glyph > /etc/hostname
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tglyph\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' > /etc/hosts
@@ -55,7 +55,9 @@ chown -R glyph:glyph /home/glyph
 sed -i 's/^# *\(en_US.UTF-8\)/\1/; s/^# *\(nl_BE.UTF-8\)/\1/' /etc/locale.gen
 locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
-systemctl enable greetd.service NetworkManager.service glyph-grow-root.service
+systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service
+# keep the journal across starts
+mkdir -p /var/log/journal
 systemctl set-default graphical.target
 
 apt-get clean

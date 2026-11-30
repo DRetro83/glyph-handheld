@@ -1,0 +1,23 @@
+#!/bin/sh
+# Write how this start went to the boot partition (glyph-log.txt), which any
+# PC can read from the SD card. Once as soon as the system is up, once more a
+# minute later (by then the desktop should be running).
+LOG=/boot/efi/glyph-log.txt
+write() {
+  {
+    echo "== Glyph handheld boot log ($1) $(date -Is)"
+    echo "kernel: $(uname -r)"
+    echo "cmdline: $(cat /proc/cmdline)"
+    echo "model: $(tr -d '\0' </proc/device-tree/model 2>/dev/null)"
+    echo; echo "== failed units"; systemctl --failed --no-legend 2>&1
+    echo; echo "== displays"; ls /sys/class/drm 2>&1
+    for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && echo "$(basename "$c"): $(cat "$c/status")"; done
+    echo; echo "== greetd / glyph"; journalctl -b -u greetd --no-pager 2>&1 | tail -40
+    echo; echo "== warnings and errors"; journalctl -b -p warning --no-pager 2>&1 | tail -150
+    echo; echo "== kernel"; dmesg 2>&1
+  } > "$LOG.new" 2>&1
+  mv "$LOG.new" "$LOG"; sync
+}
+write early
+sleep 60
+write "after a minute"
