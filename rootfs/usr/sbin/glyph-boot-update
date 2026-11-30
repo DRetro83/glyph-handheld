@@ -1,12 +1,13 @@
 #!/bin/sh
-# Put the newest kernel on the boot partition the way ROCKNIX does it, so the
-# ROCKNIX ABL (and OpenABL) start it:
-#   \KERNEL                       a plain arm64 Image (not compressed, not EFI zboot)
-#   \loader\entries\glyph.conf    a Boot Loader Specification entry pointing at it,
-#                                 without a devicetree line: the bootloader adds the
-#                                 devicetree of the device model chosen in its menu
-# No initramfs, like ROCKNIX's entry: the SD card, ext4 and the display are built
-# into the kernel, so it mounts root=PARTLABEL=glyph-root itself.
+# Put the newest kernel on the boot partition so the ROCKNIX ABL starts it.
+# Its own debug output (ABL mode Debug) shows what it does:
+#   1. EFI: \EFI\BOOT\BOOTAA64.EFI, with the devicetree \dtbs\<model>.dtb of
+#      the device model chosen in its menu and the command line from \cmdline.txt
+#   2. otherwise \KERNEL, which must be an Android boot image
+# We use 1: the kernel package is already an EFI program (EFI zboot).
+# No initramfs: the SD card, ext4 and the display are built into the kernel,
+# so it mounts root=PARTLABEL=glyph-root itself.
+# Also a Boot Loader Specification entry, for OpenABL.
 # Runs after every kernel install (/etc/kernel/postinst.d/zz-glyph-boot).
 #   glyph-boot-update [VERSION]
 set -e
@@ -18,22 +19,12 @@ K="/boot/vmlinuz-$V"
 mountpoint -q "$ESP" || [ -n "$GLYPH_IMAGE_BUILD" ] || { echo "glyph-boot-update: $ESP is not mounted" >&2; exit 1; }
 mkdir -p "$ESP/loader/entries" "$ESP/dtbs"
 
-# ROCKNIX's kernel package is an EFI zboot image; take the Image out of it
-python3 - "$K" "$ESP/.KERNEL.new" <<'PY'
-import gzip, struct, sys, zlib
-b = open(sys.argv[1], "rb").read()
-if b[:2] == b"MZ" and b[4:8] == b"zimg":
-    off, size = struct.unpack("<II", b[8:16])
-    if b[24:28] != b"gzip":
-        sys.exit("glyph-boot-update: zboot payload is %r, not gzip" % b[24:32])
-    b = zlib.decompressobj(31).decompress(b[off:off + size])
-elif b[:2] == b"\x1f\x8b":
-    b = gzip.decompress(b)
-if b[56:60] != b"ARM\x64":
-    sys.exit("glyph-boot-update: no arm64 Image in the kernel")
-open(sys.argv[2], "wb").write(b)
-PY
-mv "$ESP/.KERNEL.new" "$ESP/KERNEL"
+# the kernel as an EFI program: the ROCKNIX ABL first looks for
+# \EFI\BOOT\BOOTAA64.EFI, gives it the devicetree \dtbs\<model>.dtb and the
+# command line from \cmdline.txt. ROCKNIX's kernel package is an EFI zboot image.
+[ "$(head -c2 "$K")" = MZ ] || { echo "glyph-boot-update: $K is not an EFI program" >&2; exit 1; }
+mkdir -p "$ESP/EFI/BOOT"
+cp "$K" "$ESP/EFI/BOOT/.BOOTAA64.EFI.new" && mv "$ESP/EFI/BOOT/.BOOTAA64.EFI.new" "$ESP/EFI/BOOT/BOOTAA64.EFI"
 
 # the devicetrees, flat in \dtbs like ROCKNIX: the ROCKNIX ABL loads
 # \dtbs\<model>.dtb for the device model chosen in its menu
@@ -44,13 +35,13 @@ for f in /usr/lib/linux-image-$V/$DTB_GLOB; do [ -f "$f" ] && cp "$f" "$ESP/dtbs
 cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
 title      Glyph
 version    $V
-linux      /KERNEL
+linux      /EFI/BOOT/BOOTAA64.EFI
 options    root=PARTLABEL=glyph-root rw $CMDLINE
 EOF
 mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
-# newer ROCKNIX ABLs read the command line from \cmdline.txt
+# the ROCKNIX ABL reads the command line from \cmdline.txt
 echo "root=PARTLABEL=glyph-root rw $CMDLINE" > "$ESP/cmdline.txt"
 # left over from earlier images
-rm -rf "$ESP/glyph" "$ESP/loader/loader.conf"
+rm -rf "$ESP/glyph" "$ESP/loader/loader.conf" "$ESP/KERNEL"
 sync
-echo "glyph-boot-update: $V on the boot partition (\\KERNEL, loader/entries/glyph.conf)"
+echo "glyph-boot-update: $V on the boot partition (EFI/BOOT/BOOTAA64.EFI, cmdline.txt, dtbs)"
