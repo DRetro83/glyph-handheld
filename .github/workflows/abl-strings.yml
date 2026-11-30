@@ -1,0 +1,21 @@
+# Reads the text inside the ROCKNIX ABL (closed source) to learn which files
+# and names it looks for on the SD card. Only for finding out.
+name: abl-strings
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/abl-strings.yml"]
+jobs:
+  strings:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL https://api.github.com/repos/ROCKNIX/abl/releases?per_page=5 | python3 -c 'import json,sys; [print(r["tag_name"], a["name"], a["browser_download_url"]) for r in json.load(sys.stdin)[:1] for a in r["assets"]]' | tee assets.txt
+          url=$(awk '/tar.gz/{print $3; exit}' assets.txt)
+          curl -fsSL -o abl.tgz "$url" && tar -xf abl.tgz
+          f=$(find . -name 'abl_signed-SM8550.elf' | head -1); echo "== $f"; ls -la "$f"
+          # UEFI strings are often UTF-16: read both
+          { strings -n 4 "$f"; strings -n 4 -e l "$f"; } > s.txt
+          echo "== git / version"; grep -iE 'dda2742|git hash|version' s.txt | head
+          echo "== paths and names"; grep -E '\\|/|\.dtb|\.conf|KERNEL|SYSTEM|dtbs|loader|entries|initrd|devicetree|options|linux|LABEL|label|ROCKNIX|STORAGE|md5|boot\.img|Image' s.txt | sort -u | head -200
+          echo "== errors"; grep -iE 'error|fail|corrupt|invalid|not found|unable|cannot' s.txt | sort -u | head -120
