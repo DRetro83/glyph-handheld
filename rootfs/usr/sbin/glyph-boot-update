@@ -10,8 +10,8 @@
 #   \glyph\linux.efi              the kernel (plain Image with its EFI stub)
 #   \dtbs\*.dtb                   the devicetrees, flat
 #   \loader\entries\glyph.conf    linux + devicetree + options
-# No initramfs: the SD card, ext4 and the display are built into the kernel,
-# so it mounts root=PARTLABEL=glyph-root itself.
+#   \glyph\initrd.img             busybox: finds the partitions, writes the
+#                                 kernel log to \glyph-dmesg.txt, starts the system
 # Runs after every kernel install (/etc/kernel/postinst.d/zz-glyph-boot).
 #   glyph-boot-update [VERSION]
 set -e
@@ -41,6 +41,10 @@ open(sys.argv[2], "wb").write(b)
 PY
 mv "$ESP/glyph/.linux.efi.new" "$ESP/glyph/linux.efi"
 
+# a small initramfs that writes the kernel log to \glyph-dmesg.txt while it
+# finds and starts the system (glyph-make-initrd)
+glyph-make-initrd "$ESP/glyph/.initrd.img.new" && mv "$ESP/glyph/.initrd.img.new" "$ESP/glyph/initrd.img"
+
 # systemd-boot: the EFI program the ABL starts
 SDB=/usr/lib/systemd/boot/efi/systemd-bootaa64.efi
 [ -f "$SDB" ] || { echo "glyph-boot-update: no $SDB (package systemd-boot-efi)" >&2; exit 1; }
@@ -56,6 +60,7 @@ cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
 title      Glyph ($DEVICE_NAME)
 version    $V
 linux      /glyph/linux.efi
+initrd     /glyph/initrd.img
 devicetree /dtbs/$DTBF
 options    root=PARTLABEL=glyph-root rw $CMDLINE
 EOF

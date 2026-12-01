@@ -1,0 +1,13 @@
+#!/bin/sh
+# Build the small initramfs: busybox and initrd-init, nothing else (the SD
+# card, ext4 and the display are built into the kernel).
+#   glyph-make-initrd OUTPUT
+set -e
+OUT=${1:?usage: glyph-make-initrd OUTPUT}
+[ -x /bin/busybox ] || { echo "glyph-make-initrd: no busybox (package busybox-static)" >&2; exit 1; }
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+mkdir -p "$W/bin" "$W/proc" "$W/sys" "$W/dev" "$W/boot" "$W/newroot"
+cp /bin/busybox "$W/bin/busybox"
+cp /usr/lib/glyph-handheld/initrd-init "$W/init"
+chmod 755 "$W/init" "$W/bin/busybox"
+(cd "$W" && find . | cpio -o -H newc --quiet | gzip -9) > "$OUT"

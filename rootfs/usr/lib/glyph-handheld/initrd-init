@@ -1,0 +1,56 @@
+#!/bin/busybox sh
+# The first program Linux runs (from the initramfs \glyph\initrd.img).
+# It finds the SD card's partitions by name, writes the kernel log to the boot
+# partition every second (\glyph-dmesg.txt, readable on any PC), then starts
+# the system on glyph-root. So a start that goes wrong leaves a log behind,
+# even when the screen shows nothing.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mkdir -p /proc /sys /dev /boot /newroot
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+
+part() {   # part NAME -> /dev/... of the partition with that GPT name
+  for u in /sys/class/block/*/uevent; do
+    if grep -q "^PARTNAME=$1\$" "$u" 2>/dev/null; then
+      echo "/dev/$(basename "$(dirname "$u")")"; return 0
+    fi
+  done
+  return 1
+}
+LOG=
+log() {
+  [ -n "$LOG" ] || return 0
+  { echo "== glyph initramfs: $1"
+    echo "== block devices: $(ls /sys/class/block 2>/dev/null | tr '\n' ' ')"
+    echo "== cmdline: $(cat /proc/cmdline)"
+    echo
+    dmesg
+  } > "$LOG.new" 2>&1
+  mv "$LOG.new" "$LOG"; sync
+}
+
+i=0; ROOT=
+while [ $i -lt 300 ]; do
+  if [ -z "$LOG" ] && B=$(part glyph-boot) && mount -t vfat "$B" /boot 2>/dev/null; then
+    LOG=/boot/glyph-dmesg.txt
+  fi
+  ROOT=$(part glyph-root) && break
+  log "waiting for the partition glyph-root ($i s)"
+  sleep 1; i=$((i + 1))
+done
+
+if [ -z "$ROOT" ]; then
+  log "glyph-root not found after 300 s; stopping here"
+  exec sh
+fi
+if ! mount -t ext4 -o rw "$ROOT" /newroot; then
+  log "could not mount $ROOT"
+  exec sh
+fi
+log "glyph-root is $ROOT, starting /sbin/init"
+[ -n "$LOG" ] && umount /boot
+mount --move /dev /newroot/dev 2>/dev/null
+umount /proc /sys
+exec switch_root /newroot /sbin/init
