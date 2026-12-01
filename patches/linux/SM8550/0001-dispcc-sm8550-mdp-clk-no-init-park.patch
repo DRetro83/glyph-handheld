@@ -1,0 +1,22 @@
+From: Glyph handheld <noreply@anthropic.com>
+Subject: [PATCH] clk: qcom: dispcc-sm8550: do not park the MDP clock at init
+
+Started through EFI (systemd-boot, by the ROCKNIX ABL on the Retroid
+Pocket 6) the display is still running when Linux starts. Parking
+disp_cc_mdss_mdp_clk_src at registration then fails ("rcg didn't update
+its configuration"): the screen freezes at ~6.4 s and msm later hangs.
+clk_rcg2_shared_no_init_park_ops leaves it as the bootloader set it, as
+other Qualcomm display clock controllers already do.
+
+---
+--- a/drivers/clk/qcom/dispcc-sm8550.c
++++ b/drivers/clk/qcom/dispcc-sm8550.c
+@@ -622,7 +622,7 @@
+ 		.parent_data = disp_cc_parent_data_8,
+ 		.num_parents = ARRAY_SIZE(disp_cc_parent_data_8),
+ 		.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
+-		.ops = &clk_rcg2_shared_ops,
++		.ops = &clk_rcg2_shared_no_init_park_ops,
+ 	},
+ };
+ 

@@ -51,6 +51,13 @@ for p in "${list[@]}"; do
   fi
 done
 
+# 1b. our own patches for this SoC, on top of ROCKNIX's (patches/linux/SOC)
+for p in "$HERE/patches/linux/$SOC"/*.patch; do
+  [ -f "$p" ] || continue
+  echo "  ${p#$HERE/}"
+  patch -s -d "$S" -p1 < "$p"
+done
+
 # 2. ROCKNIX's devicetrees for this SoC, added to the kernel's list so that
 #    "make dtbs" builds them (ROCKNIX names them on its make line instead)
 rsync -a "$DEV/linux/dts/" "$S/arch/arm64/boot/dts/"

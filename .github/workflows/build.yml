@@ -10,6 +10,7 @@ on:
       - "rootfs/**"
       - "scripts/**"
       - "rocknix.lock"
+      - "patches/**"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -39,7 +40,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: work/out
-          key: kernel-${{ steps.dev.outputs.soc }}-${{ hashFiles('rocknix.lock', 'scripts/build-kernel.sh', 'scripts/fetch-rocknix.sh') }}
+          key: kernel-${{ steps.dev.outputs.soc }}-${{ hashFiles('rocknix.lock', 'scripts/build-kernel.sh', 'scripts/fetch-rocknix.sh', 'patches/**') }}
       - name: ROCKNIX's kernel parts
         if: steps.cache.outputs.cache-hit != 'true'
         run: scripts/fetch-rocknix.sh ${{ steps.dev.outputs.soc }}
