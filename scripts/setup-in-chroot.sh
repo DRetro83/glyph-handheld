@@ -55,6 +55,8 @@ chown -R glyph:glyph /home/glyph
 sed -i 's/^# *\(en_US.UTF-8\)/\1/; s/^# *\(nl_BE.UTF-8\)/\1/' /etc/locale.gen
 locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
+# greetd signs in through PAM (/etc/pam.d/greetd includes login)
+[ -f /etc/pam.d/login ] && [ -f /etc/pam.d/greetd ] || { echo 'no PAM config for greetd' >&2; exit 1; }
 systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service
 # keep the journal across starts
 mkdir -p /var/log/journal
