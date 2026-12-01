@@ -64,7 +64,9 @@ done
 #    no built-in initramfs (Debian boots straight from the root partition),
 #    the Wi-Fi regulatory database inside the kernel (cfg80211 is built in and
 #    asks for it before the root partition is there), no debug info (small packages),
-#    a built-in command line for when the bootloader passes none (it is used only then)
+#    a built-in command line for when the bootloader passes none (it is used only then),
+#    the display driver (msm) as a module: built in, it stops the RP6 before
+#    userspace starts; as a module Debian loads it, and its log can be read
 cp "$DEV/linux/linux.aarch64.conf" "$S/.config"
 mkdir -p "$S/external-firmware"
 cp /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s "$S/external-firmware/"
@@ -80,6 +82,7 @@ scripts/config --set-str CONFIG_INITRAMFS_SOURCE "" \
                --disable CONFIG_DEBUG_INFO_DWARF4 \
                --disable CONFIG_DEBUG_INFO_DWARF5 \
                --enable CONFIG_DEBUG_INFO_NONE \
+               --module CONFIG_DRM_MSM \
                --set-str CONFIG_CMDLINE "root=PARTLABEL=glyph-root rw rootwait console=tty0 earlycon=efifb keep_bootcon loglevel=7"
 
 MAKE=(make ARCH=arm64 -j"$(nproc)" DTC_FLAGS=-@)

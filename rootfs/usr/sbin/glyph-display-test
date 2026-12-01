@@ -1,0 +1,23 @@
+#!/bin/sh
+# Testing (RP6): load the display driver (msm) once the system is up, and
+# write the kernel log to the boot partition every second meanwhile
+# (\glyph-msm.txt), so a hang while it starts leaves its last lines behind.
+LOG=/boot/efi/glyph-msm.txt
+write() {
+  { echo "== glyph-display-test: $1 $(date -Is)"
+    echo "== drm: $(ls /sys/class/drm 2>&1 | tr '\n' ' ')"
+    for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && echo "$(basename "$c"): $(cat "$c/status")"; done
+    echo "== backlight: $(for b in /sys/class/backlight/*; do echo "$(basename "$b")=$(cat "$b/brightness" 2>/dev/null)/$(cat "$b/max_brightness" 2>/dev/null) power=$(cat "$b/bl_power" 2>/dev/null)"; done)"
+    echo
+    dmesg
+  } > "$LOG.new" 2>&1
+  mv "$LOG.new" "$LOG"; sync
+}
+sleep 20
+write "before modprobe msm"
+modprobe -v msm >/tmp/modprobe.log 2>&1 &
+i=0
+while [ $i -lt 60 ]; do
+  sleep 1; i=$((i + 1))
+  write "$i s after modprobe msm ($(cat /tmp/modprobe.log 2>/dev/null | tr '\n' ' '))"
+done

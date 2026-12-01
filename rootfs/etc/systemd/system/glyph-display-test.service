@@ -1,0 +1,11 @@
+[Unit]
+Description=Glyph (testing): load the display driver later and log it to the boot partition
+After=local-fs.target glyph-boot-log.service
+RequiresMountsFor=/boot/efi
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/glyph-display-test
+
+[Install]
+WantedBy=multi-user.target

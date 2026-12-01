@@ -7,7 +7,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 # 1. our own files: boot entry helper, first-start resize, greetd, fstab
 cp -a $G/rootfs/. /
-chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-make-initrd /usr/lib/glyph-handheld/initrd-init /usr/sbin/glyph-boot-log /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
+chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-make-initrd /usr/lib/glyph-handheld/initrd-init /usr/sbin/glyph-boot-log /usr/sbin/glyph-display-test /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
 cp $G/glyph-handheld.conf /etc/glyph-handheld.conf
 echo glyph > /etc/hostname
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tglyph\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' > /etc/hosts
@@ -57,7 +57,7 @@ locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
 # greetd signs in through PAM (/etc/pam.d/greetd includes login)
 [ -f /etc/pam.d/login ] && [ -f /etc/pam.d/greetd ] || { echo 'no PAM config for greetd' >&2; exit 1; }
-systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service
+systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-display-test.service
 # keep the journal across starts
 mkdir -p /var/log/journal
 systemctl set-default graphical.target
