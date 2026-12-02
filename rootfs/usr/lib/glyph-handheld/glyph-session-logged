@@ -5,6 +5,11 @@
 #   the touchscreen mapped to the built-in screen, so wlroots turns the
 #   touches along with the picture (the panel is mounted turned)
 . /etc/glyph-handheld.conf
+# shutting down or restarting: greetd would start Glyph again while the system
+# stops (the screen flashes a few times). Then just wait for the end, black.
+case "$(systemctl is-system-running 2>/dev/null)" in
+  stopping) exec sleep infinity ;;
+esac
 RC="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/rc.xml"
 # your folders (Downloads, Documents ...), also on a card set up before Glyph did this
 xdg-user-dirs-update >/dev/null 2>&1
