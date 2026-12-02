@@ -57,7 +57,8 @@ while looking for the root partition.
 - [ ] the screen turned the right way (`screen_DSI-1` in `~/.config/glyph/glyph.conf`, or Settings → Display)
 - [ ] GPU: `glxinfo -B` / `vulkaninfo --summary` show the Adreno 740
 - [ ] touch, Wi-Fi, Bluetooth, sound (speakers, headphones), brightness, battery
-- [ ] the gamepad (`evtest`); as mouse and keys on the desktop: still to be done
+- [x] the gamepad as a mouse on the desktop (glyph-padmouse): left stick moves,
+  right stick scrolls, A click, B right click, X middle click, **Select+Start** on/off
 - [ ] suspend and wake up
 
 ## Build it yourself

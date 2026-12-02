@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+"""The built-in gamepad as a mouse on the desktop.
+
+  left stick    move the pointer (faster the further you push)
+  right stick   scroll
+  A             click          B   right click        X   middle click
+  Select+Start  mouse on/off (off while you play: the gamepad is left alone)
+
+It reads the gamepad without taking it away from games, and writes to a
+virtual mouse (uinput).
+"""
+import select, sys, time
+import evdev
+from evdev import ecodes as E, UInput
+
+def find_pad():
+    for path in evdev.list_devices():
+        d = evdev.InputDevice(path)
+        caps = d.capabilities()
+        if "gamepad" in d.name.lower() and E.ABS_X in dict(caps.get(E.EV_ABS, [])) and E.BTN_SOUTH in caps.get(E.EV_KEY, []):
+            return d
+    return None
+
+pad = None
+for _ in range(60):
+    pad = find_pad()
+    if pad: break
+    time.sleep(1)
+if not pad:
+    sys.exit("glyph-padmouse: no gamepad")
+print("glyph-padmouse:", pad.name, pad.path, flush=True)
+
+absinfo = {code: info for code, info in pad.capabilities(absinfo=True)[E.EV_ABS]}
+def norm(code, value):
+    i = absinfo.get(code)
+    if not i: return 0.0
+    mid = (i.max + i.min) / 2.0
+    half = (i.max - i.min) / 2.0 or 1
+    v = (value - mid) / half
+    dead = 0.12
+    if abs(v) < dead: return 0.0
+    return (abs(v) - dead) / (1 - dead) * (1 if v > 0 else -1)
+
+ui = UInput({E.EV_KEY: [E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE],
+             E.EV_REL: [E.REL_X, E.REL_Y, E.REL_WHEEL, E.REL_HWHEEL,
+                        E.REL_WHEEL_HI_RES, E.REL_HWHEEL_HI_RES]},
+            name="Glyph gamepad mouse")
+buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE}
+axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
+held = set()
+on = True
+fx = fy = sx = sy = 0.0
+SPEED, SCROLL, TICK = 1400.0, 18.0, 1 / 120.0   # pixels/s at full tilt, wheel steps/s
+
+last = time.monotonic()
+while True:
+    r, _, _ = select.select([pad.fd], [], [], TICK)
+    if r:
+        try:
+            events = list(pad.read())
+        except OSError:
+            sys.exit("glyph-padmouse: the gamepad went away")
+        for ev in events:
+            if ev.type == E.EV_ABS and ev.code in axes:
+                axes[ev.code] = norm(ev.code, ev.value)
+            elif ev.type == E.EV_KEY:
+                if ev.value: held.add(ev.code)
+                else: held.discard(ev.code)
+                if {E.BTN_SELECT, E.BTN_START} <= held and ev.value == 1:
+                    on = not on
+                    print("glyph-padmouse:", "on" if on else "off", flush=True)
+                    continue
+                if on and ev.code in buttons and ev.value in (0, 1):
+                    ui.write(E.EV_KEY, buttons[ev.code], ev.value); ui.syn()
+    now = time.monotonic(); dt = now - last; last = now
+    if not on: continue
+    # a curve: small pushes for precision, full tilt for speed
+    ax, ay = axes[E.ABS_X], axes[E.ABS_Y]
+    fx += SPEED * dt * ax * abs(ax); fy += SPEED * dt * ay * abs(ay)
+    sx += SCROLL * dt * axes[E.ABS_RX]; sy += SCROLL * dt * axes[E.ABS_RY]
+    mx, my = int(fx), int(fy); fx -= mx; fy -= my
+    wy, wx = int(sy * 120), int(sx * 120)
+    wrote = False
+    if mx or my:
+        ui.write(E.EV_REL, E.REL_X, mx); ui.write(E.EV_REL, E.REL_Y, my); wrote = True
+    if abs(wy) >= 30:
+        ui.write(E.EV_REL, E.REL_WHEEL_HI_RES, -wy); sy -= wy / 120.0; wrote = True
+    if abs(wx) >= 30:
+        ui.write(E.EV_REL, E.REL_HWHEEL_HI_RES, wx); sx -= wx / 120.0; wrote = True
+    if wrote: ui.syn()

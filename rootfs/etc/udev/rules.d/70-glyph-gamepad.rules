@@ -1,0 +1,4 @@
+# The built-in gamepad is not a pointer for the desktop: libinput took its
+# sticks as an absolute pointer (the mouse jumped back to the middle).
+# Games and emulators read the gamepad themselves; glyph-padmouse makes it a mouse.
+ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="*Gamepad*", ENV{LIBINPUT_IGNORE_DEVICE}="1"

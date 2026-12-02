@@ -1,0 +1,10 @@
+[Unit]
+Description=Glyph: the built-in gamepad as a mouse (Select+Start: on/off)
+
+[Service]
+ExecStart=/usr/sbin/glyph-padmouse
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
