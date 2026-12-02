@@ -89,7 +89,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: image
-          path: work/out/glyph-handheld-*.img.xz
+          path: |
+            work/out/glyph-handheld-*.img.xz
+            work/out/glyph-handheld-*-packages.txt
           compression-level: 0
 
   release:

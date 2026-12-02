@@ -83,6 +83,7 @@ fi
 cp -a "$HERE/rootfs" "$W/stage/rootfs"
 cp "$CONF" "$W/stage/glyph-handheld.conf"
 cp "$HERE/scripts/setup-in-chroot.sh" "$W/stage/"
+cp "$HERE/scripts/package-report.py" "$W/stage/"
 
 # 2. Debian 13 with what a handheld desktop needs
 PKGS=(
@@ -97,7 +98,19 @@ PKGS=(
 )
 MIRROR="http://deb.debian.org/debian"
 COMP="main contrib non-free non-free-firmware"
+# light: no manuals, no documentation (the copyright files stay), only English
+# and Dutch translations
+EXCLUDE=(
+  'path-exclude=/usr/share/man/*' 'path-exclude=/usr/share/info/*'
+  'path-exclude=/usr/share/doc/*' 'path-include=/usr/share/doc/*/copyright'
+  'path-exclude=/usr/share/locale/*' 'path-include=/usr/share/locale/en*' 'path-include=/usr/share/locale/nl*'
+  'path-include=/usr/share/locale/locale.alias'
+  'path-exclude=/usr/share/help/*' 'path-include=/usr/share/help/C/*'
+)
+DPKGOPTS=()
+for e in "${EXCLUDE[@]}"; do DPKGOPTS+=("--dpkgopt=$e"); done
 mmdebstrap --arch=arm64 --variant=apt --components="$COMP" \
+  "${DPKGOPTS[@]}" \
   --include="$(IFS=,; echo "${PKGS[*]}")" \
   --customize-hook='mkdir -p "$1/tmp/glyph"' \
   --customize-hook="sync-in '$W/stage' /tmp/glyph" \
@@ -132,4 +145,6 @@ sfdisk -l "$IMG"
 
 xz -T0 -6 -f "$IMG"
 mv "$IMG.xz" "$OUT/"
+# what is in it, how big, and why (scripts/package-report.py)
+cp "$W/rootfs/usr/share/glyph-handheld/packages.txt" "$OUT/$(basename "$IMG" .img)-packages.txt" || true
 ls -la "$OUT"

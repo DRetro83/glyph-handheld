@@ -72,6 +72,9 @@ echo 'LANG=en_US.UTF-8' > /etc/default/locale
 systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-wifi-from-boot.service glyph-padmouse.service ssh.service
 # greetd has tty1 for Glyph; no text login on it as well
 systemctl mask getty@tty1.service
+# nothing working in the background on the SD card: no automatic apt runs, no
+# manual-page index (there are no manuals), no ext4 scrubbing
+systemctl mask apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer e2scrub_reap.service 2>/dev/null || true
 # keep the journal across starts
 mkdir -p /var/log/journal
 systemctl set-default graphical.target
@@ -82,5 +85,8 @@ systemctl set-default graphical.target
 # future'); NTP sets it right once there is network
 touch /usr/lib/clock-epoch
 
+# what is in the image and why (also next to the image on the release)
+mkdir -p /usr/share/glyph-handheld
+python3 /tmp/glyph/package-report.py > /usr/share/glyph-handheld/packages.txt || true
 apt-get clean
 rm -rf /var/lib/apt/lists/*
