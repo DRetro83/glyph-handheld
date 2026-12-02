@@ -119,7 +119,7 @@ mcopy -s -i "$W/boot.img" "$W/rootfs/boot/efi/"* ::
 find "$W/rootfs/boot/efi" -mindepth 1 -delete
 mkfs.ext4 -q -L glyph-root -d "$W/rootfs" "$W/root.img" ${ROOT_MB}M
 
-IMG="$W/glyph-handheld-$DEVICE-$(date -u +%Y%m%d).img"
+IMG="$W/glyph-handheld-$DEVICE-$(date -u +%Y%m%d)-full.img"
 truncate -s $(( 16 + BOOT_MB + ROOT_MB + 1 ))M "$IMG"
 sfdisk -q "$IMG" <<EOF
 label: gpt
