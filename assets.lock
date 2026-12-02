@@ -1,0 +1,14 @@
+# What the image takes besides the kernel, pinned so a build is the same every
+# time (changing these does not rebuild the kernel).
+
+# github.com/ROCKNIX/extra-firmware: device firmware (projects/ROCKNIX/packages/linux-firmware/extra-firmware)
+EXTRA_FIRMWARE_COMMIT=8834a0c80f5b24fee5ed9e18c1560dc48a6f1bd9
+EXTRA_FIRMWARE_SHA256=00dcd41f961a8caa5e33a6a9194591a53d835c93df8b60dcd99716ec1524763d
+
+# upstream linux-firmware: the files ROCKNIX lists for the SoC
+# (devices/SOC/config/kernel-firmware.dat), like its kernel-firmware package
+LINUX_FIRMWARE_VERSION=20260622
+
+# alsa-ucm-conf with ROCKNIX's patches for the SoC (projects/ROCKNIX/packages/
+# audio/alsa-ucm-conf): the sound profiles for the RP6 (AYN Odin2 profile)
+ALSA_UCM_CONF_VERSION=1.2.16.1

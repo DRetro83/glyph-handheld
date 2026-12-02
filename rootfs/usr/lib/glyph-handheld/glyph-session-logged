@@ -18,6 +18,7 @@ fi
 AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
 if [ -f "$AS" ]; then
   sed -i '/Glyph handheld: on-screen keyboard/d; /screen-keyboard-enabled/d; /squeekboard/d' "$AS"
-  grep -q wvkbd "$AS" || printf '\n# Glyph handheld: on-screen keyboard (Select+Y shows and hides it)\nwvkbd-mobintl --hidden -L 360 2>&1 | systemd-cat -t wvkbd &\n' >> "$AS"
+  sed -i '/wvkbd-mobintl --hidden -L 360/d' "$AS"
+  grep -q wvkbd "$AS" || printf '\n# Glyph handheld: on-screen keyboard (Select+Y shows and hides it)\nwvkbd-mobintl --hidden -L 240 2>&1 | systemd-cat -t wvkbd &\n' >> "$AS"
 fi
 exec systemd-cat -t glyph-session /usr/bin/glyph-session

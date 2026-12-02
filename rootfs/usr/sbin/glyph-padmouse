@@ -39,7 +39,7 @@ def osk_toggle():
         print("glyph-padmouse: keyboard: no Wayland session of glyph", flush=True)
         return
     subprocess.Popen(["runuser", "-u", "glyph", "--", "env", f"XDG_RUNTIME_DIR={run}", f"WAYLAND_DISPLAY={wl[0]}",
-                      "systemd-cat", "-t", "wvkbd", "wvkbd-mobintl", "-L", "360"],
+                      "systemd-cat", "-t", "wvkbd", "wvkbd-mobintl", "-L", "240"],
                      stdin=subprocess.DEVNULL, start_new_session=True)
     print(f"glyph-padmouse: keyboard started on {wl[0]}", flush=True)
 

@@ -17,6 +17,11 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tglyph\n::1\t\tlocalhost ip6-localhost i
 #    and ROCKNIX's files for it (gamepad maps, hwdb)
 cp -a $G/firmware/. /usr/lib/firmware/
 [ -d $G/rocknix-files ] && cp -a $G/rocknix-files/. /
+# sound profiles (ALSA UCM) with ROCKNIX's patches; kept from Debian's updates
+if [ -d $G/ucm2 ]; then
+  cp -a $G/ucm2/. /usr/share/alsa/ucm2/
+  apt-mark hold alsa-ucm-conf
+fi
 
 # 3. a newer Mesa from backports when there is one (better Adreno support):
 #    every Mesa package from there, now and with later updates, so they always match

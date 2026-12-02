@@ -13,6 +13,7 @@ CONF="$HERE/devices/$DEVICE.conf"
 [ -f "$CONF" ] || { echo "no devices/$DEVICE.conf" >&2; exit 1; }
 . "$CONF"
 . "$HERE/rocknix.lock"
+. "$HERE/assets.lock"
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
 
 OUT="$HERE/work/out"
@@ -54,6 +55,26 @@ curl -fsSL -o "$W/extra-firmware.tar.gz" "https://github.com/ROCKNIX/extra-firmw
 echo "$EXTRA_FIRMWARE_SHA256  $W/extra-firmware.tar.gz" | sha256sum -c -
 tar -C "$W" -xzf "$W/extra-firmware.tar.gz"
 cp -a "$W/extra-firmware-$EXTRA_FIRMWARE_COMMIT/$SOC/." "$W/stage/firmware/"
+
+# sound profiles (ALSA UCM): alsa-ucm-conf with ROCKNIX's patches for the SoC;
+# only the parts those patches touch go over Debian's ucm2 (the rest of the
+# newer tree may need a newer alsa-lib than Debian 13 has)
+UP="$HERE/work/rocknix/projects/ROCKNIX/packages/audio/alsa-ucm-conf"
+if [ -d "$UP/patches/$SOC" ]; then
+  git clone -q --depth 1 -b "v$ALSA_UCM_CONF_VERSION" https://github.com/alsa-project/alsa-ucm-conf "$W/ucm"
+  for p in "$UP"/patches/*.patch "$UP/patches/$SOC"/*.patch; do patch -s -d "$W/ucm" -p1 < "$p"; done
+  [ -d "$UP/sources/ucm2" ] && cp -a "$UP/sources/ucm2/." "$W/ucm/ucm2/"
+  mkdir -p "$W/stage/ucm2"
+  for d in $(grep -h '^+++ b/ucm2/' "$UP/patches/$SOC"/*.patch | sed 's|^+++ b/ucm2/||' | cut -d/ -f1-2 | sort -u) \
+           codecs/wcd938x codecs/qcom-lpass lib/card-init.conf lib/ctl-remap.conf; do
+    [ -e "$W/ucm/ucm2/$d" ] || continue
+    mkdir -p "$W/stage/ucm2/$(dirname "$d")"
+    cp -a "$W/ucm/ucm2/$d" "$W/stage/ucm2/$(dirname "$d")/"
+  done
+  # the names this device's sound card gets (UCM_CARDS in devices/*.conf)
+  for c in ${UCM_CARDS:-}; do ln -sf "../../${UCM_PROFILE:?}" "$W/stage/ucm2/conf.d/${c%%/*}/${c#*/}.conf"; done
+  (cd "$W/stage/ucm2" && find . | sort)
+fi
 
 # ROCKNIX's files for this SoC (inputplumber gamepad maps, udev hwdb)
 [ -d "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" ] &&

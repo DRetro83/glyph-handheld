@@ -15,7 +15,8 @@ git sparse-checkout init --no-cone
 git sparse-checkout set \
   "/projects/ROCKNIX/devices/$SOC/" \
   "/projects/ROCKNIX/packages/linux/patches/" \
-  "/projects/ROCKNIX/packages/linux/package.mk"
+  "/projects/ROCKNIX/packages/linux/package.mk" \
+  "/projects/ROCKNIX/packages/audio/alsa-ucm-conf/"
 git fetch -q --depth 1 --filter=blob:none origin "$ROCKNIX_COMMIT"
 git checkout -q FETCH_HEAD
 echo "rocknix: $(git rev-parse --short HEAD) in $D"
