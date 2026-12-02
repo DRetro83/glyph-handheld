@@ -6,6 +6,8 @@
 #   touches along with the picture (the panel is mounted turned)
 . /etc/glyph-handheld.conf
 RC="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/rc.xml"
+# your folders (Downloads, Documents ...), also on a card set up before Glyph did this
+xdg-user-dirs-update >/dev/null 2>&1
 [ -f "$RC" ] || glyph-setup-user >/dev/null 2>&1
 #   real touch for the apps (drag to scroll); labwc still turns touches on its
 #   own parts (title bars, menus) into clicks
