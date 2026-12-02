@@ -44,9 +44,8 @@ apt-get install -y $G/debs/glyph-desktop.deb
 if [ -n "${LEAVE_OUT:-}" ]; then
   apt-get purge -y $LEAVE_OUT || true
   apt-get autoremove --purge -y
-  # and they stay out when Glyph updates itself
-  mkdir -p /etc/apt/preferences.d
-  printf 'Package: %s\nPin: release *\nPin-Priority: -1\n' "$LEAVE_OUT" > /etc/apt/preferences.d/glyph-handheld-leave-out
+  # no block: install them again whenever you like (apt only adds a removed
+  # Recommends again when Glyph newly recommends it)
 fi
 mkdir -p /etc/xdg
 printf '[Default Applications]\napplication/pdf=firefox-esr.desktop\n' > /etc/xdg/mimeapps.list
