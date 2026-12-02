@@ -1,0 +1,17 @@
+#!/bin/sh
+# The power button, short press (labwc runs this on XF86PowerOff), like a
+# phone: the screen goes off (locked first, when Settings -> Power & lock asks
+# for a password); the next press turns it on again. A long press switches off.
+. /etc/glyph-handheld.conf
+on=$(wlr-randr --json 2>/dev/null | python3 -c '
+import json, sys
+o = [x for x in json.load(sys.stdin) if x.get("name") == sys.argv[1]]
+print("yes" if o and o[0].get("enabled") else "no")' "$SCREEN" 2>/dev/null)
+if [ "$on" = yes ]; then
+  glyph-lock >/dev/null 2>&1 &
+  sleep 0.3
+  wlr-randr --output "$SCREEN" --off
+else
+  wlr-randr --output "$SCREEN" --on
+  glyph-screens apply >/dev/null 2>&1
+fi
