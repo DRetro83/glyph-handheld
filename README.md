@@ -60,7 +60,7 @@ while looking for the root partition.
 - [x] the gamepad as a mouse on the desktop (glyph-padmouse): left stick moves,
   right stick scrolls, A click, B right click, X middle click, **Select+Start** on/off,
   **Select+Y** shows or hides the on-screen keyboard, D-pad = arrow keys, Start = Enter,
-  L1/R1 = Page Up/Down
+  L1/R1 = back/forward (like the side buttons of a mouse)
 - [ ] handheld mode (glyph-mode, on by default): apps fill the screen, a start screen
   with big tiles, swipes from the edges; **Select+X** switches to the desktop and back
 - [ ] suspend and wake up

@@ -4,8 +4,9 @@
   left stick    move the pointer (faster the further you push)
   right stick   scroll
   A             click          B   right click        X   middle click
-  D-pad         arrow keys     Start   Enter          L1/R1   Page Up/Down
-                (the start screen of the handheld mode: D-pad, Start opens, L1/R1 category)
+  D-pad         arrow keys     Start   Enter
+  L1/R1         back / forward, like the side buttons of a mouse (browser, Files;
+                on the start screen of the handheld mode: the category above / below)
   Select+X      desktop <-> handheld mode (glyph-mode toggle)
   Select+Y      on-screen keyboard show/hide
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
@@ -75,21 +76,22 @@ def norm(code, value):
     if abs(v) < dead: return 0.0
     return (abs(v) - dead) / (1 - dead) * (1 if v > 0 else -1)
 
-ui = UInput({E.EV_KEY: [E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE],
+ui = UInput({E.EV_KEY: [E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE, E.BTN_SIDE, E.BTN_EXTRA],
              E.EV_REL: [E.REL_X, E.REL_Y, E.REL_WHEEL, E.REL_HWHEEL,
                         E.REL_WHEEL_HI_RES, E.REL_HWHEEL_HI_RES]},
             name="Glyph gamepad mouse")
-# a small keyboard next to it: D-pad, Start, L1/R1
+# a small keyboard next to it: D-pad, Start
 kb = UInput({E.EV_KEY: [E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN]},
             name="Glyph gamepad keys")
 keys = {E.BTN_DPAD_UP: E.KEY_UP, E.BTN_DPAD_DOWN: E.KEY_DOWN, E.BTN_DPAD_LEFT: E.KEY_LEFT,
-        E.BTN_DPAD_RIGHT: E.KEY_RIGHT, E.BTN_TL: E.KEY_PAGEUP, E.BTN_TR: E.KEY_PAGEDOWN}
+        E.BTN_DPAD_RIGHT: E.KEY_RIGHT}
 hat = {E.ABS_HAT0X: (E.KEY_LEFT, E.KEY_RIGHT), E.ABS_HAT0Y: (E.KEY_UP, E.KEY_DOWN)}
 hat_down = set()
 start_down = False
 def key(code, value):
     kb.write(E.EV_KEY, code, value); kb.syn()
-buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE}
+buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE,
+           E.BTN_TL: E.BTN_SIDE, E.BTN_TR: E.BTN_EXTRA}
 axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
 on = True

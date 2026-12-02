@@ -1,0 +1,14 @@
+#!/bin/sh
+# Glyph handheld: at every start the sound at START_VOLUME % (default 20), not at
+# whatever it was (100% after a new install). Waits until PipeWire is there.
+[ -f /etc/glyph-handheld.conf ] && . /etc/glyph-handheld.conf
+V=${START_VOLUME:-20}
+i=0
+while [ $i -lt 40 ]; do
+  if wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+    wpctl set-volume @DEFAULT_AUDIO_SINK@ "$V%" && echo "start volume $V%"
+    exit 0
+  fi
+  i=$((i + 1)); sleep 1
+done
+echo "start volume: no sound output found"
