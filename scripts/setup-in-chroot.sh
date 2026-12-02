@@ -85,6 +85,20 @@ systemctl set-default graphical.target
 # future'); NTP sets it right once there is network
 touch /usr/lib/clock-epoch
 
+# firmware: only what this device uses (FIRMWARE_* in devices/DEVICE.conf)
+. /etc/glyph-handheld.conf
+before=$(du -sm /lib/firmware | cut -f1)
+for top in ${FIRMWARE_PRUNE:-}; do
+  for d in /lib/firmware/$top/*/; do
+    [ -d "$d" ] || continue
+    rel=${d#/lib/firmware/}; rel=${rel%/}
+    case " ${FIRMWARE_KEEP:-} " in *" $rel "*) ;; *) rm -rf "$d" ;; esac
+  done
+done
+for d in ${FIRMWARE_DROP:-}; do rm -rf "/lib/firmware/$d"; done
+echo "firmware: ${before} MB -> $(du -sm /lib/firmware | cut -f1) MB"
+ls /lib/firmware/qcom /lib/firmware/ath12k 2>/dev/null
+
 # what is in the image and why (also next to the image on the release)
 mkdir -p /usr/share/glyph-handheld
 python3 /tmp/glyph/package-report.py > /usr/share/glyph-handheld/packages.txt || true
