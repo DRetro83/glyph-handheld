@@ -1,0 +1,4 @@
+#!/bin/sh
+# greetd starts this: Glyph, with everything it prints in the journal
+# (journalctl -t glyph-session), so a session that stops says why.
+exec systemd-cat -t glyph-session /usr/bin/glyph-session

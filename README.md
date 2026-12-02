@@ -36,6 +36,11 @@ No initramfs: the SD card, ext4 and the display are built into the kernel.
 2. Write it to an SD card (Raspberry Pi Imager, balenaEtcher, or `xzcat … | sudo dd of=/dev/sdX bs=4M`).
 3. Put the card in and power on. The first start makes the system fill the card.
 
+**Wi-Fi without a keyboard**: before starting, put a file `wifi.txt` on the
+boot partition (GLYPH-BOOT) with the lines `SSID=…` and `PASSWORD=…`. The
+RP6 connects, removes the file and writes its address to `wifi-result.txt`.
+Then `ssh glyph@ADDRESS` works (password glyph).
+
 Glyph starts by itself as the user **glyph**, password **glyph** (for `sudo` and
 the lock screen). Change it: `passwd`.
 

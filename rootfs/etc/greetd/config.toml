@@ -4,9 +4,9 @@
 vt = 1
 
 [initial_session]
-command = "/usr/bin/glyph-session"
+command = "/usr/lib/glyph-handheld/glyph-session-logged"
 user = "glyph"
 
 [default_session]
-command = "/usr/bin/glyph-session"
+command = "/usr/lib/glyph-handheld/glyph-session-logged"
 user = "glyph"

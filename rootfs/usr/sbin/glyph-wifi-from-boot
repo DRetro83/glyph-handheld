@@ -1,0 +1,22 @@
+#!/bin/sh
+# Wi-Fi without a keyboard: put wifi.txt on the boot partition (GLYPH-BOOT,
+# readable on any PC) with two lines
+#   SSID=name of the network
+#   PASSWORD=its password
+# At start it becomes a NetworkManager connection; the file is then removed,
+# so the password does not stay on the FAT partition.
+F=/boot/efi/wifi.txt
+[ -f "$F" ] || exit 0
+SSID=$(sed -n 's/^SSID=//p' "$F" | head -1 | tr -d '\r')
+PASS=$(sed -n 's/^PASSWORD=//p' "$F" | head -1 | tr -d '\r')
+[ -n "$SSID" ] || { echo "wifi.txt has no SSID= line" >&2; exit 0; }
+for i in $(seq 1 30); do nmcli -t -f DEVICE,TYPE device 2>/dev/null | grep -q ':wifi$' && break; sleep 1; done
+nmcli connection delete "$SSID" >/dev/null 2>&1
+if [ -n "$PASS" ]; then
+  nmcli connection add type wifi con-name "$SSID" ssid "$SSID" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$PASS" connection.autoconnect yes
+else
+  nmcli connection add type wifi con-name "$SSID" ssid "$SSID" connection.autoconnect yes
+fi
+nmcli connection up "$SSID"
+rm -f "$F"; sync
+{ echo "Wi-Fi: $SSID"; ip -4 -brief address show; } > /boot/efi/wifi-result.txt; sync

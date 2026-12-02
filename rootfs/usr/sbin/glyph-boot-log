@@ -12,7 +12,9 @@ write() {
     echo; echo "== failed units"; systemctl --failed --no-legend 2>&1
     echo; echo "== displays"; ls /sys/class/drm 2>&1
     for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && echo "$(basename "$c"): $(cat "$c/status")"; done
-    echo; echo "== greetd / glyph"; journalctl -b -u greetd --no-pager 2>&1 | tail -40
+    echo; echo "== greetd"; journalctl -b -u greetd --no-pager 2>&1 | tail -40
+    echo; echo "== glyph-session (what Glyph and labwc print)"; journalctl -b -t glyph-session --no-pager 2>&1 | tail -120
+    echo; echo "== network"; ip -4 -brief address show 2>&1
     echo; echo "== warnings and errors"; journalctl -b -p warning --no-pager 2>&1 | tail -150
     echo; echo "== kernel"; dmesg 2>&1
   } > "$LOG.new" 2>&1
