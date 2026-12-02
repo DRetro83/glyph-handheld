@@ -40,6 +40,16 @@ ls -R /boot/efi/loader; cat /boot/efi/loader/entries/glyph.conf
 # 5. Glyph: labwc-glyph (arm64) and the desktop, kept on labwc-glyph like the ISO does
 apt-get install -y --no-install-recommends $G/debs/labwc-glyph.deb
 apt-get install -y $G/debs/glyph-desktop.deb
+# lighter: Glyph apps this device does without (LEAVE_OUT), and what only they needed
+if [ -n "${LEAVE_OUT:-}" ]; then
+  apt-get purge -y $LEAVE_OUT || true
+  apt-get autoremove --purge -y
+  # and they stay out when Glyph updates itself
+  mkdir -p /etc/apt/preferences.d
+  printf 'Package: %s\nPin: release *\nPin-Priority: -1\n' "$LEAVE_OUT" > /etc/apt/preferences.d/glyph-handheld-leave-out
+fi
+mkdir -p /etc/xdg
+printf '[Default Applications]\napplication/pdf=firefox-esr.desktop\n' > /etc/xdg/mimeapps.list
 case "$(dpkg-query -W -f='${Version}' labwc)" in *glyph*) ;; *) echo "labwc is not labwc-glyph" >&2; exit 1 ;; esac
 mkdir -p /etc/apt/preferences.d
 printf 'Package: labwc\nPin: version *glyph*\nPin-Priority: 1001\n' > /etc/apt/preferences.d/glyph-labwc
