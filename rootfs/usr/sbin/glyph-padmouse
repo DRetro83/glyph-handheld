@@ -3,7 +3,7 @@
 
   left stick    move the pointer (faster the further you push)
   right stick   scroll
-  A             click          B   right click        X   middle click
+  A and B       click          X   right click        Y   middle click
   D-pad         arrow keys     Start   Enter
   L1/R1         back / forward, like the side buttons of a mouse (browser, Files;
                 on the start screen of the handheld mode: the category above / below)
@@ -90,7 +90,8 @@ hat_down = set()
 start_down = False
 def key(code, value):
     kb.write(E.EV_KEY, code, value); kb.syn()
-buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE,
+# B clicks too: under the thumb it is easier than A
+buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_LEFT, E.BTN_NORTH: E.BTN_RIGHT, E.BTN_WEST: E.BTN_MIDDLE,
            E.BTN_TL: E.BTN_SIDE, E.BTN_TR: E.BTN_EXTRA}
 axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
