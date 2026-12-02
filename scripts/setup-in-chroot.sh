@@ -9,6 +9,7 @@ export DEBIAN_FRONTEND=noninteractive
 cp -a $G/rootfs/. /
 chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-make-initrd /usr/lib/glyph-handheld/initrd-init /usr/sbin/glyph-boot-log /usr/sbin/glyph-wifi-from-boot /usr/sbin/glyph-padmouse /usr/lib/glyph-handheld/glyph-session-logged /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
 cp $G/glyph-handheld.conf /etc/glyph-handheld.conf
+cp $G/glyph-version.txt /etc/glyph-version.txt
 echo glyph > /etc/hostname
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tglyph\n::1\t\tlocalhost ip6-localhost ip6-loopback\n' > /etc/hosts
 

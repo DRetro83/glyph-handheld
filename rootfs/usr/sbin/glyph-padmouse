@@ -4,12 +4,13 @@
   left stick    move the pointer (faster the further you push)
   right stick   scroll
   A             click          B   right click        X   middle click
+  Select+Y      on-screen keyboard show/hide
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
 
 It reads the gamepad without taking it away from games, and writes to a
 virtual mouse (uinput).
 """
-import select, sys, time
+import pwd, select, subprocess, sys, time
 import evdev
 from evdev import ecodes as E, UInput
 
@@ -20,6 +21,23 @@ def find_pad():
         if "gamepad" in d.name.lower() and E.ABS_X in dict(caps.get(E.EV_ABS, [])) and E.BTN_SOUTH in caps.get(E.EV_KEY, []):
             return d
     return None
+
+def osk_toggle():
+    """Show or hide squeekboard in the session of the user glyph."""
+    try:
+        uid = pwd.getpwnam("glyph").pw_uid
+    except KeyError:
+        return
+    bus = ["runuser", "-u", "glyph", "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
+           "busctl", "--user"]
+    obj = ["sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0"]
+    try:
+        out = subprocess.run(bus + ["get-property"] + obj + ["Visible"], capture_output=True, text=True, timeout=3).stdout
+        show = "true" not in out
+        subprocess.run(bus + ["call"] + obj + ["SetVisible", "b", "true" if show else "false"], timeout=3)
+        print("glyph-padmouse: keyboard", "shown" if show else "hidden", flush=True)
+    except Exception as e:
+        print("glyph-padmouse: keyboard:", e, flush=True)
 
 pad = None
 for _ in range(60):
@@ -66,6 +84,9 @@ while True:
             elif ev.type == E.EV_KEY:
                 if ev.value: held.add(ev.code)
                 else: held.discard(ev.code)
+                if ev.code == E.BTN_WEST and ev.value == 1 and E.BTN_SELECT in held:
+                    osk_toggle()
+                    continue
                 if {E.BTN_SELECT, E.BTN_START} <= held and ev.value == 1:
                     on = not on
                     print("glyph-padmouse:", "on" if on else "off", flush=True)

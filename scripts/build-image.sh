@@ -28,7 +28,13 @@ asset() {   # asset RELEASE PATTERN -> download URL of the newest matching asset
     "https://api.github.com/repos/DRetro83/glyph/releases/tags/$1" |
     python3 -c 'import json,re,sys; a=[x for x in json.load(sys.stdin)["assets"] if re.fullmatch(sys.argv[1], x["name"])]; a.sort(key=lambda x: x["updated_at"]); print(a[-1]["browser_download_url"])' "$2"
 }
-curl -fsSL -o "$W/stage/debs/glyph-desktop.deb" "$(asset glyph-desktop 'glyph-desktop_.*_all\.deb')"
+# Glyph itself: built from the newest main (GLYPH_REF), so the image has every
+# change, not only the last released package
+GLYPH_REF=${GLYPH_REF:-main}
+git clone -q --depth 1 -b "$GLYPH_REF" https://github.com/DRetro83/glyph "$W/glyph-src"
+(cd "$W/glyph-src" && bash extras/deb/build.sh "$W/glyph-deb" >/dev/null)
+cp "$W"/glyph-deb/glyph-desktop_*_all.deb "$W/stage/debs/glyph-desktop.deb"
+echo "glyph: $(git -C "$W/glyph-src" log -1 --format='%h %s')" | tee "$W/stage/glyph-version.txt"
 curl -fsSL -o "$W/stage/debs/labwc-glyph.deb" "$(asset labwc-glyph 'labwc_.*\+glyph[0-9]+_arm64\.deb')"
 
 # firmware from upstream linux-firmware that Debian 13 does not have yet

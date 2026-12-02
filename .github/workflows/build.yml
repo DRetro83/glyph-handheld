@@ -13,6 +13,13 @@ on:
       - "patches/**"
       - ".github/workflows/build.yml"
   workflow_dispatch:
+    inputs:
+      glyph_ref:
+        description: Glyph branch or tag to build into the image
+        default: main
+  # every Sunday night: a fresh image with the newest Glyph and Debian updates
+  schedule:
+    - cron: "17 2 * * 0"
 
 permissions:
   contents: write
@@ -65,7 +72,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates curl python3 mmdebstrap \
-            debian-archive-keyring gpg dosfstools mtools e2fsprogs fdisk xz-utils
+            debian-archive-keyring gpg dpkg-dev dosfstools mtools e2fsprogs fdisk xz-utils
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
@@ -76,6 +83,7 @@ jobs:
       - name: Build the image
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GLYPH_REF: ${{ inputs.glyph_ref || 'main' }}
         run: scripts/build-image.sh $DEVICE
       - uses: actions/upload-artifact@v4
         with:

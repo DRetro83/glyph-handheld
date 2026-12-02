@@ -7,9 +7,12 @@
 . /etc/glyph-handheld.conf
 RC="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/rc.xml"
 [ -f "$RC" ] || glyph-setup-user >/dev/null 2>&1
+#   real touch for the apps (drag to scroll); labwc still turns touches on its
+#   own parts (title bars, menus) into clicks
 if [ -f "$RC" ] && ! grep -q "<touch " "$RC"; then
-  sed -i "s|</labwc_config>|  <!-- Glyph handheld: touch on the built-in screen -->\n  <touch mapToOutput=\"$SCREEN\" mouseEmulation=\"yes\" />\n</labwc_config>|" "$RC"
+  sed -i "s|</labwc_config>|  <!-- Glyph handheld: touch on the built-in screen -->\n  <touch mapToOutput=\"$SCREEN\" mouseEmulation=\"no\" />\n</labwc_config>|" "$RC"
 fi
+[ -f "$RC" ] && sed -i 's|<touch mapToOutput="\([^"]*\)" mouseEmulation="yes" />|<touch mapToOutput="\1" mouseEmulation="no" />|' "$RC"
 # the on-screen keyboard (squeekboard): it shows itself when a text field
 # gets the focus (input-method), Glyph's autostart starts it
 AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
