@@ -17,6 +17,11 @@ write() {
     echo; echo "== programs of the user glyph"; ps -u glyph -o pid,etime,args 2>&1 | cut -c1-160
     echo; echo "== network"; ip -4 -brief address show 2>&1
     echo; echo "== warnings and errors"; journalctl -b -p warning --no-pager 2>&1 | tail -150
+    echo; echo "== the start before this one: its last messages (a crash shows here)"
+    journalctl -b -1 -n 150 --no-pager 2>&1
+    echo; echo "== backlight and power profiles"
+    for b in /sys/class/backlight/*; do [ -e "$b" ] && echo "$(basename "$b"): $(cat "$b/brightness" 2>/dev/null)/$(cat "$b/max_brightness" 2>/dev/null)"; done
+    brightnessctl -l 2>&1 | head -8; powerprofilesctl 2>&1 | head -12; systemctl status power-profiles-daemon --no-pager 2>&1 | tail -5
     echo; echo "== kernel"; dmesg 2>&1
   } > "$LOG.new" 2>&1
   mv "$LOG.new" "$LOG"; sync
