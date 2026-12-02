@@ -13,7 +13,7 @@ write() {
     echo; echo "== displays"; ls /sys/class/drm 2>&1
     for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && echo "$(basename "$c"): $(cat "$c/status")"; done
     echo; echo "== greetd"; journalctl -b -u greetd --no-pager 2>&1 | tail -40
-    echo; echo "== glyph-session (what Glyph and labwc print)"; journalctl -b -t glyph-session -t wvkbd -t glyph-padmouse --no-pager 2>&1 | tail -120
+    echo; echo "== glyph-session (what Glyph and labwc print)"; journalctl -b -t glyph-session -t wvkbd -t glyph-padmouse -t glyph-home -t glyph-mode --no-pager 2>&1 | tail -120
     echo; echo "== programs of the user glyph"; ps -u glyph -o pid,etime,args 2>&1 | cut -c1-160
     echo; echo "== network"; ip -4 -brief address show 2>&1
     echo; echo "== warnings and errors"; journalctl -b -p warning --no-pager 2>&1 | tail -150

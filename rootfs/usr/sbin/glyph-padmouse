@@ -4,7 +4,10 @@
   left stick    move the pointer (faster the further you push)
   right stick   scroll
   A             click          B   right click        X   middle click
-  Select+Y      on-screen keyboard show/hide (Select+X too)
+  D-pad         arrow keys     Start   Enter          L1/R1   Page Up/Down
+                (the start screen of the handheld mode: D-pad, Start opens, L1/R1 category)
+  Select+X      desktop <-> handheld mode (glyph-mode toggle)
+  Select+Y      on-screen keyboard show/hide
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
 
 It reads the gamepad without taking it away from games, and writes to a
@@ -22,6 +25,27 @@ def find_pad():
             return d
     return None
 
+def session():
+    """(env list, wayland name) of the Wayland session of the user glyph, or None."""
+    try:
+        uid = pwd.getpwnam("glyph").pw_uid
+    except KeyError:
+        return None
+    run = f"/run/user/{uid}"
+    wl = sorted(x for x in os.listdir(run) if x.startswith("wayland-") and not x.endswith(".lock")) if os.path.isdir(run) else []
+    if not wl:
+        return None
+    return [f"XDG_RUNTIME_DIR={run}", f"WAYLAND_DISPLAY={wl[0]}", f"DBUS_SESSION_BUS_ADDRESS=unix:path={run}/bus"], wl[0]
+
+def as_glyph(tag, cmd):
+    s = session()
+    if not s:
+        print(f"glyph-padmouse: {tag}: no Wayland session of glyph", flush=True)
+        return
+    subprocess.Popen(["runuser", "-u", "glyph", "--", "env"] + s[0] + ["systemd-cat", "-t", tag] + cmd,
+                     stdin=subprocess.DEVNULL, start_new_session=True)
+    print(f"glyph-padmouse: {tag}: {' '.join(cmd)}", flush=True)
+
 def osk_toggle():
     """Show or hide the on-screen keyboard: wvkbd toggles on SIGRTMIN. When it
     is not running, start it (shown) in the session of the user glyph."""
@@ -29,19 +53,7 @@ def osk_toggle():
     if r.returncode == 0:
         print("glyph-padmouse: keyboard toggled", flush=True)
         return
-    try:
-        uid = pwd.getpwnam("glyph").pw_uid
-    except KeyError:
-        return
-    run = f"/run/user/{uid}"
-    wl = sorted(x for x in os.listdir(run) if x.startswith("wayland-") and not x.endswith(".lock")) if os.path.isdir(run) else []
-    if not wl:
-        print("glyph-padmouse: keyboard: no Wayland session of glyph", flush=True)
-        return
-    subprocess.Popen(["runuser", "-u", "glyph", "--", "env", f"XDG_RUNTIME_DIR={run}", f"WAYLAND_DISPLAY={wl[0]}",
-                      "systemd-cat", "-t", "wvkbd", "wvkbd-mobintl", "-L", "240"],
-                     stdin=subprocess.DEVNULL, start_new_session=True)
-    print(f"glyph-padmouse: keyboard started on {wl[0]}", flush=True)
+    as_glyph("wvkbd", ["wvkbd-mobintl", "-L", "240"])
 
 pad = None
 for _ in range(60):
@@ -67,6 +79,16 @@ ui = UInput({E.EV_KEY: [E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE],
              E.EV_REL: [E.REL_X, E.REL_Y, E.REL_WHEEL, E.REL_HWHEEL,
                         E.REL_WHEEL_HI_RES, E.REL_HWHEEL_HI_RES]},
             name="Glyph gamepad mouse")
+# a small keyboard next to it: D-pad, Start, L1/R1
+kb = UInput({E.EV_KEY: [E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN]},
+            name="Glyph gamepad keys")
+keys = {E.BTN_DPAD_UP: E.KEY_UP, E.BTN_DPAD_DOWN: E.KEY_DOWN, E.BTN_DPAD_LEFT: E.KEY_LEFT,
+        E.BTN_DPAD_RIGHT: E.KEY_RIGHT, E.BTN_TL: E.KEY_PAGEUP, E.BTN_TR: E.KEY_PAGEDOWN}
+hat = {E.ABS_HAT0X: (E.KEY_LEFT, E.KEY_RIGHT), E.ABS_HAT0Y: (E.KEY_UP, E.KEY_DOWN)}
+hat_down = set()
+start_down = False
+def key(code, value):
+    kb.write(E.EV_KEY, code, value); kb.syn()
 buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE}
 axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
@@ -85,18 +107,40 @@ while True:
         for ev in events:
             if ev.type == E.EV_ABS and ev.code in axes:
                 axes[ev.code] = norm(ev.code, ev.value)
+            elif ev.type == E.EV_ABS and ev.code in hat:
+                lo, hi = hat[ev.code]
+                want = {lo} if ev.value < 0 else {hi} if ev.value > 0 else set()
+                for k in (lo, hi):
+                    if k in hat_down and k not in want:
+                        hat_down.discard(k); key(k, 0)
+                    elif k in want and k not in hat_down and on:
+                        hat_down.add(k); key(k, 1)
             elif ev.type == E.EV_KEY:
                 if ev.value: held.add(ev.code)
                 else: held.discard(ev.code)
                 if ev.value == 1 and E.BTN_SELECT in held and ev.code != E.BTN_SELECT:
                     print("glyph-padmouse: Select +", E.BTN.get(ev.code) or E.KEY.get(ev.code) or ev.code, flush=True)
-                if ev.code in (E.BTN_WEST, E.BTN_NORTH) and E.BTN_SELECT in held:
+                # Retroid layout: X is the top button (BTN_NORTH), Y the left one (BTN_WEST)
+                if ev.code == E.BTN_WEST and E.BTN_SELECT in held:
                     if ev.value == 1:
                         osk_toggle()
+                    continue
+                if ev.code == E.BTN_NORTH and E.BTN_SELECT in held:
+                    if ev.value == 1:
+                        as_glyph("glyph-mode", ["glyph-mode", "toggle"])
                     continue
                 if {E.BTN_SELECT, E.BTN_START} <= held and ev.value == 1:
                     on = not on
                     print("glyph-padmouse:", "on" if on else "off", flush=True)
+                    continue
+                if ev.code == E.BTN_START and ev.value in (0, 1):
+                    if ev.value == 1 and on and E.BTN_SELECT not in held:
+                        start_down = True; key(E.KEY_ENTER, 1)
+                    elif ev.value == 0 and start_down:
+                        start_down = False; key(E.KEY_ENTER, 0)
+                    continue
+                if on and ev.code in keys and ev.value in (0, 1):
+                    key(keys[ev.code], ev.value)
                     continue
                 if on and ev.code in buttons and ev.value in (0, 1):
                     ui.write(E.EV_KEY, buttons[ev.code], ev.value); ui.syn()

@@ -30,4 +30,9 @@ if [ -f "$AS" ]; then
   sed -i '/wvkbd-mobintl --hidden -L 360/d' "$AS"
   grep -q wvkbd "$AS" || printf '\n# Glyph handheld: on-screen keyboard (Select+Y shows and hides it)\nwvkbd-mobintl --hidden -L 240 2>&1 | systemd-cat -t wvkbd &\n' >> "$AS"
 fi
+# older autostart files start waybar themselves: let glyph-mode choose (taskbar or handheld)
+if [ -f "$AS" ] && ! grep -q "glyph-mode start" "$AS"; then
+  sed -i '/^waybar -c /d' "$AS"
+  printf '\n# Glyph handheld: taskbar or handheld mode (glyph-mode, Select+X)\nglyph-mode start >/dev/null 2>&1\n' >> "$AS"
+fi
 exec systemd-cat -t glyph-session /usr/bin/glyph-session

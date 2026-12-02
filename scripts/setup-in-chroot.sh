@@ -56,6 +56,8 @@ for d in /etc/skel /home/glyph; do
   echo "screen_${SCREEN}=on;;;${SCREEN_TRANSFORM};${SCREEN_SCALE}" >> $d/.config/glyph/glyph.conf
   # no password on the lock screen (no keyboard there); Settings -> Power & lock
   echo "lock_password=no" >> $d/.config/glyph/glyph.conf
+  # handheld mode (glyph-mode): apps fill the screen, start screen, swipes; Select+X: desktop
+  echo "mode=handheld" >> $d/.config/glyph/glyph.conf
 done
 chown -R glyph:glyph /home/glyph
 
