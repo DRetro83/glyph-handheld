@@ -10,7 +10,7 @@
 It reads the gamepad without taking it away from games, and writes to a
 virtual mouse (uinput).
 """
-import pwd, select, subprocess, sys, time
+import select, subprocess, sys, time
 import evdev
 from evdev import ecodes as E, UInput
 
@@ -23,21 +23,9 @@ def find_pad():
     return None
 
 def osk_toggle():
-    """Show or hide squeekboard in the session of the user glyph."""
-    try:
-        uid = pwd.getpwnam("glyph").pw_uid
-    except KeyError:
-        return
-    bus = ["runuser", "-u", "glyph", "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
-           "busctl", "--user"]
-    obj = ["sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0"]
-    try:
-        out = subprocess.run(bus + ["get-property"] + obj + ["Visible"], capture_output=True, text=True, timeout=3).stdout
-        show = "true" not in out
-        subprocess.run(bus + ["call"] + obj + ["SetVisible", "b", "true" if show else "false"], timeout=3)
-        print("glyph-padmouse: keyboard", "shown" if show else "hidden", flush=True)
-    except Exception as e:
-        print("glyph-padmouse: keyboard:", e, flush=True)
+    """Show or hide the on-screen keyboard (wvkbd: SIGRTMIN toggles it)."""
+    r = subprocess.run(["pkill", "--signal", "RTMIN", "-f", "wvkbd-"], capture_output=True)
+    print("glyph-padmouse: keyboard", "toggled" if r.returncode == 0 else "is not running", flush=True)
 
 pad = None
 for _ in range(60):
