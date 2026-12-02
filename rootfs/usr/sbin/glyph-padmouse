@@ -4,13 +4,13 @@
   left stick    move the pointer (faster the further you push)
   right stick   scroll
   A             click          B   right click        X   middle click
-  Select+Y      on-screen keyboard show/hide
+  Select+Y      on-screen keyboard show/hide (Select+X too)
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
 
 It reads the gamepad without taking it away from games, and writes to a
 virtual mouse (uinput).
 """
-import select, subprocess, sys, time
+import os, pwd, select, subprocess, sys, time
 import evdev
 from evdev import ecodes as E, UInput
 
@@ -23,9 +23,25 @@ def find_pad():
     return None
 
 def osk_toggle():
-    """Show or hide the on-screen keyboard (wvkbd: SIGRTMIN toggles it)."""
-    r = subprocess.run(["pkill", "--signal", "RTMIN", "-f", "wvkbd-"], capture_output=True)
-    print("glyph-padmouse: keyboard", "toggled" if r.returncode == 0 else "is not running", flush=True)
+    """Show or hide the on-screen keyboard: wvkbd toggles on SIGRTMIN. When it
+    is not running, start it (shown) in the session of the user glyph."""
+    r = subprocess.run(["pkill", "--signal", "RTMIN", "-x", "wvkbd-mobintl"], capture_output=True)
+    if r.returncode == 0:
+        print("glyph-padmouse: keyboard toggled", flush=True)
+        return
+    try:
+        uid = pwd.getpwnam("glyph").pw_uid
+    except KeyError:
+        return
+    run = f"/run/user/{uid}"
+    wl = sorted(x for x in os.listdir(run) if x.startswith("wayland-") and not x.endswith(".lock")) if os.path.isdir(run) else []
+    if not wl:
+        print("glyph-padmouse: keyboard: no Wayland session of glyph", flush=True)
+        return
+    subprocess.Popen(["runuser", "-u", "glyph", "--", "env", f"XDG_RUNTIME_DIR={run}", f"WAYLAND_DISPLAY={wl[0]}",
+                      "systemd-cat", "-t", "wvkbd", "wvkbd-mobintl", "-L", "360"],
+                     stdin=subprocess.DEVNULL, start_new_session=True)
+    print(f"glyph-padmouse: keyboard started on {wl[0]}", flush=True)
 
 pad = None
 for _ in range(60):
@@ -72,8 +88,11 @@ while True:
             elif ev.type == E.EV_KEY:
                 if ev.value: held.add(ev.code)
                 else: held.discard(ev.code)
-                if ev.code == E.BTN_WEST and ev.value == 1 and E.BTN_SELECT in held:
-                    osk_toggle()
+                if ev.value == 1 and E.BTN_SELECT in held and ev.code != E.BTN_SELECT:
+                    print("glyph-padmouse: Select +", E.BTN.get(ev.code) or E.KEY.get(ev.code) or ev.code, flush=True)
+                if ev.code in (E.BTN_WEST, E.BTN_NORTH) and E.BTN_SELECT in held:
+                    if ev.value == 1:
+                        osk_toggle()
                     continue
                 if {E.BTN_SELECT, E.BTN_START} <= held and ev.value == 1:
                     on = not on
