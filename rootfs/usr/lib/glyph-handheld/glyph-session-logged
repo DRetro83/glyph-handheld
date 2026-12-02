@@ -1,4 +1,13 @@
 #!/bin/sh
 # greetd starts this: Glyph, with everything it prints in the journal
 # (journalctl -t glyph-session), so a session that stops says why.
+# Before that, two handheld settings in the user's labwc config:
+#   the touchscreen mapped to the built-in screen, so wlroots turns the
+#   touches along with the picture (the panel is mounted turned)
+. /etc/glyph-handheld.conf
+RC="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/rc.xml"
+[ -f "$RC" ] || glyph-setup-user >/dev/null 2>&1
+if [ -f "$RC" ] && ! grep -q "<touch " "$RC"; then
+  sed -i "s|</labwc_config>|  <!-- Glyph handheld: touch on the built-in screen -->\n  <touch mapToOutput=\"$SCREEN\" mouseEmulation=\"yes\" />\n</labwc_config>|" "$RC"
+fi
 exec systemd-cat -t glyph-session /usr/bin/glyph-session
