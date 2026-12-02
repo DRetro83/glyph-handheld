@@ -39,6 +39,12 @@ fi
 if [ -f "$AS" ] && ! grep -q "glyph-dock" "$AS"; then
   printf 'glyph-dock >/dev/null 2>&1 &\n' >> "$AS"
 fi
+# the mode at every start: START_MODE in /etc/glyph-handheld.conf (desktop or handheld;
+# empty: the mode you had last)
+GC="$HOME/.config/glyph/glyph.conf"
+if [ -n "${START_MODE:-}" ] && [ -f "$GC" ]; then
+  if grep -q '^mode=' "$GC"; then sed -i "s/^mode=.*/mode=$START_MODE/" "$GC"; else echo "mode=$START_MODE" >> "$GC"; fi
+fi
 # the sound at 20% at every start (START_VOLUME in /etc/glyph-handheld.conf)
 systemd-cat -t glyph-volume /usr/lib/glyph-handheld/start-volume &
 exec systemd-cat -t glyph-session /usr/bin/glyph-session
