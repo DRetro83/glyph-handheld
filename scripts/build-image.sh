@@ -31,6 +31,19 @@ asset() {   # asset RELEASE PATTERN -> download URL of the newest matching asset
 curl -fsSL -o "$W/stage/debs/glyph-desktop.deb" "$(asset glyph-desktop 'glyph-desktop_.*_all\.deb')"
 curl -fsSL -o "$W/stage/debs/labwc-glyph.deb" "$(asset labwc-glyph 'labwc_.*\+glyph[0-9]+_arm64\.deb')"
 
+# firmware from upstream linux-firmware that Debian 13 does not have yet
+# (the Adreno 740 GPU: a740_sqe.fw, gmu_gen70200.bin), the list ROCKNIX uses
+FWLIST="$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/config/kernel-firmware.dat"
+if [ -f "$FWLIST" ]; then
+  LF="linux-firmware-$LINUX_FIRMWARE_VERSION"
+  curl -fsSL --retry 3 -o "$W/$LF.tar.xz" "https://cdn.kernel.org/pub/linux/kernel/firmware/$LF.tar.xz"
+  mapfile -t want < <(grep -vE '^[[:space:]]*(#|$)' "$FWLIST" | sed "s|^|$LF/|")
+  tar -C "$W" -xJf "$W/$LF.tar.xz" --wildcards "${want[@]}" || echo "(some listed files are not in $LF)"
+  cp -a "$W/$LF/." "$W/stage/firmware/"
+  rm -rf "$W/$LF" "$W/$LF.tar.xz"
+  echo "linux-firmware $LINUX_FIRMWARE_VERSION:"; (cd "$W/stage/firmware" && find . -type f -o -type l | sort)
+fi
+
 curl -fsSL -o "$W/extra-firmware.tar.gz" "https://github.com/ROCKNIX/extra-firmware/archive/$EXTRA_FIRMWARE_COMMIT.tar.gz"
 echo "$EXTRA_FIRMWARE_SHA256  $W/extra-firmware.tar.gz" | sha256sum -c -
 tar -C "$W" -xzf "$W/extra-firmware.tar.gz"

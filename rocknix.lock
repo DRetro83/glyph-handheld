@@ -13,3 +13,7 @@ KERNEL_PATCH_DIRS="mainline SM8550 default 7.3"
 # github.com/ROCKNIX/extra-firmware: device firmware (projects/ROCKNIX/packages/linux-firmware/extra-firmware)
 EXTRA_FIRMWARE_COMMIT=8834a0c80f5b24fee5ed9e18c1560dc48a6f1bd9
 EXTRA_FIRMWARE_SHA256=00dcd41f961a8caa5e33a6a9194591a53d835c93df8b60dcd99716ec1524763d
+
+# upstream linux-firmware: the files ROCKNIX lists for the SoC
+# (devices/SOC/config/kernel-firmware.dat), like its kernel-firmware package
+LINUX_FIRMWARE_VERSION=20260622
