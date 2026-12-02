@@ -1,0 +1,3 @@
+# Make the display device a systemd unit (dev-dri-card0.device), so greetd can
+# wait for it: the display driver (msm) is a module and loads after start.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", TAG+="systemd"

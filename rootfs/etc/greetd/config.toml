@@ -1,5 +1,5 @@
-# Glyph handheld: start Glyph by itself for the user "glyph".
-# After signing out, a text sign-in asks for a name and password.
+# Glyph handheld: Glyph starts by itself for the user "glyph", also again
+# after signing out or when it stopped (the lock screen asks the password).
 [terminal]
 vt = 1
 
@@ -8,5 +8,5 @@ command = "/usr/bin/glyph-session"
 user = "glyph"
 
 [default_session]
-command = "agreety --cmd /usr/bin/glyph-session"
-user = "_greetd"
+command = "/usr/bin/glyph-session"
+user = "glyph"
