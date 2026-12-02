@@ -13,6 +13,11 @@ if [ -f "$RC" ] && ! grep -q "<touch " "$RC"; then
   sed -i "s|</labwc_config>|  <!-- Glyph handheld: touch on the built-in screen -->\n  <touch mapToOutput=\"$SCREEN\" mouseEmulation=\"no\" />\n</labwc_config>|" "$RC"
 fi
 [ -f "$RC" ] && sed -i 's|<touch mapToOutput="\([^"]*\)" mouseEmulation="yes" />|<touch mapToOutput="\1" mouseEmulation="no" />|' "$RC"
+#   the power button: a short press opens Glyph's power menu (Sleep, Off ...)
+if [ -f "$RC" ] && ! grep -q "XF86PowerOff" "$RC"; then
+  sed -i 's|</keyboard>|  <!-- Glyph handheld: power button -->\n    <keybind key="XF86PowerOff"><action name="Execute" command="glyph-power" /></keybind>\n  </keyboard>|' "$RC"
+fi
+
 # the on-screen keyboard (wvkbd): started hidden, Select+Y on the gamepad
 # (glyph-padmouse) shows and hides it; squeekboard did not appear on labwc
 AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
