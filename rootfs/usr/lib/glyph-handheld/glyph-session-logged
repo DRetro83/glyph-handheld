@@ -35,6 +35,10 @@ if [ -f "$AS" ] && ! grep -q "glyph-mode start" "$AS"; then
   sed -i '/^waybar -c /d' "$AS"
   printf '\n# Glyph handheld: taskbar or handheld mode (glyph-mode, Select+X)\nglyph-mode start >/dev/null 2>&1\n' >> "$AS"
 fi
+# older autostart files: also glyph-dock (second screen -> touchpad)
+if [ -f "$AS" ] && ! grep -q "glyph-dock" "$AS"; then
+  printf 'glyph-dock >/dev/null 2>&1 &\n' >> "$AS"
+fi
 # the sound at 20% at every start (START_VOLUME in /etc/glyph-handheld.conf)
 systemd-cat -t glyph-volume /usr/lib/glyph-handheld/start-volume &
 exec systemd-cat -t glyph-session /usr/bin/glyph-session

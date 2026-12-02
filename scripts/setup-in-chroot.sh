@@ -58,6 +58,8 @@ for d in /etc/skel /home/glyph; do
   echo "lock_password=no" >> $d/.config/glyph/glyph.conf
   # handheld mode (glyph-mode): apps fill the screen, start screen, swipes; Select+X: desktop
   echo "mode=handheld" >> $d/.config/glyph/glyph.conf
+  # a second screen (USB-C): desktop there, this screen as touchpad (glyph-dock)
+  echo "dock=touchpad" >> $d/.config/glyph/glyph.conf
 done
 chown -R glyph:glyph /home/glyph
 

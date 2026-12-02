@@ -63,6 +63,9 @@ while looking for the root partition.
   L1/R1 = back/forward (like the side buttons of a mouse)
 - [ ] handheld mode (glyph-mode, on by default): apps fill the screen, a start screen
   with big tiles, swipes from the edges; **Select+X** switches to the desktop and back
+- [ ] the keyboard comes up by itself in a text field (glyph-osk)
+- [ ] a second screen over USB-C: the desktop there, this screen as touchpad (glyph-dock)
+- [ ] a PIN on the lock screen (Settings → Power & lock → Set a PIN)
 - [ ] suspend and wake up
 
 ## Build it yourself
