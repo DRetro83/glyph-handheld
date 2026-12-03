@@ -1,0 +1,3 @@
+# Glyph handheld: the screen brightness may be set by the group video (glyph is in it),
+# without going through logind
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"

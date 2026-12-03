@@ -98,19 +98,7 @@ PKGS=(
 )
 MIRROR="http://deb.debian.org/debian"
 COMP="main contrib non-free non-free-firmware"
-# light: no manuals, no documentation (the copyright files stay), only English
-# and Dutch translations
-EXCLUDE=(
-  'path-exclude=/usr/share/man/*' 'path-exclude=/usr/share/info/*'
-  'path-exclude=/usr/share/doc/*' 'path-include=/usr/share/doc/*/copyright'
-  'path-exclude=/usr/share/locale/*' 'path-include=/usr/share/locale/en*' 'path-include=/usr/share/locale/nl*'
-  'path-include=/usr/share/locale/locale.alias'
-  'path-exclude=/usr/share/help/*' 'path-include=/usr/share/help/C/*'
-)
-DPKGOPTS=()
-for e in "${EXCLUDE[@]}"; do DPKGOPTS+=("--dpkgopt=$e"); done
 mmdebstrap --arch=arm64 --variant=apt --components="$COMP" \
-  "${DPKGOPTS[@]}" \
   --include="$(IFS=,; echo "${PKGS[*]}")" \
   --customize-hook='mkdir -p "$1/tmp/glyph"' \
   --customize-hook="sync-in '$W/stage' /tmp/glyph" \

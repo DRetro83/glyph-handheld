@@ -19,6 +19,12 @@ write() {
     echo; echo "== warnings and errors"; journalctl -b -p warning --no-pager 2>&1 | tail -150
     echo; echo "== the start before this one: its last messages (a crash shows here)"
     journalctl -b -1 -n 150 --no-pager 2>&1
+    echo; echo "== sessions (Active=yes is needed for shutting down, brightness)"
+    for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+      loginctl show-session "$s" -p Name -p Seat -p VTNr -p Type -p Class -p Active -p State 2>&1 | tr '\n' ' '; echo
+    done
+    echo; echo "== batteries"; for p in /sys/class/power_supply/*; do echo "$(basename "$p"): $(cat "$p/type" 2>/dev/null) $(cat "$p/capacity" 2>/dev/null)% $(cat "$p/status" 2>/dev/null)"; done
+    echo; echo "== night light (gamma)"; journalctl -b -t wlsunset --no-pager 2>&1 | tail -5
     echo; echo "== backlight and power profiles"
     for b in /sys/class/backlight/*; do [ -e "$b" ] && echo "$(basename "$b"): $(cat "$b/brightness" 2>/dev/null)/$(cat "$b/max_brightness" 2>/dev/null)"; done
     brightnessctl -l 2>&1 | head -8; powerprofilesctl 2>&1 | head -12; systemctl status power-profiles-daemon --no-pager 2>&1 | tail -5

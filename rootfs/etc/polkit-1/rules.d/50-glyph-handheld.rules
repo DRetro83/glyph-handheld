@@ -1,0 +1,14 @@
+// Glyph handheld: one user, no keyboard for a password prompt. The user glyph may
+// shut down, restart, sleep, and change power mode and Wi-Fi without asking.
+polkit.addRule(function(action, subject) {
+    if (subject.user != "glyph") return polkit.Result.NOT_HANDLED;
+    var id = action.id;
+    if (id.indexOf("org.freedesktop.login1.") == 0 ||
+        id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
+        id.indexOf("org.freedesktop.UPower.PowerProfiles.") == 0 ||
+        id.indexOf("org.freedesktop.udisks2.filesystem-mount") == 0 ||
+        id.indexOf("org.bluez.") == 0) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

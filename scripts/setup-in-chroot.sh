@@ -40,15 +40,6 @@ ls -R /boot/efi/loader; cat /boot/efi/loader/entries/glyph.conf
 # 5. Glyph: labwc-glyph (arm64) and the desktop, kept on labwc-glyph like the ISO does
 apt-get install -y --no-install-recommends $G/debs/labwc-glyph.deb
 apt-get install -y $G/debs/glyph-desktop.deb
-# lighter: Glyph apps this device does without (LEAVE_OUT), and what only they needed
-if [ -n "${LEAVE_OUT:-}" ]; then
-  apt-get purge -y $LEAVE_OUT || true
-  apt-get autoremove --purge -y
-  # no block: install them again whenever you like (apt only adds a removed
-  # Recommends again when Glyph newly recommends it)
-fi
-mkdir -p /etc/xdg
-printf '[Default Applications]\napplication/pdf=firefox-esr.desktop\n' > /etc/xdg/mimeapps.list
 case "$(dpkg-query -W -f='${Version}' labwc)" in *glyph*) ;; *) echo "labwc is not labwc-glyph" >&2; exit 1 ;; esac
 mkdir -p /etc/apt/preferences.d
 printf 'Package: labwc\nPin: version *glyph*\nPin-Priority: 1001\n' > /etc/apt/preferences.d/glyph-labwc
@@ -78,12 +69,11 @@ locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
 # greetd signs in through PAM (/etc/pam.d/greetd includes login)
 [ -f /etc/pam.d/login ] && [ -f /etc/pam.d/greetd ] || { echo 'no PAM config for greetd' >&2; exit 1; }
-systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-wifi-from-boot.service glyph-padmouse.service ssh.service
+systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-wifi-from-boot.service glyph-padmouse.service glyph-powerd.service ssh.service
 # greetd has tty1 for Glyph; no text login on it as well
 systemctl mask getty@tty1.service
-# nothing working in the background on the SD card: no automatic apt runs, no
-# manual-page index (there are no manuals), no ext4 scrubbing
-systemctl mask apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer e2scrub_reap.service 2>/dev/null || true
+# power modes: glyph-powerd instead (power-profiles-daemon does nothing on ARM)
+systemctl mask power-profiles-daemon.service
 # keep the journal across starts
 mkdir -p /var/log/journal
 systemctl set-default graphical.target
@@ -93,20 +83,6 @@ systemctl set-default graphical.target
 # so it is never before the image was built (PAM refused 'password changed in
 # future'); NTP sets it right once there is network
 touch /usr/lib/clock-epoch
-
-# firmware: only what this device uses (FIRMWARE_* in devices/DEVICE.conf)
-. /etc/glyph-handheld.conf
-before=$(du -sm /lib/firmware | cut -f1)
-for top in ${FIRMWARE_PRUNE:-}; do
-  for d in /lib/firmware/$top/*/; do
-    [ -d "$d" ] || continue
-    rel=${d#/lib/firmware/}; rel=${rel%/}
-    case " ${FIRMWARE_KEEP:-} " in *" $rel "*) ;; *) rm -rf "$d" ;; esac
-  done
-done
-for d in ${FIRMWARE_DROP:-}; do rm -rf "/lib/firmware/$d"; done
-echo "firmware: ${before} MB -> $(du -sm /lib/firmware | cut -f1) MB"
-ls /lib/firmware/qcom /lib/firmware/ath12k 2>/dev/null
 
 # what is in the image and why (also next to the image on the release)
 mkdir -p /usr/share/glyph-handheld

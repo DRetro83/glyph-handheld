@@ -1,0 +1,13 @@
+[Unit]
+Description=Glyph power modes (CPU and GPU speed; power-profiles-daemon interface)
+After=dbus.service
+Conflicts=power-profiles-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/glyph-powerd
+Restart=on-failure
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

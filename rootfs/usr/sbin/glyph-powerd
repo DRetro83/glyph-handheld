@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""glyph-powerd - power modes that do something on an ARM handheld.
+
+power-profiles-daemon only has a "placeholder" driver on ARM: you can pick a
+mode, but nothing changes. glyph-powerd speaks the same D-Bus interface
+(org.freedesktop.UPower.PowerProfiles and net.hadess.PowerProfiles), so
+powerprofilesctl and Glyph's quick settings work unchanged, and it sets the
+CPU and GPU itself:
+
+  power-saver   CPU up to ~60 % of its top speed, GPU up to ~50 %  (cool, long battery)
+  balanced      schedutil, full speed when needed
+  performance   CPU and GPU at full speed all the time (games)
+
+The mode is kept in /var/lib/glyph-powerd/profile and set again at boot.
+"""
+import os
+import sys
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+STATE = Path("/var/lib/glyph-powerd/profile")
+PROFILES = ["power-saver", "balanced", "performance"]
+XML = """
+<node>
+  <interface name="{name}">
+    <method name="HoldProfile">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="reason" type="s" direction="in"/>
+      <arg name="application_id" type="s" direction="in"/>
+      <arg name="cookie" type="u" direction="out"/>
+    </method>
+    <method name="ReleaseProfile">
+      <arg name="cookie" type="u" direction="in"/>
+    </method>
+    <signal name="ProfileReleased">
+      <arg name="cookie" type="u"/>
+    </signal>
+    <property name="ActiveProfile" type="s" access="readwrite"/>
+    <property name="PerformanceInhibited" type="s" access="read"/>
+    <property name="PerformanceDegraded" type="s" access="read"/>
+    <property name="Profiles" type="aa{{sv}}" access="read"/>
+    <property name="Actions" type="as" access="read"/>
+    <property name="ActiveProfileHolds" type="aa{{sv}}" access="read"/>
+    <property name="Version" type="s" access="read"/>
+  </interface>
+</node>
+"""
+PLACES = [("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+          ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")]
+
+
+def log(msg):
+    print(f"glyph-powerd: {msg}", flush=True)
+
+
+def write(path, value):
+    try:
+        Path(path).write_text(str(value))
+        return True
+    except OSError as e:
+        log(f"{path}: {e}")
+        return False
+
+
+def read(path, default=""):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return default
+
+
+def freqs(policy):
+    av = read(policy / "scaling_available_frequencies")
+    if av:
+        return sorted(int(x) for x in av.split())
+    lo, hi = int(read(policy / "cpuinfo_min_freq", "0")), int(read(policy / "cpuinfo_max_freq", "0"))
+    return [lo, hi]
+
+
+def cap(values, part):
+    """The highest available value at or under part x the top."""
+    top = max(values)
+    ok = [v for v in values if v <= top * part]
+    return max(ok) if ok else min(values)
+
+
+def apply(profile):
+    for policy in sorted(Path("/sys/devices/system/cpu/cpufreq").glob("policy*")):
+        govs = read(policy / "scaling_available_governors").split()
+        fs = freqs(policy)
+        gov = "performance" if profile == "performance" else "schedutil"
+        if gov not in govs:
+            gov = govs[0] if govs else ""
+        # first the top speed (so it never sits under the lowest), then the governor
+        write(policy / "scaling_max_freq", cap(fs, 0.6) if profile == "power-saver" else max(fs))
+        if gov:
+            write(policy / "scaling_governor", gov)
+    for dev in Path("/sys/class/devfreq").glob("*"):
+        if "gpu" not in dev.name and "kgsl" not in dev.name:
+            continue
+        av = sorted(int(x) for x in read(dev / "available_frequencies").split() if x.isdigit())
+        if not av:
+            continue
+        write(dev / "max_freq", cap(av, 0.5) if profile == "power-saver" else max(av))
+        govs = read(dev / "available_governors").split()
+        want = "performance" if profile == "performance" else "simple_ondemand"
+        if want in govs:
+            write(dev / "governor", want)
+    log(f"mode: {profile}")
+
+
+class Daemon:
+    def __init__(self):
+        p = read(STATE, "balanced")
+        self.profile = p if p in PROFILES else "balanced"
+        apply(self.profile)
+        self.conns = []
+        for name, path in PLACES:
+            node = Gio.DBusNodeInfo.new_for_xml(XML.format(name=name))
+            Gio.bus_own_name(Gio.BusType.SYSTEM, name, Gio.BusNameOwnerFlags.NONE,
+                             lambda c, n, node=node, path=path, name=name: self.export(c, node, path, name),
+                             None, lambda c, n: log(f"could not take {n} (power-profiles-daemon still on?)"))
+
+    def export(self, conn, node, path, name):
+        conn.register_object(path, node.interfaces[0], self.call, self.get, self.set)
+        self.conns.append((conn, path, name))
+
+    def props(self):
+        drv = {"Driver": GLib.Variant("s", "glyph-powerd"), "PlatformDriver": GLib.Variant("s", "glyph-powerd"),
+               "CpuDriver": GLib.Variant("s", "cpufreq")}
+        return {
+            "ActiveProfile": GLib.Variant("s", self.profile),
+            "PerformanceInhibited": GLib.Variant("s", ""),
+            "PerformanceDegraded": GLib.Variant("s", ""),
+            "Profiles": GLib.Variant("aa{sv}", [dict(drv, Profile=GLib.Variant("s", p)) for p in PROFILES]),
+            "Actions": GLib.Variant("as", []),
+            "ActiveProfileHolds": GLib.Variant("aa{sv}", []),
+            "Version": GLib.Variant("s", "0.30"),
+        }
+
+    def get(self, conn, sender, path, iface, prop):
+        return self.props().get(prop)
+
+    def set(self, conn, sender, path, iface, prop, value):
+        if prop != "ActiveProfile" or value.get_string() not in PROFILES:
+            return False
+        self.change(value.get_string())
+        return True
+
+    def call(self, conn, sender, path, iface, method, params, inv):
+        if method == "HoldProfile":
+            inv.return_value(GLib.Variant("(u)", (0,)))
+        else:
+            inv.return_value(None)
+
+    def change(self, profile):
+        if profile == self.profile:
+            return
+        self.profile = profile
+        apply(profile)
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(profile)
+        for conn, path, name in self.conns:
+            conn.emit_signal(None, path, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                             GLib.Variant("(sa{sv}as)", (name, {"ActiveProfile": GLib.Variant("s", profile)}, [])))
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0:
+        sys.exit("glyph-powerd: run as root (glyph-powerd.service)")
+    Daemon()
+    GLib.MainLoop().run()
