@@ -84,6 +84,12 @@ systemctl set-default graphical.target
 # future'); NTP sets it right once there is network
 touch /usr/lib/clock-epoch
 
+# extra programs for this device (EXTRA_APPS in devices/DEVICE.conf); one Debian
+# does not have is skipped, not fatal
+for app in ${EXTRA_APPS:-}; do
+  apt-get install -y "$app" && echo "extra: $app installed" || echo "extra: $app not available, skipped"
+done
+
 # what is in the image and why (also next to the image on the release)
 mkdir -p /usr/share/glyph-handheld
 python3 /tmp/glyph/package-report.py > /usr/share/glyph-handheld/packages.txt || true
