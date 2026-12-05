@@ -1,0 +1,936 @@
+#!/usr/bin/env python3
+"""glyph-games - your Lutris games in the Glyph look, made for a handheld.
+
+Part of Glyph handheld (the ARM image, glyph-handheld), not of Glyph itself:
+it works in handheld mode and in desktop mode. Its words in other languages
+are in /usr/share/glyph-games/lang/<code>.txt; it follows the language chosen
+in Glyph (glyph_lang).
+
+  glyph-games              open the games screen in its own window
+                           (in handheld mode it fills the screen, like every app)
+  glyph-games --serve      only the local service, for a browser of your choice;
+                           it prints the address to open
+  glyph-games --port N     the port for --serve (default 8787)
+  glyph-games --versions   what Games finds about the versions of your GOG games (a test)
+  glyph-games --autostart  at login (Glyph handheld starts it): open only when the menu's
+                           Start-up says so: Off, In handheld mode, or Always
+
+The screen is one HTML page (/usr/share/glyph-games/index.html); this program is the
+small local service behind it. It only listens on 127.0.0.1, and the page
+gets a fresh key every start that each action has to send along.
+
+  GET  /                 the page
+  GET  /api/info         games, Glyph's colours (glyph-theme --print), scanlines,
+                         whether Lutris is there
+  GET  /api/status       battery
+  GET  /api/versions     GOG games: {"id": {"version", "latest", "newer"}} (online, once a day);
+                         Steam games: "newer" when Steam has an update ready (its own files)
+  GET  /api/running      the ids of the games that run now
+  GET  /img/KIND/ID?k=…  the banner or cover Lutris downloaded for a game
+  POST /api/setting      {"name": "view"|"sort", "value": ...}  saved as games_view= / games_sort=
+                         in ~/.config/glyph/glyph.conf
+  POST /api/back         the page is in front again after a game: the gamepad mouse may come back
+
+While a game runs, the gamepad mouse of a Glyph handheld (glyph-padmouse) rests:
+glyph-games writes $XDG_RUNTIME_DIR/glyph-padmouse.pause until the game's
+processes (LUTRIS_GAME_UUID) are gone.
+  POST /api/tr           {"strings": [...]}  the words in your language (glyph_lang)
+  POST /api/launch       {"id": N}           lutris lutris:rungameid/N
+  POST /api/install      {"slug": "..."}     lutris lutris:install/SLUG (Lutris shows its installers)
+  POST /api/lutris       {}                  open Lutris itself
+  POST /api/update       {"id": N, "how": "steam"|"lutris"|"folder"}  where this game is updated:
+                         Steam (at the game), Lutris (GOG: its menu has the updates), or its folder
+
+Games come from Lutris' own list (pga.db, opened read only), or else from
+`lutris -l -o -j`: favourites, your categories, sources (GOG, Steam…), runners
+and platforms as Lutris has them. The Lutris view shows the pictures Lutris
+downloaded, banners or covers as chosen in Lutris itself; glyph-games never
+downloads or changes anything of Lutris. Lutris from Debian (apt install lutris) and from Flathub
+(net.lutris.Lutris) both work.
+
+Controls: D-pad or arrow keys move, A or Start/Enter plays, B back, X install,
+Y search, L1/R1 the category above / below. With glyph-padmouse on, the D-pad,
+Start and L1/R1 already arrive as keys and mouse buttons; the page takes both.
+"""
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOME = Path.home()
+HERE = Path(__file__).resolve().parent
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "glyph"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "glyph-games"
+PAGE_DIRS = [HERE.parent / "share" / "glyph-games", Path("/usr/local/share/glyph-games"), Path("/usr/share/glyph-games")]
+LUTRIS_DATA = [Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "lutris",
+               HOME / ".var/app/net.lutris.Lutris/data/lutris"]
+SLUG = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
+
+try:
+    sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", str(HERE)]
+    import glyph_lang
+    glyph_lang.load()
+    _glyph_tr, _code = glyph_lang.tr, glyph_lang.current()
+except Exception:   # no glyph_lang: still the language from Glyph's settings, for Games' own words
+    _glyph_tr, _code = (lambda s: s), "en"
+    try:
+        for _l in (CONF / "glyph.conf").read_text().splitlines():
+            if _l.startswith("lang="):
+                _code = _l.split("=", 1)[1].strip() or "en"
+    except OSError:
+        pass
+
+
+def _own_words(code):
+    """Glyph Games' own words (lang/<code>.txt next to the page): Glyph's files stay as they are."""
+    words = {}
+    for d in PAGE_DIRS:
+        f = d / "lang" / f"{code}.txt"
+        if code != "en" and f.is_file():
+            for line in f.read_text(errors="ignore").splitlines():
+                if " = " in line and not line.lstrip().startswith("#"):
+                    k, v = line.split(" = ", 1)
+                    if k.strip() and v.strip():
+                        words[k.strip()] = v.strip()
+            break
+    return words
+
+
+_WORDS = _own_words(_code)
+
+
+def tr(s):
+    return _WORDS.get(s) or _glyph_tr(s)
+
+# Glyph Dark with tan: used when glyph-theme is not there
+PALETTE = dict(lo="#0c0b0a", panel="#1a1714", view="#221f1b", win="#2c2925", hov="#3a3631", hi="#57514a",
+               tanlo="#6e5f4c", dim="#a89c88", tan="#a8957c", tanhi="#cdbb9f", text="#e6dac4",
+               amber="#ffb340", title="#a8957c", tink="#0c0b0a", olive="#b5b03c", green="#8c9e3a",
+               rose="#b8405c")
+
+
+# ---------- Lutris ----------
+def lutris_cmd():
+    if shutil.which("lutris"):
+        return ["lutris"]
+    if shutil.which("flatpak"):
+        r = subprocess.run(["flatpak", "info", "net.lutris.Lutris"], capture_output=True)
+        if r.returncode == 0:
+            return ["flatpak", "run", "net.lutris.Lutris"]
+    return None
+
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def rows_from_db():
+    """The games from Lutris' own list, each with its categories (favorite, .hidden, your own)."""
+    for d in LUTRIS_DATA:
+        db = d / "pga.db"
+        if db.is_file():
+            try:
+                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+                con.row_factory = sqlite3.Row
+                rows = [dict(r) for r in con.execute("SELECT * FROM games")]
+                cats = {}
+                try:  # older Lutris has no categories: then there are simply none
+                    for r in con.execute("SELECT gc.game_id, c.name FROM games_categories gc "
+                                         "JOIN categories c ON c.id = gc.category_id"):
+                        cats.setdefault(r[0], []).append(r[1])
+                except sqlite3.Error:
+                    pass
+                con.close()
+                for r in rows:
+                    r["categories"] = cats.get(r.get("id"), [])
+                return rows
+            except sqlite3.Error as e:
+                print(f"glyph-games: {db}: {e}", file=sys.stderr)
+    return None
+
+
+# ---------- Lutris' pictures ----------
+LUTRIS_CACHE = [Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "lutris",
+                HOME / ".var/app/net.lutris.Lutris/cache/lutris"]
+LUTRIS_CONF = [Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "lutris" / "lutris.conf",
+               HOME / ".var/app/net.lutris.Lutris/config/lutris/lutris.conf",
+               LUTRIS_DATA[0] / "lutris.conf"]
+KINDS = {"banner": "banners", "cover": "coverart"}
+IMAGES = {}  # (kind, game id) -> file, filled by games()
+GAMES = {}   # game id -> what /api/update needs (service, its id there, folder), filled by games()
+
+
+def lutris_picture_kind():
+    """What Lutris shows in its grid: banner or cover (its own setting icon_type_gridview)."""
+    for f in LUTRIS_CONF:
+        try:
+            for line in f.read_text(errors="ignore").splitlines():
+                k, _, v = line.partition("=")
+                if k.strip() == "icon_type_gridview":
+                    return "cover" if "cover" in v else "banner"
+        except OSError:
+            continue
+    return "banner"
+
+
+def find_picture(kind, g):
+    """The picture Lutris downloaded for a game: by its slug, or for a GOG/Steam/... game by its id there."""
+    names = []
+    if g.get("slug"):
+        names.append(g["slug"])
+    sub = KINDS[kind]
+    for base in LUTRIS_DATA + LUTRIS_CACHE:
+        for name in names:
+            for ext in ("jpg", "png", "jpeg", "webp"):
+                f = base / sub / f"{name}.{ext}"
+                if f.is_file():
+                    return f
+        if g.get("service") and re.fullmatch(r"[\w.-]{1,80}", str(g.get("service_id") or "")):
+            d = base / str(g["service"]) / sub
+            if d.is_dir():
+                for f in d.glob(f"{g['service_id']}.*"):
+                    if f.is_file():
+                        return f
+    return None
+
+
+def rows_from_cli():
+    cmd = lutris_cmd()
+    if not cmd:
+        return []
+    try:
+        out = subprocess.run(cmd + ["-l", "-o", "-j"], capture_output=True, text=True, timeout=90).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    i = out.find("[")  # Lutris may print log lines before the list
+    try:
+        return json.loads(out[i:]) if i >= 0 else []
+    except ValueError:
+        return []
+
+
+def games():
+    rows = rows_from_db()
+    if rows is None:
+        rows = rows_from_cli()
+    out = []
+    IMAGES.clear()
+    GAMES.clear()
+    for g in rows:
+        if "installed" in g and not g.get("installed"):
+            continue
+        cats = [c for c in (g.get("categories") or []) if isinstance(c, str)]
+        if g.get("hidden") or ".hidden" in cats:
+            continue
+        if not isinstance(g.get("id"), int):
+            continue
+        slug = g.get("slug") or ""
+        pics = {}
+        for kind in KINDS:
+            f = find_picture(kind, g)
+            if f:
+                IMAGES[(kind, g["id"])] = f
+                pics[kind] = True
+        GAMES[g["id"]] = {"service": g.get("service") or "", "service_id": str(g.get("service_id") or ""),
+                          "runner": g.get("runner") or "", "directory": g.get("directory") or ""}
+        out.append({"id": g["id"], "slug": slug, "name": g.get("name") or slug,
+                    "runner": g.get("runner") or "", "platform": g.get("platform") or "",
+                    "year": g.get("year") or "", "playtime": num(g.get("playtime")),
+                    "lastplayed": int(num(g.get("lastplayed"))),
+                    "service": g.get("service") or "",
+                    "favorite": "favorite" in cats,
+                    "categories": sorted(c for c in cats if c not in ("favorite", ".hidden") and not c.startswith(".")),
+                    "pics": pics,
+                    "folder": bool(g.get("directory")) and Path(str(g.get("directory"))).is_dir()})
+    out.sort(key=lambda x: x["name"].lower())
+    return out
+
+
+# ---------- glyph-games' own settings, in ~/.config/glyph/glyph.conf ----------
+SETTINGS = {"view": ("letters", "lutris"),                      # games_view=
+            "sort": ("name", "last", "playtime", "year"),       # games_sort=
+            "autostart": ("off", "handheld", "always")}         # games_autostart=: open at login
+
+
+def get_setting(name):
+    choices = SETTINGS[name]
+    try:
+        for line in (CONF / "glyph.conf").read_text().splitlines():
+            if line.startswith(f"games_{name}="):
+                v = line.split("=", 1)[1].strip()
+                return v if v in choices else choices[0]
+    except OSError:
+        pass
+    return choices[0]
+
+
+def set_setting(name, v):
+    f = CONF / "glyph.conf"
+    CONF.mkdir(parents=True, exist_ok=True)
+    lines = f.read_text().splitlines() if f.exists() else []
+    lines = [x for x in lines if not x.startswith(f"games_{name}=")] + [f"games_{name}={v}"]
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + "\n")
+    tmp.replace(f)
+
+
+# ---------- the gamepad mouse rests while you play ----------
+# glyph-padmouse (Glyph handheld) leaves the gamepad alone while this file is there
+# and the program whose number is in it still runs. Select+Start takes it away by hand.
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PAUSE = RUN / "glyph-padmouse.pause"
+_watch = {"on": False}
+_back = threading.Event()
+_lock = threading.Lock()
+
+
+def padmouse_pause(on):
+    try:
+        if on:
+            PAUSE.write_text(f"{os.getpid()}\n")
+        elif PAUSE.exists() and PAUSE.read_text().split()[:1] == [str(os.getpid())]:
+            PAUSE.unlink()
+    except OSError:
+        pass
+
+
+def game_running():
+    """Lutris gives every game it starts LUTRIS_GAME_UUID; look for a process that has it."""
+    for d in Path("/proc").iterdir():
+        if d.name.isdigit():
+            try:
+                if b"LUTRIS_GAME_UUID=" in (d / "environ").read_bytes():
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def running_games():
+    """Lutris game ids that run now: Steam games by SteamAppId, others by LUTRIS_GAME_UUID
+    and where the process is (its folder or command line inside the game's folder)."""
+    if not GAMES:
+        games()
+    by_app = {str(g["service_id"]): gid for gid, g in GAMES.items()
+              if g.get("service") == "steam" and str(g.get("service_id") or "").isdigit()}
+    dirs = sorted(((str(Path(g["directory"])), gid) for gid, g in GAMES.items() if g.get("directory")),
+                  key=lambda x: len(x[0]), reverse=True)
+    found = set()
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            if d.stat().st_uid != os.getuid():
+                continue
+            env = (d / "environ").read_bytes()
+        except OSError:
+            continue
+        m = re.search(rb"(?:^|\0)SteamAppId=(\d+)", env)
+        if m and m.group(1).decode() in by_app:
+            found.add(by_app[m.group(1).decode()])
+            continue
+        if b"LUTRIS_GAME_UUID=" not in env:
+            continue
+        try:
+            where = [os.readlink(d / "cwd")] + [a.decode("utf-8", "replace")
+                                                for a in (d / "cmdline").read_bytes().split(b"\0") if a]
+        except OSError:
+            continue
+        for gdir, gid in dirs:
+            if any(w == gdir or w.startswith(gdir + os.sep) for w in where):
+                found.add(gid)
+                break
+    return sorted(found)
+
+
+def watch_game():
+    """Mouse off from the start until the game is over, or until the page is back in front.
+    No game after 30 seconds (Lutris asks something first, or it did not start): mouse on again."""
+    with _lock:
+        if _watch["on"]:
+            return
+        _watch["on"] = True
+        _back.clear()
+    padmouse_pause(True)
+    try:
+        seen, t0 = False, time.monotonic()
+        while not _back.wait(2):
+            if game_running():
+                seen = True
+            elif seen or time.monotonic() - t0 > 30:
+                break
+    finally:
+        padmouse_pause(False)
+        _watch["on"] = False
+
+
+# ---------- updating a game: to the place that can do it ----------
+def run_detached(cmd):
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def open_steam(appid=""):
+    """Steam updates its games itself: open it, at the game when we know its number there."""
+    uri = f"steam://nav/games/details/{appid}" if re.fullmatch(r"\d{1,12}", appid) else "steam://open/games"
+    if shutil.which("steam"):
+        return run_detached(["steam", uri])
+    if shutil.which("flatpak") and subprocess.run(["flatpak", "info", "com.valvesoftware.Steam"],
+                                                   capture_output=True).returncode == 0:
+        return run_detached(["flatpak", "run", "com.valvesoftware.Steam", uri])
+    return False
+
+
+# ---------- GOG: which version you have, and whether there is a newer one ----------
+# In the game's folder GOG leaves goggame-<id>.info (Windows: a buildId, no readable
+# version) or gameinfo (Linux: the version on its 2nd line). GOG says online which
+# version a build is, and which is the newest (no login). Asked once a day per game,
+# kept in ~/.cache/glyph-games/versions.json. Anything unclear: "unknown", never a
+# false "new version".
+VCACHE = CACHE / "versions.json"
+VDAY = 24 * 3600
+
+
+_LOCAL = {}   # folder -> (its time, what gog_local found): the folder is searched once per change
+
+
+def gog_local(directory):
+    """(os, product id, build id, version name) of the GOG game in this folder, or None."""
+    base = Path(directory or "")
+    if not directory or not base.is_dir():
+        return None
+    try:
+        stamp = base.stat().st_mtime
+    except OSError:
+        return None
+    if directory in _LOCAL and _LOCAL[directory][0] == stamp:
+        return _LOCAL[directory][1]
+    found = _gog_local(base)
+    _LOCAL[directory] = (stamp, found)
+    return found
+
+
+def _gog_local(base):
+    infos, ginfo = [], None
+    for root, dirs, files in os.walk(base):
+        if root[len(str(base)):].count(os.sep) >= 5:   # not deeper than 5 folders
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if d not in ("dosdevices", "windows", "users", "ProgramData")]
+        for f in files:
+            if re.fullmatch(r"goggame-\d+\.info", f):
+                infos.append(Path(root) / f)
+            elif f == "gameinfo" and ginfo is None:
+                ginfo = Path(root) / f
+    for f in infos:
+        try:
+            d = json.loads(f.read_text(errors="ignore"))
+        except (OSError, ValueError):
+            continue
+        if str(d.get("gameId")) == str(d.get("rootGameId") or d.get("gameId")):
+            bid = str(d.get("buildId") or "")
+            return ("windows", str(d.get("gameId")), bid if bid.isdigit() else "", "")
+    if ginfo:
+        try:
+            lines = ginfo.read_text(errors="ignore").splitlines()
+        except OSError:
+            lines = []
+        if len(lines) >= 2 and lines[1].strip():
+            return ("linux", "", "", lines[1].strip())
+    return None
+
+
+def http_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "glyph-games (Glyph; Lutris frontend)"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.loads(r.read(2_000_000).decode("utf-8", "replace"))
+
+
+def gog_builds(pid, os_):
+    """The public builds of one product for one system, newest first (generations 2 and 1)."""
+    out = []
+    for gen in (2, 1):
+        try:
+            d = http_json(f"https://content-system.gog.com/products/{pid}/os/{os_}/builds?generation={gen}")
+        except Exception:
+            continue
+        for it in d.get("items") or []:
+            if it.get("branch") not in (None, "", "master") or it.get("public") is False:
+                continue      # beta branches are no update
+            out.append({"build": str(it.get("build_id") or ""), "version": str(it.get("version_name") or ""),
+                        "date": str(it.get("date_published") or "")})
+    out.sort(key=lambda b: b["date"], reverse=True)
+    return out
+
+
+def gog_linux_version(pid):
+    """The version of the newest Linux installer (api.gog.com, no login)."""
+    try:
+        d = http_json(f"https://api.gog.com/products/{pid}?expand=downloads")
+    except Exception:
+        return ""
+    for inst in ((d.get("downloads") or {}).get("installers") or []):
+        if inst.get("os") == "linux" and inst.get("version"):
+            return str(inst["version"])
+    return ""
+
+
+def vnum(v):
+    """'2.1.0.4 (gog-3)' -> (2, 1, 0, 4): the numbers of a version name, to compare."""
+    m = re.match(r"\D*(\d+(?:\.\d+)*)", v or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def version_of(gid, cache, force=False):
+    """{"version", "latest", "newer"} for one game, from the cache when it is fresh."""
+    g = GAMES.get(gid) or {}
+    if g.get("service") != "gog":
+        return None
+    loc = gog_local(g.get("directory"))
+    if not loc:
+        return {"version": "", "latest": "", "newer": False}
+    os_, pid, bid, vname = loc
+    pid = pid or (g.get("service_id") if str(g.get("service_id") or "").isdigit() else "")
+    key = f"{gid}:{os_}:{bid or vname}"
+    hit = cache.get(key)
+    if hit and not force and time.time() - hit.get("t", 0) < VDAY:
+        return hit["v"]
+    res = {"version": vname, "latest": "", "newer": False}
+    if pid and os_ == "windows" and bid:
+        builds = gog_builds(pid, "windows")
+        mine = next((b for b in builds if b["build"] == bid), None)
+        if mine:
+            res["version"] = mine["version"]
+            newest = builds[0]
+            res["latest"] = newest["version"]
+            res["newer"] = newest["build"] != bid and newest["date"] > mine["date"]
+    elif pid and os_ == "linux" and vname:
+        latest = gog_linux_version(pid)
+        res["latest"] = latest
+        res["newer"] = vnum(latest) > vnum(vname) > ()   # only when both are numbers and it is higher
+    if hit and not (res["version"] or res["latest"]):
+        return hit["v"]      # offline: the last thing we knew
+    cache[key] = {"t": time.time(), "v": res}
+    return res
+
+
+# ---------- Steam: does Steam have an update ready for a game? (its own files, no internet) ----------
+STEAM_ROOTS = [HOME / ".steam/steam", HOME / ".local/share/Steam",
+               HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
+
+
+def vdf_values(text):
+    """The "key" "value" pairs of a Steam .acf/.vdf file (flat: enough for what we read)."""
+    return re.findall(r'"([^"]+)"\s+"([^"]*)"', text)
+
+
+def steam_libraries():
+    libs = []
+    for root in STEAM_ROOTS:
+        sa = root / "steamapps"
+        if sa.is_dir() and sa.resolve() not in [l.resolve() for l in libs]:
+            libs.append(sa)
+        try:
+            for k, v in vdf_values((sa / "libraryfolders.vdf").read_text(errors="ignore")):
+                if k == "path":
+                    p = Path(v) / "steamapps"
+                    if p.is_dir() and p.resolve() not in [l.resolve() for l in libs]:
+                        libs.append(p)
+        except OSError:
+            pass
+    return libs
+
+
+def steam_state(appid, libs):
+    """{"version", "latest", "newer", "kind"} from appmanifest_<appid>.acf, or None when not found."""
+    for lib in libs:
+        f = lib / f"appmanifest_{appid}.acf"
+        try:
+            d = dict(vdf_values(f.read_text(errors="ignore")))
+        except OSError:
+            continue
+        flags = int(d.get("StateFlags", "4") or 4)
+        build, target = d.get("buildid", ""), d.get("TargetBuildID", "")
+        ready = bool(flags & 2) or (target not in ("", "0") and target != build)
+        return {"version": "", "latest": "", "newer": ready, "kind": "steam"}
+    return None
+
+
+def versions(force=False):
+    try:
+        cache = json.loads(VCACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    out = {}
+    ids = [gid for gid, g in GAMES.items() if g.get("service") == "gog"]
+    lock = threading.Lock()
+
+    def one(gid):
+        try:
+            v = version_of(gid, cache, force)
+        except Exception as e:
+            print(f"glyph-games: version of {gid}: {e}", file=sys.stderr)
+            v = None
+        if v:
+            with lock:
+                out[gid] = v
+    threads = [threading.Thread(target=one, args=(gid,)) for gid in ids]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    libs = steam_libraries()
+    for gid, g in GAMES.items():
+        if g.get("service") == "steam" and str(g.get("service_id") or "").isdigit():
+            st = steam_state(g["service_id"], libs)
+            if st:
+                out[gid] = st
+    try:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        VCACHE.write_text(json.dumps(cache))
+    except OSError:
+        pass
+    return out
+
+
+def open_folder(gid):
+    """The folder the game is in, in the file manager (Glyph Files)."""
+    d = GAMES.get(gid, {}).get("directory", "")
+    p = Path(d) if d else None
+    if not p or not p.is_absolute() or not p.is_dir():
+        return False
+    return run_detached(["xdg-open", str(p)])
+
+
+def run_lutris(arg=None):
+    cmd = lutris_cmd()
+    if not cmd:
+        return False
+    subprocess.Popen(cmd + ([arg] if arg else []), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return True
+
+
+# ---------- the Glyph look ----------
+def theme_conf():
+    conf = {}
+    try:
+        for line in (CONF / "theme.conf").read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                conf[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return conf
+
+
+def palette():
+    p = dict(PALETTE)
+    gt = shutil.which("glyph-theme") or (str(HERE / "glyph-theme") if (HERE / "glyph-theme").exists() else None)
+    if gt:
+        try:
+            out = subprocess.run([gt, "--print"], capture_output=True, text=True, timeout=10).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) == 2 and re.fullmatch(r"#[0-9a-fA-F]{6}", parts[1]):
+                    p[parts[0]] = parts[1]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return p
+
+
+def look():
+    c = theme_conf()
+    k = 0.0
+    if c.get("scanlines", "on") != "off":
+        try:
+            k = max(0, min(30, int(c.get("scanstrength", "12")))) / 12
+        except ValueError:
+            k = 1.0
+    try:  # Settings -> Appearance -> Text size (textsize=12|13|15), as glyph-theme scales it
+        textscale = max(10, min(20, int(c.get("textsize", "13")))) / 13
+    except ValueError:
+        textscale = 1.0
+    return {"palette": palette(), "mode": c.get("mode", "dark"), "scan": round(k, 2), "textscale": round(textscale, 3)}
+
+
+def battery():
+    for d in sorted(Path("/sys/class/power_supply").glob("*")):
+        try:
+            if (d / "type").read_text().strip() == "Battery":
+                cap = int((d / "capacity").read_text().strip())
+                st = (d / "status").read_text().strip()
+                return {"battery": cap, "charging": st in ("Charging", "Full")}
+        except (OSError, ValueError):
+            continue
+    return {"battery": None, "charging": False}
+
+
+# ---------- the service ----------
+def page():
+    for d in PAGE_DIRS:
+        f = d / "index.html"
+        if f.is_file():
+            return f.read_bytes()
+    return b"<h1>glyph-games: index.html not found</h1>"
+
+
+class Handler(BaseHTTPRequestHandler):
+    token = ""
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body, ctype="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def local_host(self):
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        return host in ("127.0.0.1", "localhost")
+
+    def do_GET(self):
+        if not self.local_host():
+            return self.reply(403, {"error": "host"})
+        path, _, qs = self.path.partition("?")
+        if path in ("/", "/index.html"):
+            return self.reply(200, page(), "text/html; charset=utf-8")
+        m = re.fullmatch(r"/img/(banner|cover)/(\d+)", path)
+        if m:  # pictures come from <img>, which cannot send a header: the key is in the address
+            if f"k={self.token}" not in qs.split("&"):
+                return self.reply(403, {"error": "key"})
+            f = IMAGES.get((m.group(1), int(m.group(2))))
+            if not f:
+                return self.reply(404, {"error": "no picture"})
+            ext = f.suffix.lower().lstrip(".")
+            ctype = {"png": "image/png", "webp": "image/webp"}.get(ext, "image/jpeg")
+            try:
+                return self.reply(200, f.read_bytes(), ctype)
+            except OSError:
+                return self.reply(404, {"error": "no picture"})
+        if self.headers.get("X-Glyph-Key") != self.token:
+            return self.reply(403, {"error": "key"})
+        if path == "/api/info":
+            return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
+                                    "view": get_setting("view"), "sort": get_setting("sort"),
+                                    "autostart": get_setting("autostart"),
+                                    "picture": lutris_picture_kind(), **look()})
+        if path == "/api/running":
+            return self.reply(200, running_games())
+        if path == "/api/versions":
+            if not GAMES:
+                games()
+            return self.reply(200, {str(k): v for k, v in versions().items()})
+        if path == "/api/status":
+            return self.reply(200, battery())
+        self.reply(404, {"error": "not found"})
+
+    def do_POST(self):
+        # a key, JSON only and our own host name: other web pages cannot start games here
+        if not self.local_host() or self.headers.get("X-Glyph-Key") != self.token:
+            return self.reply(403, {"error": "key"})
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            return self.reply(415, {"error": "json only"})
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 64000:
+            return self.reply(413, {"error": "too big"})
+        try:
+            data = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return self.reply(400, {"error": "bad json"})
+        if not isinstance(data, dict):
+            return self.reply(400, {"error": "bad json"})
+        path = self.path.split("?", 1)[0]
+        if path == "/api/tr":
+            words = [s for s in data.get("strings", []) if isinstance(s, str)][:400]
+            return self.reply(200, {s: tr(s) for s in words})
+        if path == "/api/launch":
+            gid = data.get("id")
+            if type(gid) is not int:
+                return self.reply(400, {"error": "id"})
+            ok = run_lutris(f"lutris:rungameid/{gid}")
+            if ok:
+                threading.Thread(target=watch_game, daemon=True).start()
+            return self.reply(200, {"ok": ok})
+        if path == "/api/install":
+            slug = str(data.get("slug", "")).strip().lower()
+            if not SLUG.match(slug):
+                return self.reply(400, {"error": "slug"})
+            return self.reply(200, {"ok": run_lutris(f"lutris:install/{slug}")})
+        if path == "/api/setting":
+            name, v = data.get("name"), data.get("value")
+            if name not in SETTINGS or v not in SETTINGS[name]:
+                return self.reply(400, {"error": "setting"})
+            set_setting(name, v)
+            return self.reply(200, {"ok": True})
+        if path == "/api/back":  # the page is in front again: the mouse may come back
+            _back.set()
+            return self.reply(200, {"ok": True})
+        if path == "/api/update":
+            gid, how = data.get("id"), data.get("how")
+            if type(gid) is not int or gid not in GAMES or how not in ("steam", "lutris", "folder"):
+                return self.reply(400, {"error": "update"})
+            g = GAMES[gid]
+            if how == "steam":
+                ok = open_steam(g["service_id"] if g["service"] == "steam" else "")
+            elif how == "lutris":
+                ok = run_lutris()
+            else:
+                ok = open_folder(gid)
+            return self.reply(200, {"ok": ok})
+        if path == "/api/lutris":
+            return self.reply(200, {"ok": run_lutris()})
+        self.reply(404, {"error": "not found"})
+
+
+def serve(port):
+    Handler.token = secrets.token_urlsafe(18)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    url = f"http://127.0.0.1:{srv.server_address[1]}/#key={Handler.token}"
+    return srv, url
+
+
+# ---------- the window ----------
+def webkit_window(url):
+    """Glyph's own window with WebKitGTK (gir1.2-webkit2-4.1), app id glyph-games."""
+    try:
+        import gi
+        from gi.repository import GLib
+        GLib.set_prgname("glyph-games")
+        gi.require_version("Gtk", "3.0")
+        try:
+            gi.require_version("WebKit2", "4.1")
+        except ValueError:
+            gi.require_version("WebKit2", "4.0")
+        from gi.repository import Gtk, WebKit2
+    except (ImportError, ValueError):
+        return False
+    win = Gtk.Window(title=tr("Games"))
+    win.set_default_size(1280, 720)
+    view = WebKit2.WebView()
+    view.get_settings().set_enable_developer_extras(True)
+    view.load_uri(url)
+    win.add(view)
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+    return True
+
+
+def browser_window(url):
+    """No WebKitGTK: Chromium as an app window, or Firefox in kiosk mode, with their own profile."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    for b in ("chromium", "chromium-browser"):
+        if shutil.which(b):
+            return subprocess.call([b, f"--app={url}", "--class=glyph-games", f"--user-data-dir={CACHE / 'chromium'}",
+                                    "--no-first-run", "--disable-features=Translate"]) is not None
+    for b in ("firefox-esr", "firefox"):
+        if shutil.which(b):
+            prof = CACHE / "firefox"
+            prof.mkdir(exist_ok=True)
+            (prof / "user.js").write_text(
+                'user_pref("browser.shell.checkDefaultBrowser", false);\n'
+                'user_pref("dom.gamepad.enabled", true);\n'
+                'user_pref("browser.sessionstore.resume_from_crash", false);\n')
+            return subprocess.call([b, "--no-remote", "--profile", str(prof), "--kiosk", url]) is not None
+    return False
+
+
+def glyph_mode():
+    try:
+        for line in (CONF / "glyph.conf").read_text().splitlines():
+            if line.startswith("mode="):
+                return "handheld" if line.split("=", 1)[1].strip() == "handheld" else "desktop"
+    except OSError:
+        pass
+    return "desktop"
+
+
+def already_open():
+    """Another glyph-games of this user that shows the window (not --serve): then not a second one."""
+    me = os.getpid()
+    for d in Path("/proc").iterdir():
+        if d.name.isdigit() and int(d.name) != me:
+            try:
+                if d.stat().st_uid != os.getuid():
+                    continue
+                args = (d / "cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if any(x.endswith(b"glyph-games") for x in args[:2]) and b"--serve" not in args:
+                return True
+    return False
+
+
+def autostart_wanted():
+    want = get_setting("autostart")
+    if want == "off" or (want == "handheld" and glyph_mode() != "handheld"):
+        return False
+    return not already_open()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Your Lutris games in the Glyph look.")
+    ap.add_argument("--serve", action="store_true", help="only the service; open the printed address yourself")
+    ap.add_argument("--port", type=int, default=8787, help="port for --serve (default 8787)")
+    ap.add_argument("--autostart", action="store_true", help="at login: open only when Start-up in the menu says so")
+    ap.add_argument("--versions", action="store_true", help="show what Games finds about the versions of your GOG games, and stop")
+    a = ap.parse_args()
+
+    if a.versions:
+        gs = {g["id"]: g for g in games()}
+        gog = [gid for gid, g in GAMES.items() if g.get("service") == "gog"]
+        if not gog:
+            print("No GOG games in Lutris.")
+        for gid in gog:
+            g = GAMES[gid]
+            print(f"{gs.get(gid, {}).get('name', gid)}  (Lutris id {gid}, GOG id {g.get('service_id') or '?'})")
+            print(f"  folder:    {g.get('directory') or '(none)'}")
+            print(f"  in folder: {gog_local(g.get('directory')) or 'no goggame-*.info or gameinfo found'}")
+            print(f"  versions:  {version_of(gid, {}, True)}")
+        return
+    if a.autostart and not autostart_wanted():
+        return
+    srv, url = serve(a.port if a.serve else 0)
+    if a.serve:
+        print(f"glyph-games: open {url}", flush=True)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return
+    padmouse_pause(False)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if not (webkit_window(url) or browser_window(url)):
+        sys.exit("glyph-games: no window: install gir1.2-webkit2-4.1, chromium or firefox-esr")
+    srv.shutdown()
+    _back.set()
+    padmouse_pause(False)
+
+
+if __name__ == "__main__":
+    main()

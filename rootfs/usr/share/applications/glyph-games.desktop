@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Games
+GenericName=Game launcher
+Comment=your Lutris games, made for the gamepad
+Exec=glyph-games
+Terminal=false
+Categories=Game;
+Keywords=games;lutris;wine;steam;launcher;handheld;
+StartupWMClass=glyph-games
+Icon=applications-games
