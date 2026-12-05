@@ -852,17 +852,17 @@ def webkit_window(url):
     except (ImportError, ValueError):
         return False
     win = Gtk.Window(title="Arcade")
-    win.set_default_size(1280, 720)
+    win.set_default_size(1000, 620)   # when it is made smaller; it opens maximized
 
-    # handheld mode: no titlebar, the whole screen between glyph-home's bars (as every app
-    # there); desktop mode: a window. Follows Select+X while Games is open.
+    # desktop mode: a maximized window with Glyph's titlebar, above the taskbar (never over
+    # it); handheld mode: no titlebar, between glyph-home's bars. Follows Select+X.
     def follow_mode():
         hh = glyph_mode() == "handheld"
         if win.get_decorated() == hh:
             win.set_decorated(not hh)
-            if hh:
-                win.maximize()
+            win.maximize()
         return True
+    win.maximize()
     follow_mode()
     GLib.timeout_add_seconds(2, follow_mode)
     view = WebKit2.WebView()

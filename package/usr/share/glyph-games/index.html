@@ -196,24 +196,24 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 
 @media (max-width:760px){.grid{grid-template-columns:1fr 1fr}.stat.hide-s{display:none}}
 
-/* handheld mode (glyph-mode): glyph-home shows time and battery above and its bar below,
-   so Games has no titlebar of its own, and the info bar and the main buttons share one row */
+/* compact, in both modes: the taskbar (desktop) or glyph-home (handheld) shows time and battery,
+   so Arcade has no titlebar of its own, and the info bar and the main buttons share one row */
 .dhints{display:none;align-items:center;gap:6px;margin-left:6px}
 .dhints .hint{height:34px;padding:0 10px}
-body.handheld #app{grid-template-rows:1fr auto}
-body.handheld #app > .titlebar,body.handheld .bar{display:none}
-body.handheld .dhints{display:flex}
-body.handheld .handle{margin-left:16px}
-body.handheld .mfoot{gap:6px;padding:10px 12px}
-body.handheld .mbtn{height:36px}
-body.handheld .detail{padding:8px 14px;gap:12px}
-body.handheld .detail .letter.big{width:52px;height:52px;font-size:calc(26px * var(--fs))}
+body.compact #app{grid-template-rows:1fr auto}
+body.compact #app > .titlebar,body.compact .bar{display:none}
+body.compact .dhints{display:flex}
+body.compact .handle{margin-left:16px}
+body.compact .mfoot{gap:6px;padding:10px 12px}
+body.compact .mbtn{height:36px}
+body.compact .detail{padding:8px 14px;gap:12px}
+body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * var(--fs))}
 /* the buttons, all of them, in the menu */
 .kline{display:flex;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
 .kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
 </style>
 </head>
-<body>
+<body class="compact">
 <div id="app">
   <div class="titlebar">
     <span class="tlabel">Arcade</span>
@@ -606,12 +606,16 @@ function ago(ts) {
 }
 
 function renderGrid() {
+  $("#detail").hidden = false;
   const grid = $("#grid");
   if (!view.length) {
     grid.innerHTML = !lutris
       ? `<div class="empty"><b>${esc(t("Lutris is not installed."))}</b>${esc(t("Install it in Software (Games), or in a terminal:"))}<br><code>sudo apt install lutris</code></div>`
-      : `<div class="empty"><b>${esc(t("No games here."))}</b>${esc(t("Press X to install one, or open Lutris."))}</div>`;
+      : `<div class="empty"><b>${esc(t("No games here."))}</b>${esc(t("Press X to install one, or open Lutris."))}` +
+        `<div class="btns" style="justify-content:flex-start;margin-top:14px"><button class="hint go" data-empty="install"><i>X</i><span>${esc(t("Install a game"))}</span></button>` +
+        `<button class="hint" data-empty="lutris"><span>${esc(t("Open Lutris"))}</span></button></div></div>`;
     showDetail(null);
+    $("#detail").hidden = true;
     return;
   }
   grid.className = "grid" + (viewMode === "lutris" ? " lutris " + picKind : "");
@@ -977,6 +981,8 @@ addEventListener("popstate", () => history.pushState(null, "", location.href));
 
 /* touch and mouse */
 $("#grid").addEventListener("click", e => {
+  const eb = e.target.closest("[data-empty]");
+  if (eb) { if (eb.dataset.empty === "install") openInstall(); else openLutris(); return; }
   if (performance.now() < padUntil) return;
   const tl = e.target.closest(".tile"); if (!tl) return;
   const i = +tl.dataset.i; zone = "grid"; markFocus();
@@ -996,8 +1002,15 @@ document.querySelectorAll(".hint[data-k]").forEach(b => b.addEventListener("clic
 /* ---------- the gamepad, through the Gamepad API ---------- */
 const held = {}, again = {};
 let selHeld = false, selOther = false;
+/* only while a controller is there and Arcade is in front: no drawing 60 times a second for nothing */
+let padLoop = false;
+const padsNow = () => (navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []);
+function startPoll() {
+  if (!padLoop && !document.hidden && padsNow().length) { padLoop = true; requestAnimationFrame(poll); }
+}
 function poll(now) {
-  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  const pads = padsNow();
+  if (!pads.length || document.hidden) { padLoop = false; return; }
   const p = pads[0];
   if (p) {
     const b = i => !!(p.buttons[i] && p.buttons[i].pressed);
@@ -1021,8 +1034,9 @@ function poll(now) {
   }
   requestAnimationFrame(poll);
 }
-addEventListener("gamepadconnected", () => toast(t("Controller connected")));
-requestAnimationFrame(poll);
+addEventListener("gamepadconnected", () => { toast(t("Controller connected")); startPoll(); });
+document.addEventListener("visibilitychange", startPoll);
+startPoll();
 
 function rumble() {
   try { const p = [...navigator.getGamepads()].find(Boolean);
