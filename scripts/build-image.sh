@@ -76,6 +76,14 @@ if [ -d "$UP/patches/$SOC" ]; then
   (cd "$W/stage/ucm2" && find . | sort)
 fi
 
+# Wine for Windows games (WINE=yes in devices/*.conf): x86-64, WoW64 mode; Box64 runs it
+if [ "${WINE:-}" = yes ]; then
+  WT="wine-$WINE_VERSION-amd64-wow64.tar.xz"
+  curl -fL --retry 3 -o "$W/stage/wine.tar.xz" "https://github.com/Kron4ek/Wine-Builds/releases/download/$WINE_VERSION/$WT"
+  echo "wine: $WT sha256 $(sha256sum "$W/stage/wine.tar.xz" | cut -d' ' -f1)"
+  [ -z "${WINE_SHA256:-}" ] || echo "$WINE_SHA256  $W/stage/wine.tar.xz" | sha256sum -c -
+fi
+
 # ROCKNIX's files for this SoC (inputplumber gamepad maps, udev hwdb)
 [ -d "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" ] &&
   cp -a "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" "$W/stage/rocknix-files"

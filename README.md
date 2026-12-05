@@ -52,6 +52,12 @@ games when an update is ready. In its menu, *Start-up* opens it at login, also o
 handheld mode, like a console. `glyph-games-check` says whether everything is in place.
 Only on the handheld image: it is not part of Glyph itself.
 
+**Windows games**: Wine (Kron4ek's plain x86-64 build in the WoW64 mode, `WINE_VERSION` in
+`assets.lock`) is in `/opt/wine`, and Box64 runs it on the ARM chip; `wine`, `winecfg` and the
+rest are in `/usr/local/bin`. Lutris uses it as its Wine ("System"), so Windows games from
+GOG and others install and start from Lutris and Arcade. Light and older games run well;
+heavy new games are slow, and games with anti-cheat do not start.
+
 **Updates without a new image**: Arcade, the gamepad mouse and the login script are one
 package, `glyph-handheld` (built from `package/` by `scripts/build-deb.sh`, and put on the
 release **glyph-handheld-deb** by every change on main). Start → System → **Update handheld**
@@ -77,6 +83,8 @@ while looking for the root partition.
   L1/R1 = back/forward (like the side buttons of a mouse)
 - [ ] Arcade: `glyph-games-check` all OK; Arcade opens in both modes; Start-up in handheld mode opens it at login; Super+G with a keyboard
 - [ ] the gamepad mouse rests while a game from Arcade (glyph-games) runs, and comes back when it is over
+- [ ] `wine --version` answers; a Windows game from Lutris starts (Wine "System")
+- [ ] the screen does not hang after some minutes (`cat /sys/devices/system/cpu/cpu0/cpuidle/state1/disable` is 1)
 - [ ] handheld mode (glyph-mode; the first start in desktop mode, then the mode you had last: START_MODE in devices/rp6.conf): apps fill the screen, a start screen
   with big tiles, swipes from the edges; **Select+X** switches to the desktop and back
 - [ ] the keyboard comes up by itself in a text field (glyph-osk)

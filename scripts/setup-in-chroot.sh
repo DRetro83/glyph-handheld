@@ -92,6 +92,56 @@ for app in ${EXTRA_APPS:-}; do
   apt-get install -y "$app" && echo "extra: $app installed" || echo "extra: $app not available, skipped"
 done
 
+# settings under /sys at every start (SYSFS_AT_START in devices/DEVICE.conf: path=value ...)
+if [ -n "${SYSFS_AT_START:-}" ]; then
+  { echo "# from devices/*.conf SYSFS_AT_START (glyph-handheld image)"
+    for kv in $SYSFS_AT_START; do echo "w /sys/${kv%%=*} - - - - ${kv#*=}"; done
+  } > /usr/lib/tmpfiles.d/glyph-device.conf
+  cat /usr/lib/tmpfiles.d/glyph-device.conf
+fi
+
+# Windows games (WINE=yes): Wine x86-64 (WoW64) in /opt/wine, run on ARM by Box64
+if [ -f $G/wine.tar.xz ]; then
+  # Box64: the newer one from Debian testing (trixie's is old); only that package from there
+  echo "deb http://deb.debian.org/debian forky main" > /etc/apt/sources.list.d/glyph-box64.list
+  printf 'Package: box64\nPin: release n=forky\nPin-Priority: 990\n\nPackage: *\nPin: release n=forky\nPin-Priority: -1\n' > /etc/apt/preferences.d/glyph-box64
+  apt-get update
+  apt-get install -y box64 || apt-get install -y box64/trixie
+  box64 --version || true
+  # the ARM libraries Box64 hands Wine's x86-64 side (X11 through Xwayland, sound, Vulkan, fonts, TLS)
+  for p in xwayland libx11-6 libxext6 libxrender1 libxrandr2 libxinerama1 libxcursor1 libxi6 libxcomposite1 \
+           libxfixes3 libxxf86vm1 libfreetype6 libfontconfig1 libvulkan1 libgl1 libegl1 libasound2t64 \
+           libpulse0 libgnutls30t64 libdbus-1-3 libudev1 libsdl2-2.0-0 fonts-liberation2; do
+    apt-get install -y --no-install-recommends "$p" || echo "wine: $p not available, skipped"
+  done
+  rm -rf /opt/wine; mkdir -p /opt
+  tar -C /opt -xJf $G/wine.tar.xz
+  mv /opt/wine-*-amd64-wow64 /opt/wine
+  # wine, wineserver ...: Box64 runs the x86-64 programs; the small scripts (winecfg ...)
+  # call the wine next to them, so they are linked
+  for f in /opt/wine/bin/*; do
+    n=$(basename "$f")
+    if [ "$(head -c 4 "$f" | tail -c 3)" = ELF ]; then
+      printf '#!/bin/sh\n# Wine (x86-64) on ARM through Box64 (glyph-handheld image)\nexec box64 /opt/wine/bin/%s "$@"\n' "$n" > /usr/local/bin/$n
+      chmod 755 /usr/local/bin/$n
+    else
+      ln -sf "$f" /usr/local/bin/$n
+    fi
+  done
+  ls -l /usr/local/bin
+  # x86-64 Linux programs started directly also go to Box64 (when its package has no rule)
+  if ! ls /usr/lib/binfmt.d/*box64* /etc/binfmt.d/*box64* >/dev/null 2>&1; then
+    mkdir -p /usr/lib/binfmt.d
+    printf ':box64:M::\\x7fELF\\x02\\x01\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x3e\\x00:\\xff\\xff\\xff\\xff\\xff\\xfe\\xfe\\x00\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xfe\\xff\\xff\\xff:/usr/bin/box64:\n' > /usr/lib/binfmt.d/box64.conf
+  fi
+  # Lutris: this Wine ("System") for Windows games, also for the user made later
+  for d in /etc/skel /home/glyph; do
+    mkdir -p $d/.config/lutris/runners
+    [ -f $d/.config/lutris/runners/wine.yml ] || printf 'wine:\n  version: system\n' > $d/.config/lutris/runners/wine.yml
+  done
+  chown -R glyph:glyph /home/glyph/.config
+fi
+
 # what is in the image and why (also next to the image on the release)
 mkdir -p /usr/share/glyph-handheld
 python3 /tmp/glyph/package-report.py > /usr/share/glyph-handheld/packages.txt || true

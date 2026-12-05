@@ -42,7 +42,13 @@ case "$ARCH" in
   aarch64|arm*)
     if has FEXInterpreter || has FEXBash || has FEX; then ok "FEX (Windows and x86 games on ARM)"
     elif has box64; then ok "Box64 (Windows and x86 games on ARM)"
-    else bad "no FEX or Box64: Windows (Wine) games do not run on ARM without one"; fi ;;
+    else bad "no FEX or Box64: Windows (Wine) games do not run on ARM without one"; fi
+    if has wine; then
+      WV=$(timeout 60 wine --version 2>/dev/null | head -n1)
+      if [ -n "$WV" ]; then ok "Wine: $WV ($(command -v wine))"
+      else bad "wine is there but does not start (try: wine --version)"; fi
+    elif [ -n "$HH" ]; then bad "no Wine: Windows games do not start in Lutris"
+    else none "no Wine (only for Windows games)"; fi ;;
   *) none "x86: Wine and Proton run as they are" ;;
 esac
 

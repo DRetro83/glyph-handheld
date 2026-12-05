@@ -12,3 +12,10 @@ LINUX_FIRMWARE_VERSION=20260622
 # alsa-ucm-conf with ROCKNIX's patches for the SoC (projects/ROCKNIX/packages/
 # audio/alsa-ucm-conf): the sound profiles for the RP6 (AYN Odin2 profile)
 ALSA_UCM_CONF_VERSION=1.2.16.1
+
+# Wine for Windows games (devices/*.conf WINE=yes): Kron4ek's plain build (no staging),
+# x86-64 in the WoW64 mode (32-bit games too, without 32-bit libraries), run by Box64.
+# github.com/Kron4ek/Wine-Builds, release WINE_VERSION, wine-WINE_VERSION-amd64-wow64.tar.xz
+WINE_VERSION=11.0
+# its sha256 (empty: not checked; the build log shows it, to put here)
+WINE_SHA256=
