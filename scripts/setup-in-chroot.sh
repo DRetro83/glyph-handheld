@@ -114,6 +114,7 @@ if [ -f $G/wine.tar.xz ]; then
            libpulse0 libgnutls30t64 libdbus-1-3 libudev1 libsdl2-2.0-0 fonts-liberation2; do
     apt-get install -y --no-install-recommends "$p" || echo "wine: $p not available, skipped"
   done
+  apt-get install -y --no-install-recommends xz-utils
   rm -rf /opt/wine; mkdir -p /opt
   tar -C /opt -xJf $G/wine.tar.xz
   mv /opt/wine-*-amd64-wow64 /opt/wine
