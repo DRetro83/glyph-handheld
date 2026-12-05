@@ -193,6 +193,20 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 #toast.show{opacity:1}
 
 @media (max-width:760px){.grid{grid-template-columns:1fr 1fr}.stat.hide-s{display:none}}
+
+/* handheld mode (glyph-mode): glyph-home shows time and battery above and its bar below,
+   so Games has no titlebar of its own, and the info bar and the main buttons share one row */
+.dhints{display:none;align-items:center;gap:6px;margin-left:6px}
+.dhints .hint{height:34px;padding:0 10px}
+body.handheld #app{grid-template-rows:1fr auto}
+body.handheld #app > .titlebar,body.handheld .bar{display:none}
+body.handheld .dhints{display:flex}
+body.handheld .handle{margin-left:16px}
+body.handheld .detail{padding:8px 14px;gap:12px}
+body.handheld .detail .letter.big{width:52px;height:52px;font-size:calc(26px * var(--fs))}
+/* the buttons, all of them, in the menu */
+.kline{display:flex;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
+.kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
 </style>
 </head>
 <body>
@@ -230,6 +244,12 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
     <button class="dbtn go" id="dupdate" data-t="Update">Update</button>
     <div class="stat"><b id="dplay">–</b><span data-t="Played">Played</span></div>
     <div class="stat hide-s"><b id="dlast">–</b><span data-t="Last played">Last played</span></div>
+    <div class="dhints">
+      <button class="hint go" data-k="A"><i>A</i><span data-t="Play game">Play game</span></button>
+      <button class="hint" data-k="X"><i>X</i></button>
+      <button class="hint" data-k="Y"><i>Y</i></button>
+      <button class="hint" data-k="L1"><i>L1</i><span data-t="Menu">Menu</span></button>
+    </div>
   </div>
 
   <div class="bar">
@@ -325,7 +345,7 @@ const DEMO_GAMES = [
 let games = [], cats = [], cat = 0, view = [], sel = 0, zone = "grid", sideSel = 0;
 let demo = false, lutris = true, modal = null, query = "";
 let viewMode = "letters", sortMode = "name", picKind = "banner", autoMode = "off";   // letters (as before) or lutris; banner or cover follows Lutris
-let sideRows = [], shut = {};
+let sideRows = [], shut = {keys:true};
 let VERS = {}, detailSel = 0, RUNNING = [];   // RUNNING: ids of the games that run now   // GOG versions by game id: {version, latest, newer}; the button in the info bar                    // the rows in the library you can move to; groups folded in
 let TR = {};
 const $ = s => document.querySelector(s);
@@ -367,7 +387,7 @@ const STRINGS = ["Games","Library","Recent","All","Runners","Actions","Install a
   "Favorites","Uncategorized","Categories","Sources","Platforms","View","Letters","Lutris pictures","Local",
   "Sort","Name","Last played","Play time","Year","Test buttons","No controller seen yet: press a button.",
   "Controller","Buttons","Sticks","Last key","Last mouse button","Close",
-  "Version","New","Update ready","Running now","Steam has an update ready for this game. Steam installs it by itself while it runs: open Steam to start it.","There is a newer version. Lutris installs it: in Lutris, right-click the game and choose Install updates.","Start-up","Off","In handheld mode","Always","Update","Open Steam","Open folder","Steam opened","Folder opened","Steam is not installed.","The folder was not found.",
+  "Buttons","Previous or next letter","Handheld or desktop mode","Gamepad mouse on or off","Version","New","Update ready","Running now","Steam has an update ready for this game. Steam installs it by itself while it runs: open Steam to start it.","There is a newer version. Lutris installs it: in Lutris, right-click the game and choose Install updates.","Start-up","Off","In handheld mode","Always","Update","Open Steam","Open folder","Steam opened","Folder opened","Steam is not installed.","The folder was not found.",
   "Steam updates this game by itself. Open Steam to see whether an update is waiting.",
   "Lutris can install updates for GOG games: in Lutris, right-click the game and choose the updates.",
   "Lutris cannot update this game. Download the new version from the shop and install it again into the same folder. Back up your saves first."];
@@ -377,6 +397,7 @@ async function load(keepId) {
     if (!KEY) throw new Error("no key");
     const info = await api("info");
     applyLook(info);
+    applyMode(info.mode);
     games = info.games; lutris = info.lutris; demo = false;
     viewMode = info.view === "lutris" ? "lutris" : "letters";
     sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
@@ -433,6 +454,8 @@ function buildCats() {
 }
 
 const VIEW_ROWS = [["letters","Letters"],["lutris","Lutris pictures"]];
+const KEY_LINES = [["A · Start","Play game"],["B","Back"],["X","Install a game"],["Y","Search"],["L1","Menu"],["R1","Category"],
+  ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"]];
 const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"]];
 const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time"],["year","Year"]];
 
@@ -463,6 +486,10 @@ function renderSide() {
   if (!shut.auto) AUTO_ROWS.forEach(([v, label]) => {
     h += `<button class="brow pick srow${v === autoMode ? " on" : ""}" data-row="${add({kind:"auto", v, key:"u:" + v})}"><span>${esc(t(label))}</span></button>`;
   });
+  h += `</div>`;
+  /* all the buttons, as text: the bar below shows only the main ones in handheld mode */
+  h += `<div class="box"><button class="bhead srow${shut.keys ? " shut" : ""}" data-row="${add({kind:"head", g:"keys", key:"h:keys"})}">${esc(t("Buttons"))}</button>`;
+  if (!shut.keys) KEY_LINES.forEach(([k, what]) => { h += `<div class="kline"><i>${esc(k)}</i><span>${esc(t(what))}</span></div>`; });
   h += `</div>`;
   h += `</div><div class="mfoot">`;
   FOOT.forEach(([id, label], j) => {
@@ -712,10 +739,17 @@ addEventListener("pointerdown", backInFront, true);
 let launchedAt = 0;
 
 /* ---------- the games that run now (every 10 seconds while Games is in front) ---------- */
+function applyMode(m) {
+  const hh = m === "handheld";
+  if (document.body.classList.contains("handheld") === hh) return;
+  document.body.classList.toggle("handheld", hh);
+  placeHandle();
+  if (view.length) select(sel, true);
+}
 async function loadRunning() {
   if (demo || document.hidden) return;
   let r = [];
-  try { r = await api("running"); } catch (e) { return; }
+  try { const res = await api("running"); r = res.running || []; applyMode(res.mode); } catch (e) { return; }
   if (JSON.stringify(r) === JSON.stringify(RUNNING)) return;
   RUNNING = r;
   const keep = view[sel] && view[sel].id;

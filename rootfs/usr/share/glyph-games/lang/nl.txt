@@ -70,3 +70,7 @@ There is a newer version. Lutris installs it: in Lutris, right-click the game an
 Update ready = Update staat klaar
 Running now = Draait nu
 Steam has an update ready for this game. Steam installs it by itself while it runs: open Steam to start it. = Steam heeft een update klaarstaan voor dit spel. Steam installeert die zelf terwijl het draait: open Steam om te beginnen.
+Buttons = Knoppen
+Previous or next letter = Vorige of volgende letter
+Handheld or desktop mode = Handheld- of desktop-modus
+Gamepad mouse on or off = Muis met de gamepad aan of uit
