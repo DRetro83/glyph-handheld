@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""glyph-games - your Lutris games in the Glyph look, made for a handheld.
+"""glyph-games - Arcade: your Lutris games in the Glyph look, made for a handheld.
 
 Part of Glyph handheld (the ARM image, glyph-handheld), not of Glyph itself:
 it works in handheld mode and in desktop mode. Its words in other languages
@@ -38,6 +38,7 @@ processes (LUTRIS_GAME_UUID) are gone.
   POST /api/launch       {"id": N}           lutris lutris:rungameid/N
   POST /api/install      {"slug": "..."}     lutris lutris:install/SLUG (Lutris shows its installers)
   POST /api/lutris       {}                  open Lutris itself
+  POST /api/handheld-update {}               glyph-handheld-update in a terminal (the newest package)
   POST /api/update       {"id": N, "how": "steam"|"lutris"|"folder"}  where this game is updated:
                          Steam (at the game), Lutris (GOG: its menu has the updates), or its folder
 
@@ -92,7 +93,7 @@ except Exception:   # no glyph_lang: still the language from Glyph's settings, f
 
 
 def _own_words(code):
-    """Glyph Games' own words (lang/<code>.txt next to the page): Glyph's files stay as they are."""
+    """Arcade's own words (lang/<code>.txt next to the page): Glyph's files stay as they are."""
     words = {}
     for d in PAGE_DIRS:
         f = d / "lang" / f"{code}.txt"
@@ -120,6 +121,15 @@ PALETTE = dict(lo="#0c0b0a", panel="#1a1714", view="#221f1b", win="#2c2925", hov
 
 
 # ---------- Lutris ----------
+def package_version():
+    """The version of the Glyph handheld package Arcade came with ('' when run from a folder)."""
+    try:
+        return subprocess.run(["dpkg-query", "-W", "-f=${Version}", "glyph-handheld"],
+                              capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
 def which(name):
     """Also in /usr/games: Debian puts Lutris and Steam there, and an app started from
     Start does not always have that folder in its PATH."""
@@ -745,7 +755,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
                                     "view": get_setting("view"), "sort": get_setting("sort"),
                                     "autostart": get_setting("autostart"),
-                                    "picture": lutris_picture_kind(), "mode": glyph_mode(), **look()})
+                                    "picture": lutris_picture_kind(), "mode": glyph_mode(),
+                                    "package": package_version(), **look()})
         if path == "/api/running":   # every 10 s: the games that run, and the mode (Select+X can change it)
             return self.reply(200, {"running": running_games(), "mode": glyph_mode()})
         if path == "/api/versions":
@@ -809,6 +820,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 ok = open_folder(gid)
             return self.reply(200, {"ok": ok})
+        if path == "/api/handheld-update":   # Glyph handheld's updater, in a terminal
+            cmd = "glyph-handheld-update; echo; read -p 'Enter: close ' x"
+            ok = bool(which("foot")) and run_detached([which("foot"), "-T", "Glyph handheld", "sh", "-c", cmd])
+            return self.reply(200, {"ok": ok})
         if path == "/api/lutris":
             return self.reply(200, {"ok": run_lutris()})
         self.reply(404, {"error": "not found"})
@@ -836,7 +851,7 @@ def webkit_window(url):
         from gi.repository import Gtk, WebKit2
     except (ImportError, ValueError):
         return False
-    win = Gtk.Window(title=tr("Games"))
+    win = Gtk.Window(title="Arcade")
     win.set_default_size(1280, 720)
 
     # handheld mode: no titlebar, the whole screen between glyph-home's bars (as every app

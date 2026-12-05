@@ -1,0 +1,75 @@
+# Builds Glyph handheld's own package (glyph-handheld_<version>_all.deb: Arcade, the
+# gamepad mouse, the login script, the updater), checks it, and puts it on the release
+# "glyph-handheld-deb". glyph-handheld-update on the handheld takes it from there.
+# Only from main: what is on main is what handhelds get.
+name: deb
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "package/**"
+      - "scripts/build-deb.sh"
+      - ".github/workflows/deb.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git dpkg-dev python3 lintian
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Build the package
+        run: |
+          scripts/build-deb.sh out
+          dpkg-deb -I out/*.deb
+          dpkg-deb -c out/*.deb
+      - name: What is in it works
+        run: |
+          set -x
+          D=$(mktemp -d); dpkg-deb -x out/*.deb "$D"
+          for f in usr/bin/glyph-games usr/bin/glyph-games-check usr/bin/glyph-handheld-update usr/sbin/glyph-padmouse usr/lib/glyph-handheld/glyph-session-logged; do test -x "$D/$f"; done
+          test -f "$D/usr/share/glyph-games/index.html"
+          test -f "$D/usr/share/glyph-games/lang/nl.txt"
+          test -f "$D/usr/lib/systemd/system/glyph-padmouse.service"
+          python3 -c "import ast,sys; [ast.parse(open(f).read()) for f in sys.argv[1:]]" "$D/usr/bin/glyph-games" "$D/usr/sbin/glyph-padmouse"
+          bash -n "$D/usr/bin/glyph-handheld-update"
+          sh -n "$D/usr/bin/glyph-games-check" "$D/usr/lib/glyph-handheld/glyph-session-logged"
+      - name: Lintian (Debian's package checker; for information)
+        run: lintian --no-tag-display-limit out/*.deb | tee out/lintian.txt || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-handheld-deb
+          path: out/
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: glyph-handheld-deb
+          path: out
+      - name: Publish to the release "glyph-handheld-deb"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -la out
+          gh release view glyph-handheld-deb >/dev/null 2>&1 || \
+            gh release create glyph-handheld-deb --prerelease --title "glyph-handheld (Arcade, the gamepad mouse)" \
+              --notes "Glyph handheld's own package: Arcade, the gamepad mouse and the login script. On the handheld: Start -> System -> Update handheld (glyph-handheld-update) installs it. Built automatically from main."
+          # only the newest package stays on the release
+          for old in $(gh release view glyph-handheld-deb --json assets -q '.assets[].name' | grep '^glyph-handheld_.*_all\.deb$'); do
+            gh release delete-asset glyph-handheld-deb "$old" -y
+          done
+          gh release upload glyph-handheld-deb out/glyph-handheld_*_all.deb out/lintian.txt --clobber

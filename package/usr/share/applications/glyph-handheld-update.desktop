@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Update handheld
+Name[nl]=Handheld bijwerken
+Comment=the newest Arcade and gamepad mouse from GitHub
+Comment[nl]=de nieuwste Arcade en gamepadmuis van GitHub
+Exec=foot -T "Glyph handheld" sh -c "glyph-handheld-update; echo; read -p 'Enter: close ' x"
+Terminal=false
+Categories=System;Settings;
+Keywords=update;bijwerken;handheld;arcade;
+Icon=system-software-update

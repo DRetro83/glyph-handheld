@@ -8,6 +8,7 @@ on:
     paths:
       - "devices/**"
       - "rootfs/**"
+      - "package/**"
       - "scripts/**"
       - "rocknix.lock"
       - "assets.lock"

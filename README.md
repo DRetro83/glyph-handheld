@@ -44,13 +44,19 @@ Then `ssh glyph@ADDRESS` works (password glyph).
 Glyph starts by itself as the user **glyph**, password **glyph** (for `sudo` and
 the lock screen). Change it: `passwd`.
 
-**Glyph Games** (Start → Games, or Super+G): your Lutris games in the Glyph look,
+**Arcade** (Start → Arcade, or Super+G): your Lutris games in the Glyph look,
 made for the gamepad, in handheld mode and in desktop mode. D-pad, A plays, B back,
 X installs a game from lutris.net, Y searches, L1 the menu, R1 the category, L2/R2 by
 letter, Select letters or Lutris' pictures. GOG games show their version and Steam
 games when an update is ready. In its menu, *Start-up* opens it at login, also only in
 handheld mode, like a console. `glyph-games-check` says whether everything is in place.
 Only on the handheld image: it is not part of Glyph itself.
+
+**Updates without a new image**: Arcade, the gamepad mouse and the login script are one
+package, `glyph-handheld` (built from `package/` by `scripts/build-deb.sh`, and put on the
+release **glyph-handheld-deb** by every change on main). Start → System → **Update handheld**
+(`glyph-handheld-update`) installs a newer one; once a day at login a message says when
+there is one. Glyph itself: Settings → Updates. Boot files, kernel and fstab: a new image.
 
 ## When it does not start
 
@@ -69,8 +75,8 @@ while looking for the root partition.
   right stick scrolls, A and B click, X right click, Y middle click, **Select+Start** on/off,
   **Select+Y** shows or hides the on-screen keyboard, D-pad = arrow keys, Start = Enter,
   L1/R1 = back/forward (like the side buttons of a mouse)
-- [ ] Glyph Games: `glyph-games-check` all OK; Games opens in both modes; Start-up in handheld mode opens it at login; Super+G with a keyboard
-- [ ] the gamepad mouse rests while a game from Glyph Games (glyph-games) runs, and comes back when it is over
+- [ ] Arcade: `glyph-games-check` all OK; Arcade opens in both modes; Start-up in handheld mode opens it at login; Super+G with a keyboard
+- [ ] the gamepad mouse rests while a game from Arcade (glyph-games) runs, and comes back when it is over
 - [ ] handheld mode (glyph-mode; the first start in desktop mode, then the mode you had last: START_MODE in devices/rp6.conf): apps fill the screen, a start screen
   with big tiles, swipes from the edges; **Select+X** switches to the desktop and back
 - [ ] the keyboard comes up by itself in a text field (glyph-osk)

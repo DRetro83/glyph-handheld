@@ -1,5 +1,5 @@
-# Glyph Games: the words in Dutch (Nederlands). Same form as Glyph's own nl.txt:
-# English = Nederlands. Glyph Games uses the language chosen in Glyph.
+# Arcade (glyph-games): the words in Dutch (Nederlands). Same form as Glyph's own nl.txt:
+# English = Nederlands. Arcade uses the language chosen in Glyph.
 
 Library = Bibliotheek
 Recent = Recent
@@ -74,3 +74,4 @@ Buttons = Knoppen
 Previous or next letter = Vorige of volgende letter
 Handheld or desktop mode = Handheld- of desktop-modus
 Gamepad mouse on or off = Muis met de gamepad aan of uit
+Update handheld = Handheld bijwerken

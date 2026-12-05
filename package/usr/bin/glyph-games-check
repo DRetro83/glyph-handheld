@@ -1,5 +1,5 @@
 #!/bin/sh
-# glyph-games-check - is everything in place for Glyph Games (the Lutris frontend)?
+# glyph-games-check - is everything in place for Arcade (glyph-games, the Lutris frontend)?
 # Part of Glyph handheld (the ARM image).
 #
 #   glyph-games-check        (or: sh glyph-games-check, from a copy)
@@ -30,7 +30,7 @@ has()  { command -v "$1" >/dev/null 2>&1; }
 conf() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n1; }
 count() { [ -d "$1" ] && find "$1" -maxdepth 1 -type f \( -name '*.jpg' -o -name '*.png' -o -name '*.jpeg' -o -name '*.webp' \) 2>/dev/null | wc -l || echo 0; }
 
-printf "${B}Glyph Games: check${N}  (%s, %s)\n" "$U" "$(date '+%Y-%m-%d %H:%M')"
+printf "${B}Arcade: check${N}  (%s, %s)\n" "$U" "$(date '+%Y-%m-%d %H:%M')"
 
 # ---------------------------------------------------------------- device
 head_ "DEVICE"
@@ -118,7 +118,7 @@ done
 case "$PK" in *cover*) ok "Lutris shows covers: so does Games" ;; "") none "Lutris' grid setting not set: Games shows banners" ;; *) ok "Lutris shows banners: so does Games" ;; esac
 
 # ---------------------------------------------------------------- the window
-head_ "WINDOW FOR GAMES"
+head_ "WINDOW FOR ARCADE"
 WIN=""
 if has python3 && python3 -I -c "import gi; gi.require_version('WebKit2','4.1'); from gi.repository import WebKit2" >/dev/null 2>&1; then
   ok "WebKitGTK 4.1: Games opens in its own window"; WIN=webkit
@@ -132,7 +132,7 @@ if [ -z "$WIN" ]; then
 fi
 
 # ---------------------------------------------------------------- Games itself
-head_ "GAMES"
+head_ "ARCADE"
 if has glyph-games; then ok "glyph-games: $(command -v glyph-games)"
 elif [ -n "$HH" ]; then bad "glyph-games is not installed (it comes with the Glyph handheld image)"
 else none "glyph-games is not installed: it is part of the Glyph handheld image (on a PC: the test version)"; fi
@@ -144,7 +144,10 @@ if [ -n "$P" ]; then ok "the page: $P"
     [ -f "$(dirname "$P")/lang/$L.txt" ] && ok "its words in your language ($L)" || none "no words of Games in $L yet: those are in English"
   fi
 elif [ -n "$HH" ]; then bad "the page (/usr/share/glyph-games/index.html) is not there"; fi
-[ -f /usr/share/applications/glyph-games.desktop ] && ok "in Start: Games (category Games)"
+[ -f /usr/share/applications/glyph-games.desktop ] && ok "in Start: Arcade (category Games)"
+PV=$(dpkg-query -W -f='${Version}' glyph-handheld 2>/dev/null || true)
+if [ -n "$PV" ]; then ok "package glyph-handheld $PV (newer: Start -> System -> Update handheld)"
+elif [ -n "$HH" ]; then none "not installed as a package (an image from before it): updates only with a new image"; fi
 A=$(conf "$CONF/glyph.conf" games_autostart)
 case "${A:-off}" in
   off) ok "Start-up: off" ;;

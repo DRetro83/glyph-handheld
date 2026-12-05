@@ -81,6 +81,11 @@ fi
   cp -a "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" "$W/stage/rocknix-files"
 
 cp -a "$HERE/rootfs" "$W/stage/rootfs"
+# Glyph handheld's own package (Arcade, padmouse, the login script): built from this
+# checkout, so a branch's image has that branch's package; later updates come from
+# the release "glyph-handheld-deb" (glyph-handheld-update)
+"$HERE/scripts/build-deb.sh" "$W/hh-deb"
+cp "$W"/hh-deb/glyph-handheld_*_all.deb "$W/stage/debs/glyph-handheld.deb"
 cp "$CONF" "$W/stage/glyph-handheld.conf"
 cp "$HERE/scripts/setup-in-chroot.sh" "$W/stage/"
 cp "$HERE/scripts/package-report.py" "$W/stage/"

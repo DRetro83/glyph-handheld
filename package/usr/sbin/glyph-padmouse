@@ -12,7 +12,7 @@
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
 
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
-(UID: the user glyph) holds the number of a program that still runs. Glyph Games
+(UID: the user glyph) holds the number of a program that still runs. Arcade
 (glyph-games) writes it when it starts a Lutris game and takes it away afterwards.
 Select+Start takes it away too, and the mouse is on again.
 

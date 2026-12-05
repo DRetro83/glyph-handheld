@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Games
+Name=Arcade
 GenericName=Game launcher
+GenericName[nl]=Spellen starten
 Comment=your Lutris games, made for the gamepad
+Comment[nl]=je Lutris-spellen, gemaakt voor de gamepad
 Exec=glyph-games
 Terminal=false
 Categories=Game;
-Keywords=games;lutris;wine;steam;launcher;handheld;
+Keywords=arcade;games;spellen;lutris;wine;steam;launcher;handheld;
 StartupWMClass=glyph-games
 Icon=applications-games

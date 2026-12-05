@@ -44,12 +44,16 @@ fi
 if [ -f "$AS" ] && ! grep -q "glyph-dock" "$AS"; then
   printf 'glyph-dock >/dev/null 2>&1 &\n' >> "$AS"
 fi
-# Glyph Games: opens by itself when its menu says so (Start-up: off, in handheld mode,
+# Arcade (glyph-games): opens by itself when its menu says so (Start-up: off, in handheld mode,
 # always); glyph-games --autostart decides, a few seconds after the start screen
 if [ -f "$AS" ] && command -v glyph-games >/dev/null && ! grep -q "glyph-games --autostart" "$AS"; then
   printf '\n# Glyph handheld: Games at login when Start-up in its menu says so\n(sleep 3; glyph-games --autostart) >/dev/null 2>&1 &\n' >> "$AS"
 fi
-# Super+G: Glyph Games (with a keyboard on USB or a dock)
+# once a day: a message when there is a newer Glyph handheld package (Arcade, padmouse)
+if [ -f "$AS" ] && command -v glyph-handheld-update >/dev/null && ! grep -q "glyph-handheld-update --notify" "$AS"; then
+  printf '\n# Glyph handheld: a message when a newer package is on GitHub (once a day)\n(sleep 30; glyph-handheld-update --notify) >/dev/null 2>&1 &\n' >> "$AS"
+fi
+# Super+G: Arcade (with a keyboard on USB or a dock)
 if [ -f "$RC" ] && command -v glyph-games >/dev/null && ! grep -q 'command="glyph-games"' "$RC"; then
   sed -i 's|</keyboard>|  <!-- Glyph handheld: Games -->\n    <keybind key="W-g"><action name="Execute" command="glyph-games" /></keybind>\n  </keyboard>|' "$RC"
 fi

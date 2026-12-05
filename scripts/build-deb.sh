@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Builds glyph-handheld_<version>_all.deb: the parts of Glyph handheld that change
+# often and can be updated without a new image (glyph-handheld-update):
+#   Arcade (glyph-games, its page and words, glyph-games-check), the gamepad mouse
+#   (glyph-padmouse and its service), the login script (glyph-session-logged) and
+#   the updater itself. Everything in package/.
+# The boot files, kernel, fstab, greetd, udev and polkit rules stay in rootfs/: only
+# a new image changes those.
+#
+#   scripts/build-deb.sh [OUTDIR]        (default: work/out)
+# Version: the time of the last commit and its short hash, e.g. 2026.12.05.1225+g032a8f2,
+# so a newer commit is always a higher version.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=$(realpath -m "${1:-work/out}")
+STAMP=$(TZ=UTC git -c safe.directory="$PWD" log -1 --date=format-local:%Y.%m.%d.%H%M --format=%cd 2>/dev/null || TZ=UTC date +%Y.%m.%d.%H%M)
+HASH=$(git -c safe.directory="$PWD" rev-parse --short=7 HEAD 2>/dev/null || echo local)
+VER="${STAMP}+g${HASH}"
+PKG=$(mktemp -d)
+trap 'rm -rf "$PKG"' EXIT
+
+cp -a package/. "$PKG/"
+find "$PKG" -name '__pycache__' -prune -exec rm -rf {} +
+chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/lib/glyph-handheld/glyph-session-logged"
+find "$PKG/usr/share" "$PKG/usr/lib/systemd" -type f -exec chmod 644 {} +
+mkdir -p "$PKG/DEBIAN"
+
+cat > "$PKG/DEBIAN/control" <<EOF
+Package: glyph-handheld
+Version: $VER
+Architecture: all
+Maintainer: DRetro83 <DRetro83@users.noreply.github.com>
+Section: games
+Priority: optional
+Depends: python3, python3-evdev, glyph-desktop, curl
+Recommends: lutris, gir1.2-webkit2-4.1, foot, libnotify-bin
+Homepage: https://github.com/DRetro83/glyph-handheld
+Description: Glyph handheld: Arcade, the gamepad mouse and the login
+ Arcade (glyph-games) shows your Lutris games in the Glyph look, made for the
+ gamepad. glyph-padmouse makes the built-in gamepad a mouse, and rests while a
+ game runs. glyph-handheld-update brings newer versions from GitHub.
+EOF
+
+cat > "$PKG/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  # images before the package had the unit in /etc: the package's one takes over
+  f=/etc/systemd/system/glyph-padmouse.service
+  if [ -f "$f" ] && grep -q '/usr/sbin/glyph-padmouse' "$f"; then rm -f "$f"; fi
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    systemctl reenable glyph-padmouse.service >/dev/null 2>&1 || true
+    systemctl restart glyph-padmouse.service || true
+  else
+    # building an image (no systemd running): only switch it on
+    systemctl enable glyph-padmouse.service >/dev/null 2>&1 || true
+  fi
+fi
+exit 0
+EOF
+
+cat > "$PKG/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl stop glyph-padmouse.service || true
+  systemctl disable glyph-padmouse.service >/dev/null 2>&1 || true
+fi
+exit 0
+EOF
+chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/prerm"
+
+mkdir -p "$OUT"
+dpkg-deb --root-owner-group -Zxz --build "$PKG" "$OUT/glyph-handheld_${VER}_all.deb" >/dev/null
+echo "$OUT/glyph-handheld_${VER}_all.deb"

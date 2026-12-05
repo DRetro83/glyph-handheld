@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Games</title>
-<!-- glyph-games: the page. bin/glyph-games serves it and gives it the games,
+<title>Arcade</title>
+<!-- Arcade (glyph-games): the page. bin/glyph-games serves it and gives it the games,
      Glyph's colours and the words in your language. Opened on its own it shows demo games. -->
 <style>
 :root{
@@ -89,6 +89,8 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 .mfoot{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border-top:1px solid var(--lo)}
 .mbtn{height:42px;padding:0 8px;background:var(--panel);border:1px solid var(--hi);font-weight:500;cursor:pointer;white-space:nowrap}
 .mbtn.go{border-color:var(--amber);color:var(--amber)}
+.mfoot .mbtn:nth-child(5){grid-column:1 / -1}
+.mver{grid-column:1 / -1;color:var(--label);font-size:calc(12px * var(--fs));text-align:center}
 .srow.focus{outline:2px solid var(--amber);outline-offset:-2px}
 
 /* ---- the games ---- */
@@ -202,6 +204,8 @@ body.handheld #app{grid-template-rows:1fr auto}
 body.handheld #app > .titlebar,body.handheld .bar{display:none}
 body.handheld .dhints{display:flex}
 body.handheld .handle{margin-left:16px}
+body.handheld .mfoot{gap:6px;padding:10px 12px}
+body.handheld .mbtn{height:36px}
 body.handheld .detail{padding:8px 14px;gap:12px}
 body.handheld .detail .letter.big{width:52px;height:52px;font-size:calc(26px * var(--fs))}
 /* the buttons, all of them, in the menu */
@@ -212,7 +216,7 @@ body.handheld .detail .letter.big{width:52px;height:52px;font-size:calc(26px * v
 <body>
 <div id="app">
   <div class="titlebar">
-    <span class="tlabel" data-t="Games">Games</span>
+    <span class="tlabel">Arcade</span>
     <span class="tfill"></span>
     <span class="tbox" id="count"></span>
     <span class="tbox" id="bat" hidden></span>
@@ -346,7 +350,7 @@ let games = [], cats = [], cat = 0, view = [], sel = 0, zone = "grid", sideSel =
 let demo = false, lutris = true, modal = null, query = "";
 let viewMode = "letters", sortMode = "name", picKind = "banner", autoMode = "off";   // letters (as before) or lutris; banner or cover follows Lutris
 let sideRows = [], shut = {keys:true};
-let VERS = {}, detailSel = 0, RUNNING = [];   // RUNNING: ids of the games that run now   // GOG versions by game id: {version, latest, newer}; the button in the info bar                    // the rows in the library you can move to; groups folded in
+let VERS = {}, detailSel = 0, RUNNING = [], PKG = "";   // PKG: the version of the Glyph handheld package   // RUNNING: ids of the games that run now   // GOG versions by game id: {version, latest, newer}; the button in the info bar                    // the rows in the library you can move to; groups folded in
 let TR = {};
 const $ = s => document.querySelector(s);
 const t = s => TR[s] || s;
@@ -377,9 +381,9 @@ async function translate() {
   try { TR = await api("tr", {strings:[...words]}); } catch (e) { TR = {}; }
   document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
-  document.title = t("Games");
+  document.title = "Arcade";
 }
-const STRINGS = ["Games","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
+const STRINGS = ["Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
   "game","games","never","today","yesterday","days ago","Starting","Started","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
   "Press X to install one, or open Lutris.","Lutris is not installed.",
@@ -387,7 +391,7 @@ const STRINGS = ["Games","Library","Recent","All","Runners","Actions","Install a
   "Favorites","Uncategorized","Categories","Sources","Platforms","View","Letters","Lutris pictures","Local",
   "Sort","Name","Last played","Play time","Year","Test buttons","No controller seen yet: press a button.",
   "Controller","Buttons","Sticks","Last key","Last mouse button","Close",
-  "Buttons","Previous or next letter","Handheld or desktop mode","Gamepad mouse on or off","Version","New","Update ready","Running now","Steam has an update ready for this game. Steam installs it by itself while it runs: open Steam to start it.","There is a newer version. Lutris installs it: in Lutris, right-click the game and choose Install updates.","Start-up","Off","In handheld mode","Always","Update","Open Steam","Open folder","Steam opened","Folder opened","Steam is not installed.","The folder was not found.",
+  "Update handheld","Buttons","Previous or next letter","Handheld or desktop mode","Gamepad mouse on or off","Version","New","Update ready","Running now","Steam has an update ready for this game. Steam installs it by itself while it runs: open Steam to start it.","There is a newer version. Lutris installs it: in Lutris, right-click the game and choose Install updates.","Start-up","Off","In handheld mode","Always","Update","Open Steam","Open folder","Steam opened","Folder opened","Steam is not installed.","The folder was not found.",
   "Steam updates this game by itself. Open Steam to see whether an update is waiting.",
   "Lutris can install updates for GOG games: in Lutris, right-click the game and choose the updates.",
   "Lutris cannot update this game. Download the new version from the shop and install it again into the same folder. Back up your saves first."];
@@ -398,6 +402,7 @@ async function load(keepId) {
     const info = await api("info");
     applyLook(info);
     applyMode(info.mode);
+    PKG = info.package || "";
     games = info.games; lutris = info.lutris; demo = false;
     viewMode = info.view === "lutris" ? "lutris" : "letters";
     sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
@@ -461,7 +466,7 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
 
 /* the menu: rows you move through with the D-pad. Rows on one line (the two tiles,
    the buttons) are also reached with left and right. A heading folds its block in or out. */
-const FOOT = [["install","Install"],["lutris","Open Lutris"],["reload","Reload"],["test","Test buttons"]];
+const FOOT = [["install","Install"],["lutris","Open Lutris"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
 function renderSide() {
   const focusKey = sideRows[sideSel] && sideRows[sideSel].key;
   sideRows = [];
@@ -495,6 +500,7 @@ function renderSide() {
   FOOT.forEach(([id, label], j) => {
     h += `<button class="mbtn${id === "install" ? " go" : ""} srow" data-row="${add({kind:"act", id, key:"a:" + id, line:"f" + (j >> 1)})}">${esc(t(label))}</button>`;
   });
+  if (PKG) h += `<div class="mver">Glyph handheld ${esc(PKG)}</div>`;
   $("#side").innerHTML = h + `</div>`;
   $("#mclose").addEventListener("click", e => { e.stopPropagation(); zone = "grid"; markFocus(); });
   const k = sideRows.findIndex(r => r.key === focusKey);
@@ -505,6 +511,7 @@ function runAction(id) {
   if (id === "install") openInstall();
   else if (id === "lutris") openLutris();
   else if (id === "test") openTest();
+  else if (id === "hupdate") updateHandheld();
   else load(view[sel] && view[sel].id);
 }
 const nextOf = (rows, v) => rows[(rows.findIndex(x => x[0] === v) + 1) % rows.length][0];
@@ -851,6 +858,10 @@ async function install() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
   try { const r = await api("install", {slug}); toast(r.ok ? t("Lutris opened") : t("Lutris is not installed.")); }
   catch (e) { toast(t("Could not start")); }
+}
+async function updateHandheld() {
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+  try { const r = await api("handheld-update", {}); if (!r.ok) toast(t("Could not start")); } catch (e) { toast(t("Could not start")); }
 }
 async function openLutris() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
