@@ -56,7 +56,7 @@ for d in /etc/skel /home/glyph; do
   echo "screen_${SCREEN}=on;;;${SCREEN_TRANSFORM};${SCREEN_SCALE}" >> $d/.config/glyph/glyph.conf
   # no password on the lock screen (no keyboard there); Settings -> Power & lock
   echo "lock_password=no" >> $d/.config/glyph/glyph.conf
-  # desktop mode at every start (START_MODE); Select+X: handheld mode
+  # the first start in desktop mode (then the mode you had last, unless START_MODE says one); Select+X: handheld mode
   echo "mode=desktop" >> $d/.config/glyph/glyph.conf
   # a second screen (USB-C): desktop there, this screen as touchpad (glyph-dock)
   echo "dock=touchpad" >> $d/.config/glyph/glyph.conf

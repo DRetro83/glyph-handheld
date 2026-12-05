@@ -62,7 +62,7 @@ while looking for the root partition.
   **Select+Y** shows or hides the on-screen keyboard, D-pad = arrow keys, Start = Enter,
   L1/R1 = back/forward (like the side buttons of a mouse)
 - [ ] the gamepad mouse rests while a game from Glyph Games (glyph-games) runs, and comes back when it is over
-- [ ] handheld mode (glyph-mode; it starts in desktop mode, START_MODE in devices/rp6.conf): apps fill the screen, a start screen
+- [ ] handheld mode (glyph-mode; the first start in desktop mode, then the mode you had last: START_MODE in devices/rp6.conf): apps fill the screen, a start screen
   with big tiles, swipes from the edges; **Select+X** switches to the desktop and back
 - [ ] the keyboard comes up by itself in a text field (glyph-osk)
 - [ ] a second screen over USB-C: the desktop there, this screen as touchpad (glyph-dock)
