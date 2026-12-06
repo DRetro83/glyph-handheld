@@ -5,9 +5,11 @@
 #   SYSFS_AT_START    /usr/lib/tmpfiles.d/glyph-device.conf (set at every start, and now)
 #   PIPEWIRE_QUANTUM  PipeWire's smallest block for the sound chip
 #   CMDLINE           the boot entry, when it is not the same any more (glyph-boot-update)
+#   fstab             no commit=60 any more (images before 6 December)
 set -e
 CONF=${GLYPH_HANDHELD_CONF:-/etc/glyph-handheld.conf}
 [ -f "$CONF" ] || exit 0
+# shellcheck disable=SC1090
 . "$CONF"
 [ "$(id -u)" = 0 ] || { echo "apply-device: run as root" >&2; exit 1; }
 
@@ -36,6 +38,13 @@ if [ -n "${PIPEWIRE_QUANTUM:-}" ]; then
     "$PIPEWIRE_QUANTUM" "$PIPEWIRE_QUANTUM" "$PIPEWIRE_QUANTUM" > "$P2"
 else
   rm -f "$P1" "$P2"
+fi
+
+# fstab: images before 6 December wrote the root file system to the card only once a
+# minute (commit=60): a hard restart lost the last minute. Back to ext4's 5 seconds.
+if [ -z "${GLYPH_IMAGE_BUILD:-}" ] && grep -q '^PARTLABEL=glyph-root .*commit=60' /etc/fstab 2>/dev/null; then
+  sed -i '/^PARTLABEL=glyph-root /s/,commit=60//' /etc/fstab
+  echo "apply-device: fstab without commit=60 (from the next start)"
 fi
 
 # the boot entry: a new command line needs glyph-boot-update (not while an image is

@@ -63,17 +63,22 @@ outdated() {
 
 # --- getting a file -----------------------------------------------------------
 FROM=${FROM:-}
-get() {   # get NAME URL... : DIR/NAME from --from, else the first URL that works
-  local name=$1; shift
-  if [ -n "$FROM" ] && [ -f "$FROM/$name" ]; then cp "$FROM/$name" "$WORK/$name"; return; fi
-  local u
-  for u in "$@"; do curl -fL --retry 3 --max-time 900 -o "$WORK/$name" "$u" && return; done
-  say "could not download $name"; return 1
+get() {   # get NAME SHA256 URL... : DIR/NAME from --from, else the first URL that works;
+          # then checked against SHA256 (from assets.lock; empty: not checked)
+  local name=$1 sum=$2 u ok=; shift 2
+  if [ -n "$FROM" ] && [ -f "$FROM/$name" ]; then cp "$FROM/$name" "$WORK/$name"; ok=1
+  else
+    for u in "$@"; do curl -fL --retry 3 --max-time 900 -o "$WORK/$name" "$u" && { ok=1; break; }; done
+  fi
+  [ -n "$ok" ] || { say "could not download $name"; return 1; }
+  if [ -n "$sum" ] && ! echo "$sum  $WORK/$name" | sha256sum -c - >/dev/null 2>&1; then
+    say "$name is not the expected file (sha256)"; rm -f "$WORK/$name"; return 1
+  fi
 }
 
 # --- installing ----------------------------------------------------------------
 install_lutris() {
-  get lutris.deb \
+  get lutris.deb "${LUTRIS_SHA256:-}" \
     "https://github.com/lutris/lutris/releases/download/v$LUTRIS_VERSION/lutris_${LUTRIS_VERSION}_all.deb" \
     "https://download.opensuse.org/repositories/home:/strycore/Debian_13/all/lutris_${LUTRIS_VERSION}_all.deb"
   [ "$(dpkg-deb -f "$WORK/lutris.deb" Package)" = lutris ] || { say "lutris.deb is not Lutris"; return 1; }
@@ -92,8 +97,7 @@ box64_source() {
 }
 
 install_wine() {
-  get wine.tar.xz "https://github.com/Kron4ek/Wine-Builds/releases/download/$WINE_VERSION/wine-$WINE_VERSION-amd64-wow64.tar.xz"
-  if [ -n "${WINE_SHA256:-}" ]; then echo "$WINE_SHA256  $WORK/wine.tar.xz" | sha256sum -c - >/dev/null || { say "wine.tar.xz: wrong sha256"; return 1; }; fi
+  get wine.tar.xz "${WINE_SHA256:-}" "https://github.com/Kron4ek/Wine-Builds/releases/download/$WINE_VERSION/wine-$WINE_VERSION-amd64-wow64.tar.xz"
   box64_source
   # the ARM libraries Box64 hands Wine's x86-64 side (X11 through Xwayland, sound, Vulkan, fonts, TLS)
   local p
@@ -151,7 +155,7 @@ wine_links() {
 }
 
 install_mono() {
-  get wine-mono.tar.xz \
+  get wine-mono.tar.xz "${WINE_MONO_SHA256:-}" \
     "https://github.com/madewokherd/wine-mono/releases/download/wine-mono-$WINE_MONO_VERSION/wine-mono-$WINE_MONO_VERSION-x86.tar.xz" \
     "https://dl.winehq.org/wine/wine-mono/$WINE_MONO_VERSION/wine-mono-$WINE_MONO_VERSION-x86.tar.xz"
   mkdir -p "$WINE_DIR/share/wine/mono"
@@ -161,10 +165,11 @@ install_mono() {
 }
 
 install_gecko() {
-  local a
+  local a sum
   mkdir -p "$WINE_DIR/share/wine/gecko"
   for a in x86_64 x86; do
-    get "wine-gecko-$a.tar.xz" "https://dl.winehq.org/wine/wine-gecko/$WINE_GECKO_VERSION/wine-gecko-$WINE_GECKO_VERSION-$a.tar.xz"
+    if [ "$a" = x86_64 ]; then sum=${WINE_GECKO_X86_64_SHA256:-}; else sum=${WINE_GECKO_X86_SHA256:-}; fi
+    get "wine-gecko-$a.tar.xz" "$sum" "https://dl.winehq.org/wine/wine-gecko/$WINE_GECKO_VERSION/wine-gecko-$WINE_GECKO_VERSION-$a.tar.xz"
     tar -C "$WINE_DIR/share/wine/gecko" -xJf "$WORK/wine-gecko-$a.tar.xz"
   done
   find "$WINE_DIR/share/wine/gecko" -mindepth 1 -maxdepth 1 ! -name "wine-gecko-$WINE_GECKO_VERSION-*" -exec rm -rf {} +
@@ -188,11 +193,16 @@ case "${1:-}" in
       [ -n "$line" ] || continue
       case "$n:$failed " in wine-*:*" wine "*) say "$n waits for Wine"; failed="$failed $n"; continue ;; esac
       say "$line (name, have, wanted)"
-      if FROM=$FROM WORK=$WORK bash "$0" _one "$n"; then say "$n done"; else say "$n did NOT work"; failed="$failed $n"; fi
+      if FROM=$FROM WORK=$WORK bash "$0" _one "$n"; then
+        say "$n done"; [ "$n" = wine ] && wine_new=1
+      else
+        say "$n did NOT work"; failed="$failed $n"
+      fi
     done
     # a new Wine while Mono and Gecko were fine: check them again
     for n in wine-mono wine-gecko; do
-      case " $failed " in *" wine "*) continue ;; esac
+      [ -n "${wine_new:-}" ] || break
+      case " $failed " in *" $n "*) continue ;; esac
       outdated | awk -v n="$n" '$1 == n' | grep -q . || continue
       say "$n again (after the new Wine)"
       FROM=$FROM WORK=$WORK bash "$0" _one "$n" || failed="$failed $n"

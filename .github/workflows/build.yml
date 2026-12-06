@@ -4,7 +4,10 @@
 name: build
 
 on:
+  # only from main: what is on main is what handhelds get (the release "rp6" holds the
+  # image people download). A branch can still be built by hand (workflow_dispatch).
   push:
+    branches: [main]
     paths:
       - "devices/**"
       - "rootfs/**"
