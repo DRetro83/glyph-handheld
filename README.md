@@ -44,6 +44,35 @@ Then `ssh glyph@ADDRESS` works (password glyph).
 Glyph starts by itself as the user **glyph**, password **glyph** (for `sudo` and
 the lock screen). Change it: `passwd`.
 
+**Arcade** (Start → Arcade, or Super+G): your Lutris games in the Glyph look,
+made for the gamepad, in handheld mode and in desktop mode. D-pad, A plays, B back,
+X installs a game from lutris.net, Y searches, L1 the menu, R1 the category, L2/R2 by
+letter, Select letters or Lutris' pictures. GOG games show their version and Steam
+games when an update is ready. In its menu, *Start-up* opens it at login, also only in
+handheld mode, like a console. `glyph-games-check` says whether everything is in place.
+Only on the handheld image: it is not part of Glyph itself.
+
+**Windows games**: Wine (Kron4ek's plain x86-64 build in the WoW64 mode, `WINE_VERSION` in
+`assets.lock`) is in `/opt/wine`, and Box64 runs it on the ARM chip; `wine`, `winecfg` and the
+rest are in `/usr/local/bin`. Lutris uses it as its Wine ("System"), so Windows games from
+GOG and others install and start from Lutris and Arcade. Light and older games run well;
+heavy new games are slow, and games with anti-cheat do not start.
+
+**Updates without a new image**: Start → System → **Update handheld** (`glyph-handheld-update`,
+also in Arcade's menu) brings everything up to date in one go, with one password:
+- the package `glyph-handheld` (built from `package/` by `scripts/build-deb.sh`, put on the
+  release **glyph-handheld-deb** by every change on main): Arcade, the gamepad mouse, the
+  login script, the device settings (`devices/*.conf`) and the fixed versions (`assets.lock`);
+- Debian's updates (`apt full-upgrade`, your own changes to settings files kept);
+- Lutris, Wine, Wine Mono and Gecko at the versions of `assets.lock`
+  (`/usr/lib/glyph-handheld/components`, the same script the image build uses);
+- the device settings: settings under /sys at every start, PipeWire, the start-up options
+  (`/usr/lib/glyph-handheld/apply-device`, run by the package);
+- Glyph itself (`glyph-update`).
+
+Once a day at login a message says when there is something new. Only the partitions, the
+start-up screen and a first install of the kernel come with a new image.
+
 ## When it does not start
 
 Put the SD card in a PC and open `glyph-log.txt` on the boot partition
@@ -61,7 +90,11 @@ while looking for the root partition.
   right stick scrolls, A and B click, X right click, Y middle click, **Select+Start** on/off,
   **Select+Y** shows or hides the on-screen keyboard, D-pad = arrow keys, Start = Enter,
   L1/R1 = back/forward (like the side buttons of a mouse)
-- [ ] handheld mode (glyph-mode; it starts in desktop mode, START_MODE in devices/rp6.conf): apps fill the screen, a start screen
+- [ ] Arcade: `glyph-games-check` all OK; Arcade opens in both modes; Start-up in handheld mode opens it at login; Super+G with a keyboard
+- [ ] the gamepad mouse rests while a game from Arcade (glyph-games) runs, and comes back when it is over
+- [ ] `wine --version` answers; a Windows game from Lutris starts (Wine "System")
+- [ ] the screen does not hang after some minutes (`cat /sys/devices/system/cpu/cpu0/cpuidle/state1/disable` is 1)
+- [ ] handheld mode (glyph-mode; the first start in desktop mode, then the mode you had last: START_MODE in devices/rp6.conf): apps fill the screen, a start screen
   with big tiles, swipes from the edges; **Select+X** switches to the desktop and back
 - [ ] the keyboard comes up by itself in a text field (glyph-osk)
 - [ ] a second screen over USB-C: the desktop there, this screen as touchpad (glyph-dock)

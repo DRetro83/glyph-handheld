@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Update handheld
+Name[nl]=Handheld bijwerken
+Comment=everything on the handheld up to date: Arcade, Lutris, Wine, Glyph and Debian
+Comment[nl]=alles op de handheld bijwerken: Arcade, Lutris, Wine, Glyph en Debian
+Exec=foot -T "Glyph handheld" sh -c "glyph-handheld-update; echo; read -p 'Enter: close ' x"
+Terminal=false
+Categories=System;Settings;
+Keywords=update;bijwerken;handheld;arcade;
+Icon=system-software-update

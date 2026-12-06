@@ -7,7 +7,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 # 1. our own files: boot entry helper, first-start resize, greetd, fstab
 cp -a $G/rootfs/. /
-chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-make-initrd /usr/lib/glyph-handheld/initrd-init /usr/sbin/glyph-boot-log /usr/sbin/glyph-wifi-from-boot /usr/sbin/glyph-padmouse /usr/bin/glyph-handheld-power /usr/lib/glyph-handheld/glyph-session-logged /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
+chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-make-initrd /usr/lib/glyph-handheld/initrd-init /usr/sbin/glyph-boot-log /usr/sbin/glyph-wifi-from-boot /usr/bin/glyph-handheld-power /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
 cp $G/glyph-handheld.conf /etc/glyph-handheld.conf
 cp $G/glyph-version.txt /etc/glyph-version.txt
 echo glyph > /etc/hostname
@@ -40,6 +40,8 @@ ls -R /boot/efi/loader; cat /boot/efi/loader/entries/glyph.conf
 # 5. Glyph: labwc-glyph (arm64) and the desktop, kept on labwc-glyph like the ISO does
 apt-get install -y --no-install-recommends $G/debs/labwc-glyph.deb
 apt-get install -y $G/debs/glyph-desktop.deb
+# Glyph handheld's package: Arcade, the gamepad mouse, the login script, the updater
+apt-get install -y $G/debs/glyph-handheld.deb
 case "$(dpkg-query -W -f='${Version}' labwc)" in *glyph*) ;; *) echo "labwc is not labwc-glyph" >&2; exit 1 ;; esac
 mkdir -p /etc/apt/preferences.d
 printf 'Package: labwc\nPin: version *glyph*\nPin-Priority: 1001\n' > /etc/apt/preferences.d/glyph-labwc
@@ -56,7 +58,7 @@ for d in /etc/skel /home/glyph; do
   echo "screen_${SCREEN}=on;;;${SCREEN_TRANSFORM};${SCREEN_SCALE}" >> $d/.config/glyph/glyph.conf
   # no password on the lock screen (no keyboard there); Settings -> Power & lock
   echo "lock_password=no" >> $d/.config/glyph/glyph.conf
-  # desktop mode at every start (START_MODE); Select+X: handheld mode
+  # the first start in desktop mode (then the mode you had last, unless START_MODE says one); Select+X: handheld mode
   echo "mode=desktop" >> $d/.config/glyph/glyph.conf
   # a second screen (USB-C): desktop there, this screen as touchpad (glyph-dock)
   echo "dock=touchpad" >> $d/.config/glyph/glyph.conf
@@ -67,6 +69,11 @@ chown -R glyph:glyph /home/glyph
 sed -i 's/^# *\(en_US.UTF-8\)/\1/; s/^# *\(nl_BE.UTF-8\)/\1/' /etc/locale.gen
 locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
+# the time zone (TIMEZONE in devices/DEVICE.conf; NTP sets the time itself)
+if [ -n "${TIMEZONE:-}" ] && [ -f "/usr/share/zoneinfo/$TIMEZONE" ]; then
+  ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
+  echo "$TIMEZONE" > /etc/timezone
+fi
 # greetd signs in through PAM (/etc/pam.d/greetd includes login)
 [ -f /etc/pam.d/login ] && [ -f /etc/pam.d/greetd ] || { echo 'no PAM config for greetd' >&2; exit 1; }
 systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-wifi-from-boot.service glyph-padmouse.service glyph-powerd.service ssh.service
@@ -89,6 +96,32 @@ touch /usr/lib/clock-epoch
 for app in ${EXTRA_APPS:-}; do
   apt-get install -y "$app" && echo "extra: $app installed" || echo "extra: $app not available, skipped"
 done
+
+# Lutris, Wine with Mono and Gecko at the versions of assets.lock, from the files
+# build-image.sh downloaded; the same script brings them up to date later
+# (glyph-handheld-update). The device settings (SYSFS_AT_START, PIPEWIRE_QUANTUM)
+# came with the package (its postinst runs apply-device).
+/usr/lib/glyph-handheld/components install --from $G
+/usr/lib/glyph-handheld/components status
+cat /usr/lib/tmpfiles.d/glyph-device.conf 2>/dev/null || true
+
+# Glyph's start-up screen (BOOT_SPLASH=yes): Plymouth with the theme from glyph's
+# extras/boot, in Glyph's default colours (glyph-theme makes the palette)
+if [ -d $G/boot-look ]; then
+  apt-get install -y --no-install-recommends plymouth plymouth-label
+  TH=$(mktemp -d)
+  HOME=$TH XDG_CONFIG_HOME=$TH/.config glyph-theme --quick >/dev/null 2>&1 || true
+  if [ -f $TH/.config/glyph/palette.env ]; then
+    GLYPH_BOOT_SYSTEM=1 GLYPH_PALETTE=$TH/.config/glyph/palette.env GLYPH_BOOT_RES=1920x1080 \
+      sh $G/boot-look/install-boot.sh plymouth || echo "boot look: install-boot.sh did not finish"
+  else
+    echo "boot look: no palette from glyph-theme"
+  fi
+  # without an initramfs of Debian's: only the theme setting, no rebuild
+  [ -d /usr/share/plymouth/themes/glyph ] && plymouth-set-default-theme glyph
+  echo "boot look: Plymouth theme $(plymouth-set-default-theme)"
+  rm -rf "$TH" /var/lib/glyph-boot
+fi
 
 # what is in the image and why (also next to the image on the release)
 mkdir -p /usr/share/glyph-handheld

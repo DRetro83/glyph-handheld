@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Arcade</title>
+<!-- Arcade (glyph-games): the page. bin/glyph-games serves it and gives it the games,
+     Glyph's colours and the words in your language. Opened on its own it shows demo games. -->
+<style>
+:root{
+  --lo:#0c0b0a;--panel:#1a1714;--view:#221f1b;--win:#2c2925;--hov:#3a3631;--hi:#57514a;
+  --tanlo:#6e5f4c;--dim:#a89c88;--tan:#a8957c;--tanhi:#cdbb9f;--text:#e6dac4;--amber:#ffb340;
+  --title:#a8957c;--tink:#0c0b0a;--rose:#b8405c;--green:#8c9e3a;--olive:#b5b03c;
+  --scan:rgba(0,0,0,.14);
+  --fs:1;   /* Glyph's text size (Settings -> Appearance), from glyph-games */
+  --label:color-mix(in srgb, var(--dim) 55%, var(--text));   /* small text and headings: lighter than --dim */
+  --font:"IBM Plex Mono",ui-monospace,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{background:var(--panel);color:var(--text);font:400 calc(16px * var(--fs))/1.4 var(--font);
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button:focus{outline:none}   /* the page shows its own focus (amber) */
+/* scanlines, like the rest of Glyph: on the background behind the games, not over text */
+.scanbg{background-image:repeating-linear-gradient(to bottom,var(--scan) 0,var(--scan) 1px,transparent 1px,transparent 3px)}
+
+/* ---- the window ---- */
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto auto;background:var(--panel)}
+.titlebar{display:flex;align-items:center;gap:10px;height:34px;padding:0 6px;
+  background:repeating-linear-gradient(to bottom,var(--title) 0 4px,var(--tanlo) 4px 6px);border-bottom:1px solid var(--lo)}
+.tlabel{display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;background:var(--panel);color:var(--text);
+  border:1px solid var(--lo);font-weight:600;letter-spacing:.12em;font-size:calc(13px * var(--fs));text-transform:uppercase}
+.tlabel::before{content:"";width:8px;height:8px;background:var(--text)}
+.tfill{flex:1}
+.tbox{height:24px;padding:0 10px;display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--lo);
+  font-size:calc(13px * var(--fs));letter-spacing:.08em;white-space:nowrap}
+.tbox.clock{font-weight:700;font-size:calc(15px * var(--fs));letter-spacing:.04em}
+.tbox .low{color:var(--rose)}
+
+main{position:relative;display:grid;min-height:0;overflow:hidden}
+/* the menu (library, view, sort, actions): a drawer that slides out from the left, with a handle in the middle of the side */
+.drawer{position:absolute;top:0;bottom:0;left:0;z-index:20;display:flex;align-items:flex-start;
+  transform:translateX(-340px);transition:transform .22s ease-out}
+.drawer.open{transform:none}
+.drawer .side{width:340px;height:100%;border-right:1px solid var(--lo)}
+.drawer.open .side{box-shadow:6px 0 0 rgba(0,0,0,.55)}
+/* in the middle of the whole screen, not of the space between the bars (glyph-games sets --handle-top) */
+.handle{position:relative;margin-top:var(--handle-top,200px);display:grid;place-items:center;width:30px;height:130px;padding:0;cursor:pointer;
+  background:repeating-linear-gradient(to right,var(--title) 0 4px,var(--tanlo) 4px 6px);
+  border:1px solid var(--lo);border-left:0;box-shadow:4px 4px 0 rgba(0,0,0,.6)}
+/* narrow to see, but as easy to tap: an invisible strip next to it takes taps too */
+.handle::after{content:"";position:absolute;top:-12px;bottom:-12px;left:100%;width:18px}
+.handle>span{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;gap:8px;
+  padding:10px 2px;background:var(--panel);border:1px solid var(--lo);color:var(--text);
+  font-size:calc(14px * var(--fs));line-height:1.2;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.handle.focus>span,.handle:active>span{border-color:var(--amber)}
+.scrim{position:absolute;inset:0;z-index:15;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.show{opacity:1;pointer-events:auto}
+
+/* ---- categories on the left, like the start menu ---- */
+/* the menu, in the look of Glyph's quick settings: a striped title, two tiles,
+   framed blocks with rows between thin lines, and a row of buttons below */
+.side{display:flex;flex-direction:column;background:var(--panel)}
+.mtitle .mclose{display:grid;place-items:center;width:26px;height:26px;padding:0;background:var(--panel);border:1px solid var(--lo);
+  color:var(--text);font-size:calc(16px * var(--fs));cursor:pointer}
+.mbody{flex:1;min-height:0;overflow-y:auto;padding:12px;display:grid;gap:10px;align-content:start;scrollbar-width:none}
+.mbody::-webkit-scrollbar{display:none}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mtile{display:block;min-height:66px;padding:12px 14px;background:var(--lo);border:1px solid var(--hov);text-align:left;cursor:pointer}
+.mtile b{display:block;font-weight:700}
+.mtile span{display:block;margin-top:3px;color:var(--label);font-size:calc(13px * var(--fs))}
+.box{background:var(--lo);border:1px solid var(--hov)}
+.bhead{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 14px;background:none;border:0;cursor:pointer;
+  color:var(--label);font-size:calc(13px * var(--fs));font-weight:600;letter-spacing:.1em;text-transform:uppercase;text-align:left}
+.bhead::after{content:"▾";letter-spacing:0}
+.bhead.shut::after{content:"▸"}
+.brow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;height:42px;padding:0 14px;
+  background:none;border:0;border-top:1px solid var(--hov);font-weight:500;text-align:left;cursor:pointer}
+.brow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .c{color:var(--label);font-size:calc(13px * var(--fs))}
+.brow.cur{background:var(--tan);color:var(--tink);font-weight:700}
+.brow.cur .c{color:var(--tink)}
+/* a choice (Start-up): a square, empty or filled in amber, as the colours in Glyph's Settings */
+.brow.pick{justify-content:flex-start;gap:12px}
+.brow.pick::before{content:"";flex:none;width:12px;height:12px;border:1px solid var(--dim)}
+.brow.pick.on::before{background:var(--amber);border-color:var(--amber)}
+.mfoot{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border-top:1px solid var(--lo)}
+.mbtn{height:42px;padding:0 8px;background:var(--panel);border:1px solid var(--hi);font-weight:500;cursor:pointer;white-space:nowrap}
+.mbtn.go{border-color:var(--amber);color:var(--amber)}
+.mfoot .mbtn:nth-child(5){grid-column:1 / -1}
+.mver{grid-column:1 / -1;color:var(--label);font-size:calc(12px * var(--fs));text-align:center}
+.srow.focus{outline:2px solid var(--amber);outline-offset:-2px}
+
+/* ---- the games ---- */
+.pane{display:grid;grid-template-rows:auto 1fr;min-height:0;background-color:var(--view);
+  background-image:repeating-linear-gradient(to bottom,var(--scan) 0,var(--scan) 1px,transparent 1px,transparent 3px)}
+.phead{display:flex;align-items:center;gap:14px;padding:14px 20px 10px 52px}
+.ptitle{color:var(--label);font-weight:600;font-size:calc(13px * var(--fs));letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.search{flex:1;max-width:360px;margin-left:auto;height:32px;padding:0 12px;background:var(--lo);border:1px solid var(--hi);outline:0}
+.search:focus{border-color:var(--amber)}
+.search::placeholder{color:var(--label)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));grid-auto-rows:max-content;gap:12px;align-content:start;
+  padding:4px 20px 20px 52px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--hi) transparent}
+.tile{position:relative;display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;min-height:86px;padding:12px;
+  background:var(--win);border:1px solid var(--hi);text-align:left;cursor:pointer}
+.tile .name{display:block;font-weight:500;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile .sub{display:block;margin-top:4px;color:var(--label);font-size:calc(13px * var(--fs));letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.cur{background:var(--tan);color:var(--tink);border-color:var(--tan);box-shadow:5px 5px 0 var(--lo)}
+.tile.cur .sub{color:var(--tink);opacity:.85}
+.grid.focus .tile.cur{outline:2px solid var(--amber);outline-offset:2px}
+.tile.cur .letter{background:var(--lo);color:var(--text)}
+
+.letter{display:grid;place-items:center;width:52px;height:52px;background:var(--tan);color:var(--tink);
+  font-weight:700;font-size:calc(26px * var(--fs));flex:none}
+.letter.big{width:64px;height:64px;font-size:calc(32px * var(--fs))}
+.letter.img{background-size:cover;background-position:center;color:transparent}
+
+/* the Lutris view: the banners or covers Lutris downloaded, with the name below */
+.grid.lutris{gap:18px 16px}
+.grid.banner{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.grid.cover{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.tile.pic,.tile.pic.cur{display:block;min-height:0;padding:0;background:none;border:0;box-shadow:none;color:var(--text);text-align:center}
+.grid.focus .tile.pic.cur{outline:0}
+.pbox{position:relative;display:block;overflow:hidden;background:var(--win);border:1px solid var(--hi)}
+.banner .pbox{aspect-ratio:16/9}
+.cover .pbox{aspect-ratio:3/4}
+.pbox img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pletter{position:absolute;inset:0;display:grid;place-items:center;background:var(--tan);color:var(--tink);font-size:calc(44px * var(--fs));font-weight:700}
+.plat{position:absolute;right:5px;bottom:5px;padding:1px 5px;background:rgba(0,0,0,.7);color:#e6dac4;font-size:calc(12px * var(--fs));letter-spacing:.08em}
+.pname{font-weight:500;display:inline-block;max-width:100%;margin-top:7px;padding:1px 6px;line-height:1.3;font-size:calc(15px * var(--fs));
+  display:-webkit-inline-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile.pic.cur .pbox{outline:3px solid var(--amber);outline-offset:2px;box-shadow:6px 6px 0 var(--lo)}
+.tile.pic.cur .pname{background:var(--tan);color:var(--tink);font-weight:700}
+
+.empty{grid-column:1/-1;padding:40px 10px;color:var(--dim);line-height:1.7}
+.empty b{display:block;color:var(--text);font-size:calc(17px * var(--fs));margin-bottom:6px}
+.empty code{color:var(--tanhi)}
+
+/* ---- the chosen game ---- */
+.detail{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--panel);border-top:1px solid var(--lo)}
+.dname{font-size:calc(22px * var(--fs));font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtags{display:flex;gap:6px;margin-top:4px}
+.tag{padding:2px 8px;border:1px solid var(--hi);font-size:calc(13px * var(--fs));letter-spacing:.1em;text-transform:uppercase;color:var(--label)}
+.dmain{min-width:0;flex:1}
+/* Update: in the info bar, reached with the D-pad down from the last row */
+.dbtn{height:42px;padding:0 16px;background:var(--panel);border:1px solid var(--hi);font-weight:500;white-space:nowrap;cursor:pointer}
+.dbtn.focus{outline:2px solid var(--amber);outline-offset:2px}
+.dbtn.go{border-color:var(--amber);color:var(--amber);font-weight:700}
+.tag.new{border-color:var(--amber);color:var(--amber)}
+.tag.run{background:var(--tan);border-color:var(--tan);color:var(--tink);font-weight:700}
+/* a newer version (GOG): an amber square in the corner of the tile */
+.newdot{position:absolute;right:6px;top:6px;width:10px;height:10px;background:var(--amber);box-shadow:0 0 0 2px var(--lo)}
+.src{position:absolute;left:5px;top:5px;padding:1px 5px;background:rgba(0,0,0,.7);color:#e6dac4;font-size:calc(12px * var(--fs));letter-spacing:.08em}
+.stat{text-align:right;white-space:nowrap}
+.stat b{display:block;font-size:calc(20px * var(--fs))}
+.stat span{color:var(--label);font-size:calc(12px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+
+/* ---- the buttons, like the taskbar ---- */
+.bar{display:flex;align-items:center;gap:6px;height:44px;padding:0 8px;background:var(--lo);border-top:1px solid var(--hi)}
+.hint{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;background:var(--panel);border:1px solid var(--hi);
+  font-size:calc(13px * var(--fs));letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+.hint i{font-style:normal;display:grid;place-items:center;min-width:20px;height:20px;padding:0 4px;background:var(--tan);color:var(--tink);font-weight:700;font-size:calc(13px * var(--fs))}
+.hint.go{background:var(--amber);border-color:var(--amber);color:#0c0b0a;font-weight:700}
+.hint.go i{background:#0c0b0a;color:var(--amber)}
+
+/* ---- windows on top: starting, installing ---- */
+.veil{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(0,0,0,.55)}
+.veil.show{display:grid}
+.win{width:min(560px,90vw);background:var(--panel);border:1px solid var(--lo);box-shadow:8px 8px 0 rgba(0,0,0,.7)}
+.wbody{padding:20px;display:grid;gap:16px}
+.wrow{display:flex;align-items:center;gap:16px}
+.wtext{color:var(--label);line-height:1.6}
+.blocks{display:grid;grid-template-columns:repeat(20,1fr);gap:3px;height:14px}
+.blocks i{background:var(--hov)}
+.blocks i.on{background:var(--amber)}
+.field{height:40px;padding:0 12px;background:var(--lo);border:1px solid var(--amber);outline:0;width:100%}
+.btns{display:flex;gap:8px;justify-content:flex-end}
+
+/* L2/R2: the letter you jumped to, big for a moment */
+#jump{position:fixed;left:50%;top:45%;z-index:44;transform:translate(-50%,-50%);min-width:150px;padding:18px 28px;text-align:center;
+  background:var(--tan);color:var(--tink);border:1px solid var(--lo);box-shadow:8px 8px 0 rgba(0,0,0,.7);
+  font-size:calc(96px * var(--fs));font-weight:700;line-height:1;opacity:0;transition:opacity .25s;pointer-events:none}
+#jump.small{font-size:calc(28px * var(--fs));padding:18px 24px}
+#jump.show{opacity:1;transition:none}
+/* the button test */
+.tgrid{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
+.tgrid i{font-style:normal;display:grid;place-items:center;height:30px;background:var(--hov);color:var(--dim);font-size:calc(13px * var(--fs))}
+.tgrid i.on{background:var(--amber);color:#0c0b0a;font-weight:700}
+.tline{display:flex;justify-content:space-between;gap:12px;font-size:calc(13px * var(--fs));border-bottom:1px solid var(--hov);padding:4px 0}
+.tline span:first-child{color:var(--label);letter-spacing:.1em;text-transform:uppercase}
+#toast{position:fixed;left:50%;bottom:64px;z-index:45;transform:translateX(-50%);padding:10px 16px;background:var(--panel);
+  border:1px solid var(--amber);box-shadow:5px 5px 0 rgba(0,0,0,.7);font-size:calc(13px * var(--fs));letter-spacing:.08em;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+
+@media (max-width:760px){.grid{grid-template-columns:1fr 1fr}.stat.hide-s{display:none}}
+
+/* compact, in both modes: the taskbar (desktop) or glyph-home (handheld) shows time and battery,
+   so Arcade has no titlebar of its own, and the info bar and the main buttons share one row */
+.dhints{display:none;align-items:center;gap:6px;margin-left:6px}
+.dhints .hint{height:34px;padding:0 10px}
+body.compact #app{grid-template-rows:1fr auto}
+body.compact #app > .titlebar,body.compact .bar{display:none}
+body.compact .dhints{display:flex}
+body.compact .handle{margin-left:16px}
+body.compact .mfoot{gap:6px;padding:10px 12px}
+body.compact .mbtn{height:36px}
+body.compact .detail{padding:8px 14px;gap:12px}
+body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * var(--fs))}
+/* the buttons, all of them, in the menu */
+.kline{display:flex;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
+.kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
+</style>
+</head>
+<body class="compact">
+<div id="app">
+  <div class="titlebar">
+    <span class="tlabel">Arcade</span>
+    <span class="tfill"></span>
+    <span class="tbox" id="count"></span>
+    <span class="tbox" id="bat" hidden></span>
+    <span class="tbox clock" id="clock">--:--</span>
+  </div>
+
+  <main>
+    <div class="drawer" id="drawer">
+      <nav class="side" id="side"></nav>
+      <button class="handle" id="handle"><span><span data-t="Menu">Menu</span></span></button>
+    </div>
+    <div class="scrim" id="scrim"></div>
+    <section class="pane">
+      <div class="phead">
+        <span class="ptitle" id="ptitle"></span>
+        <input class="search" id="q" type="search" autocomplete="off" spellcheck="false" data-tp="search games…" placeholder="search games…">
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
+  </main>
+
+  <div class="detail" id="detail">
+    <span class="letter big" id="dletter">·</span>
+    <div class="dmain">
+      <div class="dname" id="dname">&nbsp;</div>
+      <div class="dtags" id="dtags"></div>
+    </div>
+    <button class="dbtn" id="dfolder" data-t="Open folder">Open folder</button>
+    <button class="dbtn go" id="dupdate" data-t="Update">Update</button>
+    <div class="stat"><b id="dplay">–</b><span data-t="Played">Played</span></div>
+    <div class="stat hide-s"><b id="dlast">–</b><span data-t="Last played">Last played</span></div>
+    <div class="dhints">
+      <button class="hint go" data-k="A"><i>A</i><span data-t="Play game">Play game</span></button>
+      <button class="hint" data-k="X"><i>X</i></button>
+      <button class="hint" data-k="Y"><i>Y</i></button>
+      <button class="hint" data-k="L1"><i>L1</i><span data-t="Menu">Menu</span></button>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button class="hint go" data-k="A"><i>A</i><span data-t="Play game">Play game</span></button>
+    <button class="hint" data-k="B"><i>B</i><span data-t="Back">Back</span></button>
+    <button class="hint" data-k="X"><i>X</i><span data-t="Install">Install</span></button>
+    <button class="hint" data-k="Y"><i>Y</i><span data-t="Search">Search</span></button>
+    <button class="hint" data-k="L1"><i>L1</i><span data-t="Menu">Menu</span></button>
+    <button class="hint" data-k="R1"><i>R1</i><span data-t="Category">Category</span></button>
+    <button class="hint" data-k="VIEW"><i>SELECT</i><span data-t="View">View</span></button>
+    <button class="hint" data-k="R2"><i>L2 R2</i><span>A–Z</span></button>
+  </div>
+</div>
+
+<!-- starting a game -->
+<div class="veil" id="vlaunch">
+  <div class="win">
+    <div class="titlebar"><span class="tlabel" id="lstate">Starting</span><span class="tfill"></span></div>
+    <div class="wbody">
+      <div class="wrow"><span class="letter big" id="lletter">·</span>
+        <div><div class="dname" id="lname"></div><div class="wtext" data-t="Lutris is starting the game…">Lutris is starting the game…</div></div></div>
+      <div class="blocks" id="blocks"></div>
+    </div>
+  </div>
+</div>
+
+<!-- installing a game -->
+<div class="veil" id="vinstall">
+  <div class="win">
+    <div class="titlebar"><span class="tlabel" data-t="Install a game">Install a game</span><span class="tfill"></span></div>
+    <div class="wbody">
+      <p class="wtext" data-t="Type the game's name as on lutris.net, for example hollow-knight. Lutris opens with its installers.">Type the game's name as on lutris.net, for example hollow-knight. Lutris opens with its installers.</p>
+      <input class="field" id="slug" type="text" autocomplete="off" spellcheck="false" placeholder="hollow-knight">
+      <div class="btns">
+        <button class="hint" data-k="B"><i>B</i><span data-t="Cancel">Cancel</span></button>
+        <button class="hint go" data-k="A"><i>A</i><span data-t="Install">Install</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- updating a game: where that is done, for the source it comes from -->
+<div class="veil" id="vupdate">
+  <div class="win">
+    <div class="titlebar"><span class="tlabel" data-t="Update">Update</span><span class="tfill"></span></div>
+    <div class="wbody">
+      <div class="wrow"><span class="letter big" id="uletter">·</span>
+        <div style="min-width:0"><div class="dname" id="uname"></div><div class="dtags" id="usrc"></div></div></div>
+      <p class="wtext" id="utext"></p>
+      <div class="btns">
+        <button class="hint" data-k="B"><i>B</i><span data-t="Close">Close</span></button>
+        <button class="hint go" data-k="A" id="ugo"><i>A</i><span id="ugotext"></span></button>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- testing the buttons: what this page receives, for setting it up on a new handheld -->
+<div class="veil" id="vtest">
+  <div class="win" style="width:min(640px,94vw)">
+    <div class="titlebar"><span class="tlabel" data-t="Test buttons">Test buttons</span><span class="tfill"></span></div>
+    <div class="wbody">
+      <div id="tinfo"></div>
+      <div class="tgrid" id="tbtn"></div>
+      <div class="wtext" data-t="Press every button. Enter, Start or Escape closes, or tap Close.">Press every button. Enter, Start or Escape closes, or tap Close.</div>
+      <div class="btns"><button class="hint go" id="tclose"><span data-t="Close">Close</span></button></div>
+    </div>
+  </div>
+</div>
+<div id="jump"></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ---------- settings ---------- */
+// Which Gamepad API button is which. The Retroid Pocket 6 has the Nintendo layout:
+// A right, B bottom, X top, Y left. Add ?pad=xbox to the address for A bottom, B right.
+const PAD = new URLSearchParams(location.search).get("pad") === "xbox"
+  ? {A:0,B:1,X:2,Y:3} : {A:1,B:0,X:3,Y:2};
+const L1 = 4, R1 = 5, L2 = 6, R2 = 7, SELECT = 8, START = 9, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
+
+const KEY = (location.hash.match(/key=([\w-]+)/) || [])[1] || "";
+const DEMO_GAMES = [
+  ["Hollow Knight","wine","Windows",2017,14.2,1],["Celeste","linux","Linux",2018,6.5,3],
+  ["Diablo II","wine","Windows",2000,31,9],["Doom","dosbox","DOS",1993,2.1,40],
+  ["Stardew Valley","steam","Linux",2016,52,0.2],["Half-Life 2","steam","Windows",2004,11,20],
+  ["Hades","wine","Windows",2020,23.4,2],["Commander Keen","dosbox","DOS",1990,0.6,0],
+  ["Disco Elysium","wine","Windows",2019,0,0],["Cuphead","steam","Windows",2017,4.3,12],
+  ["Theme Hospital","dosbox","DOS",1997,8,60],["Dead Cells","linux","Linux",2018,17,5]
+].map((g,i)=>({id:i+1,slug:"",name:g[0],runner:g[1],platform:g[2],year:g[3],playtime:g[4],service:[1,3,7].includes(i+1)?"gog":"",
+  lastplayed:g[5]?Math.round(Date.now()/1000-g[5]*86400):0}));
+
+/* ---------- state ---------- */
+let games = [], cats = [], cat = 0, view = [], sel = 0, zone = "grid", sideSel = 0;
+let demo = false, lutris = true, modal = null, query = "";
+let viewMode = "letters", sortMode = "name", picKind = "banner", autoMode = "off";   // letters (as before) or lutris; banner or cover follows Lutris
+let sideRows = [], shut = {keys:true};
+let VERS = {}, detailSel = 0, RUNNING = [], PKG = "";   // PKG: the version of the Glyph handheld package   // RUNNING: ids of the games that run now   // GOG versions by game id: {version, latest, newer}; the button in the info bar                    // the rows in the library you can move to; groups folded in
+let TR = {};
+const $ = s => document.querySelector(s);
+const t = s => TR[s] || s;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad2 = n => String(n).padStart(2, "0");
+
+/* ---------- talking to glyph-games ---------- */
+async function api(path, body) {
+  const o = {headers:{"X-Glyph-Key":KEY}, cache:"no-store"};
+  if (body !== undefined) { o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
+  const r = await fetch("/api/" + path, o);
+  if (!r.ok) throw new Error(path + " " + r.status);
+  return r.json();
+}
+
+function applyLook(info) {
+  const st = document.documentElement.style;
+  for (const [k, v] of Object.entries(info.palette || {})) st.setProperty("--" + k, v);
+  const light = info.mode === "light";
+  st.setProperty("--scan", `rgba(0,0,0,${((light ? .05 : .14) * (info.scan ?? 1)).toFixed(3)})`);
+  st.setProperty("--fs", String(info.textscale || 1));
+}
+
+async function translate() {
+  const words = new Set(STRINGS);
+  document.querySelectorAll("[data-t]").forEach(e => words.add(e.dataset.t));
+  document.querySelectorAll("[data-tp]").forEach(e => words.add(e.dataset.tp));
+  try { TR = await api("tr", {strings:[...words]}); } catch (e) { TR = {}; }
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+  document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
+  document.title = "Arcade";
+}
+const STRINGS = ["Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
+  "game","games","never","today","yesterday","days ago","Starting","Started","Could not start","Lutris opened",
+  "Demo: start glyph-games to see your own games","Controller connected","No games here.",
+  "Press X to install one, or open Lutris.","Lutris is not installed.",
+  "Install it in Software (Games), or in a terminal:","Search","hours","min",
+  "Favorites","Uncategorized","Categories","Sources","Platforms","View","Letters","Lutris pictures","Local",
+  "Sort","Name","Last played","Play time","Year","Test buttons","No controller seen yet: press a button.",
+  "Controller","Buttons","Sticks","Last key","Last mouse button","Close",
+  "Update handheld","Buttons","Previous or next letter","Handheld or desktop mode","Gamepad mouse on or off","Version","New","Update ready","Running now","Steam has an update ready for this game. Steam installs it by itself while it runs: open Steam to start it.","There is a newer version. Lutris installs it: in Lutris, right-click the game and choose Install updates.","Start-up","Off","In handheld mode","Always","Update","Open Steam","Open folder","Steam opened","Folder opened","Steam is not installed.","The folder was not found.",
+  "Steam updates this game by itself. Open Steam to see whether an update is waiting.",
+  "Lutris can install updates for GOG games: in Lutris, right-click the game and choose the updates.",
+  "Lutris cannot update this game. Download the new version from the shop and install it again into the same folder. Back up your saves first."];
+
+async function load(keepId) {
+  try {
+    if (!KEY) throw new Error("no key");
+    const info = await api("info");
+    applyLook(info);
+    applyMode(info.mode);
+    PKG = info.package || "";
+    games = info.games; lutris = info.lutris; demo = false;
+    viewMode = info.view === "lutris" ? "lutris" : "letters";
+    sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
+    autoMode = AUTO_ROWS.some(r => r[0] === info.autostart) ? info.autostart : "off";
+    picKind = info.picture === "cover" ? "cover" : "banner";
+  } catch (e) {
+    games = DEMO_GAMES; demo = true;
+  }
+  await translate();
+  buildCats();
+  applyFilter(keepId);
+  if (demo) toast(t("Demo: start glyph-games to see your own games"));
+  loadVersions();
+  loadRunning();
+}
+
+/* ---------- categories ---------- */
+const RUNNER_NAMES = {wine:"Wine",linux:"Linux",steam:"Steam",dosbox:"DOSBox",scummvm:"ScummVM",libretro:"RetroArch",
+  mame:"MAME",dolphin:"Dolphin",pcsx2:"PCSX2",ppsspp:"PPSSPP",flatpak:"Flatpak",web:"Web",mednafen:"Mednafen"};
+const runnerName = r => RUNNER_NAMES[r] || (r ? r[0].toUpperCase() + r.slice(1) : "?");
+
+const SERVICE_NAMES = {gog:"GOG",steam:"Steam",itchio:"itch.io",humblebundle:"Humble Bundle",egs:"Epic Games Store",
+  origin:"Origin",ea_app:"EA app",ubisoft:"Ubisoft Connect",amazon:"Amazon Games",battlenet:"Battle.net",lutris:"Lutris",
+  steamwindows:"Steam (Windows)",flathub:"Flathub",dolphin:"Dolphin",mame:"MAME",scummvm:"ScummVM"};
+const GROUPS = [["lib","Library"],["cat","Categories"],["src","Sources"],["run","Runners"],["plat","Platforms"]];
+const srcOf = g => (!g.service || g.service === "xdg") ? "local" : g.service;
+const SRC_SHORT = {gog:"GOG", steam:"STEAM", itchio:"ITCH", humblebundle:"HUMBLE", egs:"EPIC", amazon:"AMAZON", ea_app:"EA", ubisoft:"UBISOFT"};
+const srcShort = g => { const s = srcOf(g); return s === "local" ? "" : (SRC_SHORT[s] || s.toUpperCase().slice(0, 7)); };
+const srcName = s => s === "local" ? t("Local") : (SERVICE_NAMES[s] || s);
+
+function buildCats() {
+  const count = f => { const m = {}; games.forEach(g => [].concat(f(g)).forEach(k => { if (k) m[k] = (m[k] || 0) + 1; })); return m; };
+  const prevId = cats[cat] && cats[cat].id;
+  const recent = games.filter(g => g.lastplayed > 0).length;
+  const fav = games.filter(g => g.favorite).length;
+  const hasCats = games.some(g => (g.categories || []).length);
+  const uncat = games.filter(g => !(g.categories || []).length).length;
+  cats = [];
+  const run = RUNNING.filter(id => games.some(g => g.id === id)).length;
+  if (run) cats.push({g:"lib", id:"running", name:t("Running now"), n:run});
+  if (recent) cats.push({g:"lib", id:"recent", name:t("Recent"), n:Math.min(recent, 12)});
+  cats.push({g:"lib", id:"all", name:t("All"), n:games.length});
+  if (fav) cats.push({g:"lib", id:"fav", name:t("Favorites"), n:fav});
+  if (hasCats && uncat) cats.push({g:"lib", id:"uncat", name:t("Uncategorized"), n:uncat});
+  const add = (g, pre, m, name) => Object.keys(m).sort((a, b) => name(a).localeCompare(name(b)))
+    .forEach(k => cats.push({g, id:pre + k, name:name(k), n:m[k]}));
+  add("cat", "c:", count(g => g.categories || []), k => k);
+  if (games.some(g => g.service !== undefined)) add("src", "s:", count(srcOf), srcName);
+  add("run", "r:", count(g => g.runner), runnerName);
+  add("plat", "p:", count(g => g.platform), k => k);
+  const i = cats.findIndex(c => c.id === prevId);
+  cat = i >= 0 ? i : 0;
+  renderSide();
+}
+
+const VIEW_ROWS = [["letters","Letters"],["lutris","Lutris pictures"]];
+const KEY_LINES = [["A · Start","Play game"],["B","Back"],["X","Install a game"],["Y","Search"],["L1","Menu"],["R1","Category"],
+  ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"]];
+const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"]];
+const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time"],["year","Year"]];
+
+/* the menu: rows you move through with the D-pad. Rows on one line (the two tiles,
+   the buttons) are also reached with left and right. A heading folds its block in or out. */
+const FOOT = [["install","Install"],["lutris","Open Lutris"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
+function renderSide() {
+  const focusKey = sideRows[sideSel] && sideRows[sideSel].key;
+  sideRows = [];
+  const add = r => { sideRows.push(r); return sideRows.length - 1; };
+  let h = `<div class="titlebar mtitle"><span class="tlabel">${esc(t("Menu"))}</span><span class="tfill"></span>` +
+          `<button class="mclose" id="mclose" aria-label="${esc(t("Close"))}">×</button></div><div class="mbody" id="mbody">`;
+  const vName = t(VIEW_ROWS.find(x => x[0] === viewMode)[1]), sName = t(SORT_ROWS.find(x => x[0] === sortMode)[1]);
+  h += `<div class="tiles">` +
+       `<button class="mtile srow" data-row="${add({kind:"vtile", key:"t:view", line:"t"})}"><b>${esc(t("View"))}</b><span>${esc(vName.toLowerCase())}</span></button>` +
+       `<button class="mtile srow" data-row="${add({kind:"stile", key:"t:sort", line:"t"})}"><b>${esc(t("Sort"))}</b><span>${esc(sName.toLowerCase())}</span></button></div>`;
+  for (const [g, title] of GROUPS) {
+    const list = cats.map((c, i) => [c, i]).filter(([c]) => c.g === g);
+    if (!list.length) continue;
+    h += `<div class="box"><button class="bhead srow${shut[g] ? " shut" : ""}" data-row="${add({kind:"head", g, key:"h:" + g})}">${esc(t(title))}</button>`;
+    if (!shut[g]) list.forEach(([c, i]) => {
+      h += `<button class="brow srow${i === cat ? " cur" : ""}" data-row="${add({kind:"cat", i, key:"c:" + c.id})}"><span>${esc(c.name)}</span><span class="c">${c.n}</span></button>`;
+    });
+    h += `</div>`;
+  }
+  /* Start-up: open Games at login (glyph-mode start runs glyph-games --autostart) */
+  h += `<div class="box"><button class="bhead srow${shut.auto ? " shut" : ""}" data-row="${add({kind:"head", g:"auto", key:"h:auto"})}">${esc(t("Start-up"))}</button>`;
+  if (!shut.auto) AUTO_ROWS.forEach(([v, label]) => {
+    h += `<button class="brow pick srow${v === autoMode ? " on" : ""}" data-row="${add({kind:"auto", v, key:"u:" + v})}"><span>${esc(t(label))}</span></button>`;
+  });
+  h += `</div>`;
+  /* all the buttons, as text: the bar below shows only the main ones in handheld mode */
+  h += `<div class="box"><button class="bhead srow${shut.keys ? " shut" : ""}" data-row="${add({kind:"head", g:"keys", key:"h:keys"})}">${esc(t("Buttons"))}</button>`;
+  if (!shut.keys) KEY_LINES.forEach(([k, what]) => { h += `<div class="kline"><i>${esc(k)}</i><span>${esc(t(what))}</span></div>`; });
+  h += `</div>`;
+  h += `</div><div class="mfoot">`;
+  FOOT.forEach(([id, label], j) => {
+    h += `<button class="mbtn${id === "install" ? " go" : ""} srow" data-row="${add({kind:"act", id, key:"a:" + id, line:"f" + (j >> 1)})}">${esc(t(label))}</button>`;
+  });
+  if (PKG) h += `<div class="mver">Glyph handheld ${esc(PKG)}</div>`;
+  $("#side").innerHTML = h + `</div>`;
+  $("#mclose").addEventListener("click", e => { e.stopPropagation(); zone = "grid"; markFocus(); });
+  const k = sideRows.findIndex(r => r.key === focusKey);
+  sideSel = k >= 0 ? k : Math.min(sideSel, sideRows.length - 1);
+  markFocus();
+}
+function runAction(id) {
+  if (id === "install") openInstall();
+  else if (id === "lutris") openLutris();
+  else if (id === "test") openTest();
+  else if (id === "hupdate") updateHandheld();
+  else load(view[sel] && view[sel].id);
+}
+const nextOf = (rows, v) => rows[(rows.findIndex(x => x[0] === v) + 1) % rows.length][0];
+/* the row of the chosen category; when its group is folded in: the group's heading */
+function rowOfCat() {
+  const c = cats[cat]; if (!c) return 0;
+  const k = sideRows.findIndex(r => r.kind === "cat" && r.i === cat);
+  return k >= 0 ? k : Math.max(0, sideRows.findIndex(r => r.kind === "head" && r.g === c.g));
+}
+
+function setCat(i) {
+  if (!cats.length) return;
+  cat = (i + cats.length) % cats.length;
+  renderSide();
+  sideSel = rowOfCat();
+  applyFilter();
+}
+
+async function setView(v) {
+  if (v === viewMode) return;
+  const keep = view[sel] && view[sel].id;
+  viewMode = v;
+  renderSide();
+  applyFilter(keep);
+  toast(t("View") + ": " + t(VIEW_ROWS.find(x => x[0] === v)[1]));
+  if (!demo) { try { await api("setting", {name:"view", value:v}); } catch (e) {} }
+}
+
+async function setAuto(v) {
+  autoMode = v;
+  renderSide();
+  toast(t("Start-up") + ": " + t(AUTO_ROWS.find(x => x[0] === v)[1]));
+  if (!demo) { try { await api("setting", {name:"autostart", value:v}); } catch (e) {} }
+}
+
+async function setSort(v) {
+  if (v === sortMode) return markFocus();
+  const keep = view[sel] && view[sel].id;
+  sortMode = v;
+  renderSide();
+  applyFilter(keep);
+  toast(t("Sort") + ": " + t(SORT_ROWS.find(x => x[0] === v)[1]));
+  if (!demo) { try { await api("setting", {name:"sort", value:v}); } catch (e) {} }
+}
+
+/* the order, as Lutris can sort; Recent keeps its own order (last played first) */
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity:"base", numeric:true});
+const SORTS = {
+  name: byName,
+  last: (a, b) => (b.lastplayed || 0) - (a.lastplayed || 0) || byName(a, b),
+  playtime: (a, b) => (b.playtime || 0) - (a.playtime || 0) || byName(a, b),
+  year: (a, b) => (+b.year || 0) - (+a.year || 0) || byName(a, b)
+};
+
+/* ---------- the games in the chosen category ---------- */
+function applyFilter(keepId) {
+  const c = cats[cat] || {id:"all"};
+  let list = games.slice();
+  if (c.id === "recent") list = list.filter(g => g.lastplayed > 0).sort((a, b) => b.lastplayed - a.lastplayed).slice(0, 12);
+  else if (c.id === "running") list = list.filter(g => RUNNING.includes(g.id));
+  else if (c.id === "fav") list = list.filter(g => g.favorite);
+  else if (c.id === "uncat") list = list.filter(g => !(g.categories || []).length);
+  else if (c.id.startsWith("c:")) list = list.filter(g => (g.categories || []).includes(c.id.slice(2)));
+  else if (c.id.startsWith("s:")) list = list.filter(g => srcOf(g) === c.id.slice(2));
+  else if (c.id.startsWith("r:")) list = list.filter(g => g.runner === c.id.slice(2));
+  else if (c.id.startsWith("p:")) list = list.filter(g => g.platform === c.id.slice(2));
+  if (query) list = list.filter(g => g.name.toLowerCase().includes(query));
+  if (c.id !== "recent") list.sort(SORTS[sortMode] || byName);
+  view = list;
+  const k = keepId != null ? view.findIndex(g => g.id === keepId) : -1;
+  sel = k >= 0 ? k : 0;
+  $("#ptitle").textContent = `${c.name || ""} · ${view.length} ${t(view.length === 1 ? "game" : "games")}`;
+  $("#count").textContent = `${games.length} ${t(games.length === 1 ? "game" : "games")}`;
+  renderGrid();
+}
+
+const picUrl = (kind, g) => `/img/${kind}/${g.id}?k=${encodeURIComponent(KEY)}`;
+const PLAT = {windows:"WIN", linux:"LINUX", "ms-dos":"DOS", dos:"DOS", macos:"MAC", "mac os":"MAC"};
+const platShort = p => PLAT[p.toLowerCase()] || p.toUpperCase().slice(0, 6);
+const initial = n => ((n.match(/[A-Za-z0-9]/) || ["?"])[0]).toUpperCase();
+function hours(h) {
+  if (!h) return "–";
+  return h < 1 ? Math.round(h * 60) + " " + t("min") : (h < 10 ? h.toFixed(1) : Math.round(h)) + " " + t("hours");
+}
+function ago(ts) {
+  if (!ts) return t("never");
+  const d = Math.floor((Date.now() / 1000 - ts) / 86400);
+  if (d < 1) return t("today");
+  if (d < 2) return t("yesterday");
+  if (d < 31) return d + " " + t("days ago");
+  return new Date(ts * 1000).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"});
+}
+
+function renderGrid() {
+  $("#detail").hidden = false;
+  const grid = $("#grid");
+  if (!view.length) {
+    grid.innerHTML = !lutris
+      ? `<div class="empty"><b>${esc(t("Lutris is not installed."))}</b>${esc(t("Install it in Software (Games), or in a terminal:"))}<br><code>sudo apt install lutris</code></div>`
+      : `<div class="empty"><b>${esc(t("No games here."))}</b>${esc(t("Press X to install one, or open Lutris."))}` +
+        `<div class="btns" style="justify-content:flex-start;margin-top:14px"><button class="hint go" data-empty="install"><i>X</i><span>${esc(t("Install a game"))}</span></button>` +
+        `<button class="hint" data-empty="lutris"><span>${esc(t("Open Lutris"))}</span></button></div></div>`;
+    showDetail(null);
+    $("#detail").hidden = true;
+    return;
+  }
+  grid.className = "grid" + (viewMode === "lutris" ? " lutris " + picKind : "");
+  if (viewMode === "lutris") {
+    grid.innerHTML = view.map((g, i) => {
+      const img = g.pics && g.pics[picKind] ? `<img src="${picUrl(picKind, g)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+      return `<button class="tile pic" data-i="${i}"><span class="pbox"><span class="pletter">${esc(initial(g.name))}</span>${img}${isNewer(g) ? '<i class="newdot"></i>' : ""}` +
+        (srcShort(g) ? `<span class="src">${esc(srcShort(g))}</span>` : "") +
+        (g.platform ? `<span class="plat">${esc(platShort(g.platform))}</span>` : "") + `</span><span class="pname">${esc(g.name)}</span></button>`;
+    }).join("");
+    select(sel, true); markFocus();
+    return;
+  }
+  grid.innerHTML = view.map((g, i) =>
+    `<button class="tile" data-i="${i}">${isNewer(g) ? '<i class="newdot"></i>' : ""}<span class="letter">${esc(initial(g.name))}</span>` +
+    `<span style="min-width:0"><span class="name">${esc(g.name)}</span>` +
+    `<span class="sub">${esc(srcShort(g) || runnerName(g.runner))}${g.playtime ? " · " + esc(hours(g.playtime)) : ""}</span></span></button>`).join("");
+  select(sel, true);
+}
+
+function select(i, instant) {
+  if (!view.length) return;
+  sel = Math.max(0, Math.min(view.length - 1, i));
+  document.querySelectorAll(".tile.cur").forEach(e => e.classList.remove("cur"));
+  const el = $("#grid").children[sel];
+  el.classList.add("cur");
+  el.scrollIntoView({block:"nearest", behavior:instant ? "auto" : "smooth"});
+  showDetail(view[sel]);
+}
+
+function showDetail(g) {
+  const dl = $("#dletter");
+  dl.textContent = g ? initial(g.name) : "·";
+  const pk = viewMode === "lutris" && g && g.pics ? (g.pics.cover ? "cover" : g.pics.banner ? "banner" : null) : null;
+  dl.style.backgroundImage = pk ? `url("${picUrl(pk, g)}")` : "";
+  dl.classList.toggle("img", !!pk);
+  $("#dname").textContent = g ? g.name : "";
+  const v = vOf(g);
+  $("#dupdate").hidden = !isNewer(g);
+  $("#dfolder").hidden = !g || !(g.folder || demo);
+  $("#dtags").innerHTML = (g ? [...new Map([g.service !== undefined ? srcName(srcOf(g)) : "", runnerName(g.runner), g.platform, g.year].filter(Boolean).map(x => [String(x).toLowerCase(), x])).values()].map(x => `<span class="tag">${esc(x)}</span>`).join("") : "") +
+    (v && v.version ? `<span class="tag">${esc(t("Version"))} ${esc(v.version)}</span>` : "") +
+    (isNewer(g) ? `<span class="tag new">${esc(v.kind === "steam" ? t("Update ready") : t("New") + ": " + v.latest)}</span>` : "") +
+    (g && RUNNING.includes(g.id) ? `<span class="tag run">▶ ${esc(t("Running now"))}</span>` : "");
+  if (zone === "detail" && !detailButtons().length) zone = "grid";
+  $("#dplay").textContent = g ? hours(g.playtime) : "–";
+  $("#dlast").textContent = g ? ago(g.lastplayed) : "–";
+}
+
+function columns() {
+  const tiles = $("#grid").children;
+  if (tiles.length < 2 || !tiles[0].classList.contains("tile")) return 1;
+  const top = tiles[0].offsetTop;
+  let n = 0;
+  while (n < tiles.length && tiles[n].offsetTop === top) n++;
+  return Math.max(1, n);
+}
+
+function markFocus() {
+  const open = zone === "side";
+  $("#drawer").classList.toggle("open", open);
+  $("#scrim").classList.toggle("show", open);
+  $("#grid").classList.toggle("focus", zone === "grid");
+  const db = detailButtons();
+  if (detailSel >= db.length) detailSel = Math.max(0, db.length - 1);
+  ["dfolder", "dupdate"].forEach(id => $("#" + id).classList.toggle("focus", zone === "detail" && db[detailSel] === $("#" + id)));
+  document.querySelectorAll(".srow").forEach(e => e.classList.toggle("focus", zone === "side" && +e.dataset.row === sideSel));
+  if (zone === "side") { const e = document.querySelector(`.srow[data-row="${sideSel}"]`); e && e.scrollIntoView({block:"nearest"}); }
+}
+
+/* ---------- L2/R2: to the next or previous letter (sorted by name), or a screen further ---------- */
+const letterOf = g => { const c = initial(g.name); return /[0-9]/.test(c) ? "#" : c; };
+let jumpT;
+function showJump(text, small) {
+  const e = $("#jump"); e.textContent = text; e.classList.toggle("small", !!small); e.classList.add("show");
+  clearTimeout(jumpT); jumpT = setTimeout(() => e.classList.remove("show"), 650);
+}
+function jump(dir) {
+  if (!view.length) return;
+  zone = "grid";
+  const byLetter = sortMode === "name" && (cats[cat] || {}).id !== "recent";
+  let i = sel;
+  if (byLetter) {
+    const L = j => letterOf(view[j]), cur = L(sel);
+    if (dir > 0) {
+      while (i < view.length && L(i) === cur) i++;
+      if (i >= view.length) i = 0;
+    } else {
+      let s0 = sel; while (s0 > 0 && L(s0 - 1) === cur) s0--;
+      if (s0 < sel) i = s0;
+      else { i = s0 - 1; if (i < 0) i = view.length - 1; const l = L(i); while (i > 0 && L(i - 1) === l) i--; }
+    }
+    select(i, true); markFocus(); showJump(L(i));
+  } else {
+    const tiles = $("#grid").children, cols = columns();
+    const rowH = tiles.length > cols ? tiles[cols].offsetTop - tiles[0].offsetTop : (tiles[0] ? tiles[0].offsetHeight : 1);
+    const page = cols * Math.max(1, Math.floor($("#grid").clientHeight / Math.max(1, rowH)));
+    i = Math.max(0, Math.min(view.length - 1, sel + dir * page));
+    select(i, true); markFocus(); showJump(`${i + 1} / ${view.length}`, true);
+  }
+}
+
+/* ---------- testing the buttons ---------- */
+let lastKey = "–", lastMouse = "–";
+function openTest() {
+  modal = "test";
+  $("#tbtn").innerHTML = Array.from({length:18}, (_, i) => `<i>${i}</i>`).join("");
+  $("#vtest").classList.add("show");
+  drawTest(null);
+}
+function drawTest(p) {
+  const line = (a, b) => `<div class="tline"><span>${esc(t(a))}</span><span>${esc(b)}</span></div>`;
+  $("#tinfo").innerHTML = (p ? line("Controller", `${p.id} · ${p.mapping || "no mapping"}`) +
+      line("Sticks", p.axes.map(a => a.toFixed(2)).join("  "))
+    : `<div class="tline"><span>${esc(t("No controller seen yet: press a button."))}</span><span></span></div>`) +
+    line("Last key", lastKey) + line("Last mouse button", lastMouse);
+  if (p) [...$("#tbtn").children].forEach((e, i) => e.classList.toggle("on", !!(p.buttons[i] && p.buttons[i].pressed)));
+}
+$("#tclose").addEventListener("click", e => { e.stopPropagation(); closeModal(); });
+
+/* ---------- after a game: back in front ---------- */
+let away = false;   // a game was started and this window lost the focus since
+function backInFront() {
+  if (!away) return;
+  away = false;
+  if (!demo) api("back", {}).catch(() => {});
+  load(view[sel] && view[sel].id);   // new play time and last played
+}
+addEventListener("blur", () => { if (launchedAt && performance.now() - launchedAt < 600000) away = true; });
+addEventListener("focus", backInFront);
+addEventListener("pointerdown", backInFront, true);
+let launchedAt = 0;
+
+/* ---------- the games that run now (every 10 seconds while Games is in front) ---------- */
+function applyMode(m) {
+  const hh = m === "handheld";
+  if (document.body.classList.contains("handheld") === hh) return;
+  document.body.classList.toggle("handheld", hh);
+  placeHandle();
+  if (view.length) select(sel, true);
+}
+async function loadRunning() {
+  if (demo || document.hidden) return;
+  let r = [];
+  try { const res = await api("running"); r = res.running || []; applyMode(res.mode); } catch (e) { return; }
+  if (JSON.stringify(r) === JSON.stringify(RUNNING)) return;
+  RUNNING = r;
+  const keep = view[sel] && view[sel].id;
+  buildCats();
+  applyFilter(keep);
+}
+setInterval(loadRunning, 10000);
+
+/* ---------- GOG versions: asked in the background, once a day (glyph-games keeps them) ---------- */
+async function loadVersions() {
+  let v = {};
+  if (demo) v = {1:{version:"1.5.8217", latest:"1.5.8217", newer:false}, 3:{version:"1.14b", latest:"1.14d", newer:true}, 7:{version:"", latest:"", newer:false}};
+  else { try { v = await api("versions"); } catch (e) { return; } }
+  VERS = v;
+  const keep = view[sel] && view[sel].id;
+  renderGrid();
+  if (keep != null) { const k = view.findIndex(g => g.id === keep); if (k >= 0) select(k, true); }
+}
+const vOf = g => (g && VERS[g.id]) || null;
+const isNewer = g => !!(vOf(g) && vOf(g).newer);
+function detailButtons() {   /* the buttons that are there now, left to right */
+  return ["dfolder", "dupdate"].map(id => $("#" + id)).filter(b => !b.hidden);
+}
+
+/* ---------- updating: only when GOG has a newer version ---------- */
+let updating = null;
+function openUpdate() {
+  const g = view[sel]; if (!g || !isNewer(g)) return;
+  const v = vOf(g);
+  updating = g; modal = "update";
+  $("#uletter").textContent = initial(g.name);
+  $("#uname").textContent = g.name;
+  const steam = v.kind === "steam";
+  $("#usrc").innerHTML = `<span class="tag">${esc(srcName(srcOf(g)))}</span>` +
+    (v.version ? `<span class="tag">${esc(t("Version"))} ${esc(v.version)}</span>` : "") +
+    `<span class="tag new">${esc(steam ? t("Update ready") : t("New") + ": " + v.latest)}</span>`;
+  $("#utext").textContent = steam
+    ? t("Steam has an update ready for this game. Steam installs it by itself while it runs: open Steam to start it.")
+    : t("There is a newer version. Lutris installs it: in Lutris, right-click the game and choose Install updates.");
+  $("#ugotext").textContent = steam ? t("Open Steam") : t("Open Lutris");
+  $("#vupdate").classList.add("show");
+}
+async function doUpdate() {
+  const g = updating; if (!g) return;
+  closeModal();
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+  const steam = (vOf(g) || {}).kind === "steam";
+  try { const r = await api("update", {id:g.id, how:steam ? "steam" : "lutris"});
+        toast(r.ok ? t(steam ? "Steam opened" : "Lutris opened") : t(steam ? "Steam is not installed." : "Lutris is not installed.")); }
+  catch (e) { toast(t("Could not start")); }
+}
+async function openFolder() {
+  const g = view[sel]; if (!g) return;
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+  try { const r = await api("update", {id:g.id, how:"folder"}); toast(r.ok ? t("Folder opened") : t("The folder was not found.")); }
+  catch (e) { toast(t("Could not start")); }
+}
+$("#dupdate").addEventListener("click", e => { e.stopPropagation(); if (performance.now() >= padUntil) openUpdate(); });
+$("#dfolder").addEventListener("click", e => { e.stopPropagation(); if (performance.now() >= padUntil) openFolder(); });
+
+/* ---------- actions ---------- */
+async function launch() {
+  const g = view[sel];
+  if (!g) return;
+  modal = "launch";
+  launchedAt = performance.now();
+  $("#lname").textContent = g.name;
+  $("#lletter").textContent = initial(g.name);
+  $("#lstate").textContent = t("Starting");
+  const blocks = $("#blocks");
+  blocks.innerHTML = "<i></i>".repeat(20);
+  $("#vlaunch").classList.add("show");
+  rumble();
+  const call = demo ? Promise.resolve({ok:true}) : api("launch", {id:g.id}).catch(() => ({ok:false}));
+  for (let i = 0; i < 20; i++) { blocks.children[i].classList.add("on"); await sleep(70); }
+  const r = await call;
+  $("#lstate").textContent = r.ok ? t("Started") : t("Could not start");
+  await sleep(r.ok ? 900 : 1800);
+  $("#vlaunch").classList.remove("show");
+  modal = null;
+}
+
+function openInstall() {
+  modal = "install";
+  $("#vinstall").classList.add("show");
+  const f = $("#slug");
+  f.value = "";
+  setTimeout(() => f.focus(), 30);  // glyph-osk comes up by itself in a text field
+}
+function closeModal() {
+  document.querySelectorAll(".veil.show").forEach(e => e.classList.remove("show"));
+  document.activeElement && document.activeElement.blur();
+  modal = null;
+}
+async function install() {
+  const slug = $("#slug").value.trim().toLowerCase().replace(/\s+/g, "-");
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(slug)) { $("#slug").focus(); return; }
+  closeModal();
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+  try { const r = await api("install", {slug}); toast(r.ok ? t("Lutris opened") : t("Lutris is not installed.")); }
+  catch (e) { toast(t("Could not start")); }
+}
+async function updateHandheld() {
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+  try { const r = await api("handheld-update", {}); if (!r.ok) toast(t("Could not start")); } catch (e) { toast(t("Could not start")); }
+}
+async function openLutris() {
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+  try { const r = await api("lutris", {}); toast(r.ok ? t("Lutris opened") : t("Lutris is not installed.")); }
+  catch (e) { toast(t("Could not start")); }
+}
+
+function focusSearch() { const q = $("#q"); q.focus(); q.select(); }
+$("#q").addEventListener("input", e => { query = e.target.value.toLowerCase().trim(); applyFilter(); });
+
+/* ---------- one place for every button ---------- */
+function act(k) {
+  if (modal === "launch" || modal === "test") return;
+  if (modal === "update") {
+    if (k === "A") doUpdate(); else if (k === "B") closeModal();
+    return;
+  }
+  if (modal === "install") {
+    if (k === "A") install(); else if (k === "B") closeModal();
+    return;
+  }
+  if (document.activeElement === $("#q")) {
+    if (k === "A" || k === "DOWN") { $("#q").blur(); zone = "grid"; markFocus(); }
+    else if (k === "B") { $("#q").value = ""; query = ""; $("#q").blur(); applyFilter(); }
+    return;
+  }
+  const cols = columns();
+  switch (k) {
+    case "L1": if (zone === "side") zone = "grid"; else { zone = "side"; sideSel = rowOfCat(); } markFocus(); return;
+    case "L2": jump(-1); return;
+    case "R2": jump(1); return;
+    case "VIEW": setView(viewMode === "lutris" ? "letters" : "lutris"); return;
+    case "R1": setCat(cat + 1); break;
+    case "X": openInstall(); break;
+    case "Y": focusSearch(); break;
+  }
+  if (zone === "detail") {   /* the buttons in the info bar: Open folder, and Update when there is a newer version */
+    const db = detailButtons();
+    if (k === "UP" || k === "B" || !db.length) zone = "grid";
+    else if (k === "LEFT") detailSel = Math.max(0, detailSel - 1);
+    else if (k === "RIGHT") detailSel = Math.min(db.length - 1, detailSel + 1);
+    else if (k === "A") { const b = db[detailSel]; if (b && b.id === "dupdate") openUpdate(); else openFolder(); }
+    markFocus();
+    return;
+  }
+  if (zone === "side") {
+    const n = sideRows.length, r = sideRows[sideSel];
+    const same = d => sideRows[sideSel + d] && r && r.line && sideRows[sideSel + d].line === r.line;
+    if (k === "UP") sideSel = (sideSel - 1 + n) % n;
+    else if (k === "DOWN") sideSel = (sideSel + 1) % n;
+    else if (k === "LEFT") { if (same(-1)) sideSel--; }
+    else if (k === "RIGHT") { if (same(1)) sideSel++; else zone = "grid"; }
+    else if (k === "B") zone = "grid";
+    else if (k === "A" && r) {
+      if (r.kind === "head") { shut[r.g] = !shut[r.g]; renderSide(); }
+      else if (r.kind === "cat") { zone = "grid"; setCat(r.i); }
+      else if (r.kind === "vtile") setView(nextOf(VIEW_ROWS, viewMode));
+      else if (r.kind === "stile") setSort(nextOf(SORT_ROWS, sortMode));
+      else if (r.kind === "auto") setAuto(r.v);
+      else { zone = "grid"; markFocus(); runAction(r.id); }
+    }
+    markFocus();
+    return;
+  }
+  switch (k) {
+    case "LEFT":
+      if (sel % cols === 0 || !view.length) { zone = "side"; sideSel = rowOfCat(); markFocus(); }
+      else { select(sel - 1); }
+      break;
+    case "RIGHT": if (sel < view.length - 1) { select(sel + 1); } break;
+    case "UP": if (sel - cols >= 0) { select(sel - cols); } else focusSearch(); break;
+    case "DOWN": if (sel + cols < view.length) { select(sel + cols); } else if (Math.floor(sel / cols) < Math.floor((view.length - 1) / cols)) { select(view.length - 1); } else if (view.length && detailButtons().length) { zone = "detail"; detailSel = detailButtons().length - 1; markFocus(); } break;
+    case "A": launch(); break;
+    case "B": if (query) { $("#q").value = ""; query = ""; applyFilter(); } break;
+  }
+}
+
+/* keyboard, and the keys glyph-padmouse makes from the D-pad and Start */
+let padUntil = 0;  // right after a Gamepad API button, ignore the same press arriving as key or click
+const KEYS = {ArrowLeft:"LEFT",ArrowRight:"RIGHT",ArrowUp:"UP",ArrowDown:"DOWN",Enter:"A",Escape:"B",
+  PageUp:"L1",PageDown:"R1","[":"L2","]":"R2",Home:"L2",End:"R2",x:"X",X:"X",y:"Y",Y:"Y","/":"Y",v:"VIEW",V:"VIEW",F5:"RELOAD"};
+addEventListener("keydown", e => {
+  if (modal === "test") {
+    e.preventDefault();
+    lastKey = e.key + (e.code && e.code !== e.key ? ` (${e.code})` : "");
+    if (["Enter","Escape"].includes(e.key)) closeModal(); else drawTest(null);
+    return;
+  }
+  const inField = e.target.tagName === "INPUT";
+  let k = KEYS[e.key];
+  if (inField && !["Enter","Escape","ArrowDown","ArrowUp"].includes(e.key)) return;
+  if (inField && e.key === "ArrowUp") return;
+  if (!k && e.key === "Backspace") k = "B";
+  if (!k) return;
+  e.preventDefault();
+  if (performance.now() < padUntil) return;
+  if (k === "RELOAD") return load(view[sel] && view[sel].id);
+  act(k);
+});
+/* L1/R1 from glyph-padmouse are the back/forward mouse buttons */
+addEventListener("mouseup", e => {
+  if (modal === "test") { lastMouse = ["left","middle","right","back (L1)","forward (R1)"][e.button] || String(e.button); drawTest(null); return; }
+  if (e.button === 3 || e.button === 4) { e.preventDefault(); if (performance.now() >= padUntil) act(e.button === 3 ? "L1" : "R1"); }
+});
+function placeHandle() {
+  const h = $("#handle"), top = $("main").getBoundingClientRect().top;
+  document.documentElement.style.setProperty("--handle-top", Math.max(8, innerHeight / 2 - top - h.offsetHeight / 2) + "px");
+}
+addEventListener("resize", placeHandle);
+placeHandle();
+history.pushState(null, "", location.href);
+addEventListener("popstate", () => history.pushState(null, "", location.href));
+
+/* touch and mouse */
+$("#grid").addEventListener("click", e => {
+  const eb = e.target.closest("[data-empty]");
+  if (eb) { if (eb.dataset.empty === "install") openInstall(); else openLutris(); return; }
+  if (performance.now() < padUntil) return;
+  const tl = e.target.closest(".tile"); if (!tl) return;
+  const i = +tl.dataset.i; zone = "grid"; markFocus();
+  if (i === sel) launch(); else select(i);
+});
+$("#handle").addEventListener("click", e => { e.stopPropagation(); if (performance.now() >= padUntil) act("L1"); });
+$("#scrim").addEventListener("click", () => { zone = "grid"; markFocus(); });
+$("#side").addEventListener("click", e => {
+  if (performance.now() < padUntil) return;
+  const it = e.target.closest(".srow"); if (!it) return;
+  sideSel = +it.dataset.row; zone = "side"; act("A");
+});
+document.querySelectorAll(".hint[data-k]").forEach(b => b.addEventListener("click", e => {
+  e.stopPropagation(); if (performance.now() >= padUntil) act(b.dataset.k);
+}));
+
+/* ---------- the gamepad, through the Gamepad API ---------- */
+const held = {}, again = {};
+let selHeld = false, selOther = false;
+/* only while a controller is there and Arcade is in front: no drawing 60 times a second for nothing */
+let padLoop = false;
+const padsNow = () => (navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []);
+function startPoll() {
+  if (!padLoop && !document.hidden && padsNow().length) { padLoop = true; requestAnimationFrame(poll); }
+}
+function poll(now) {
+  const pads = padsNow();
+  if (!pads.length || document.hidden) { padLoop = false; return; }
+  const p = pads[0];
+  if (p) {
+    const b = i => !!(p.buttons[i] && p.buttons[i].pressed);
+    const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+    const s = {LEFT:b(LEFT) || ax < -.6, RIGHT:b(RIGHT) || ax > .6, UP:b(UP) || ay < -.6, DOWN:b(DOWN) || ay > .6,
+      A:b(PAD.A) || b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1), L2:b(L2), R2:b(R2)};
+    if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; requestAnimationFrame(poll); return; }
+    /* Select alone: the other view. Select + a button belongs to glyph-padmouse (Select+X: handheld mode,
+       Select+Y: keyboard, Select+Start: mouse), so while Select is down nothing else happens here. */
+    const selNow = b(SELECT);
+    if (selNow) { if (!selHeld) selOther = false; if (Object.keys(s).some(k => s[k])) selOther = true; }
+    else if (selHeld && !selOther) act("VIEW");
+    selHeld = selNow;
+    for (const k in s) {
+      if (selNow) { held[k] = s[k]; continue; }
+      if (s[k] && !held[k]) { act(k); again[k] = now + 380; padUntil = now + 260; }
+      else if (s[k] && "LEFT RIGHT UP DOWN".includes(k) && now > again[k]) { act(k); again[k] = now + 110; padUntil = now + 260; }
+      if (s[k]) padUntil = Math.max(padUntil, now + 120);
+      held[k] = s[k];
+    }
+  }
+  requestAnimationFrame(poll);
+}
+addEventListener("gamepadconnected", () => { toast(t("Controller connected")); startPoll(); });
+document.addEventListener("visibilitychange", startPoll);
+startPoll();
+
+function rumble() {
+  try { const p = [...navigator.getGamepads()].find(Boolean);
+    p && p.vibrationActuator && p.vibrationActuator.playEffect("dual-rumble", {duration:120, strongMagnitude:.5, weakMagnitude:.3}); } catch (e) {}
+}
+
+/* ---------- top right: clock and battery ---------- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let toastT;
+function toast(s) { const e = $("#toast"); e.textContent = s; e.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove("show"), 2600); }
+function clock() { $("#clock").textContent = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"}); }
+async function status() {
+  if (demo || !KEY) return;
+  try {
+    const s = await api("status");
+    const b = $("#bat");
+    if (s.battery == null) { b.hidden = true; return; }
+    b.hidden = false;
+    b.innerHTML = `${s.charging ? "⚡" : "▮"} <span class="${s.battery <= 15 && !s.charging ? "low" : ""}">${s.battery}%</span>`;
+  } catch (e) {}
+}
+clock(); setInterval(clock, 10000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (away) backInFront(); else load(view[sel] && view[sel].id); } });
+load().then(() => { status(); setInterval(status, 60000); });
+</script>
+</body>
+</html>

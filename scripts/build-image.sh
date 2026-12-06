@@ -76,11 +76,48 @@ if [ -d "$UP/patches/$SOC" ]; then
   (cd "$W/stage/ucm2" && find . | sort)
 fi
 
+# Wine for Windows games (WINE=yes in devices/*.conf): x86-64, WoW64 mode; Box64 runs it
+if [ "${WINE:-}" = yes ]; then
+  WT="wine-$WINE_VERSION-amd64-wow64.tar.xz"
+  curl -fL --retry 3 -o "$W/stage/wine.tar.xz" "https://github.com/Kron4ek/Wine-Builds/releases/download/$WINE_VERSION/$WT"
+  echo "wine: $WT sha256 $(sha256sum "$W/stage/wine.tar.xz" | cut -d' ' -f1)"
+  [ -z "${WINE_SHA256:-}" ] || echo "$WINE_SHA256  $W/stage/wine.tar.xz" | sha256sum -c -
+  # Wine Mono (.NET) and Gecko (web view), the versions this Wine asks for
+  curl -fL --retry 3 -o "$W/stage/wine-mono.tar.xz" \
+    "https://github.com/madewokherd/wine-mono/releases/download/wine-mono-$WINE_MONO_VERSION/wine-mono-$WINE_MONO_VERSION-x86.tar.xz" ||
+  curl -fL --retry 3 -o "$W/stage/wine-mono.tar.xz" \
+    "https://dl.winehq.org/wine/wine-mono/$WINE_MONO_VERSION/wine-mono-$WINE_MONO_VERSION-x86.tar.xz"
+  for a in x86_64 x86; do
+    curl -fL --retry 3 -o "$W/stage/wine-gecko-$a.tar.xz" \
+      "https://dl.winehq.org/wine/wine-gecko/$WINE_GECKO_VERSION/wine-gecko-$WINE_GECKO_VERSION-$a.tar.xz"
+  done
+  (cd "$W/stage" && sha256sum wine-mono.tar.xz wine-gecko-*.tar.xz)
+fi
+
+# Lutris: its own .deb (LUTRIS_VERSION) instead of Debian's; Python only, so also for ARM
+if [ -n "${LUTRIS_VERSION:-}" ]; then
+  curl -fL --retry 3 -o "$W/stage/lutris.deb" \
+    "https://github.com/lutris/lutris/releases/download/v$LUTRIS_VERSION/lutris_${LUTRIS_VERSION}_all.deb" ||
+  curl -fL --retry 3 -o "$W/stage/lutris.deb" \
+    "https://download.opensuse.org/repositories/home:/strycore/Debian_13/all/lutris_${LUTRIS_VERSION}_all.deb"
+  dpkg-deb -f "$W/stage/lutris.deb" Package Version
+fi
+
+# Glyph's start-up screen (BOOT_SPLASH=yes): the Plymouth theme from glyph's extras/boot
+if [ "${BOOT_SPLASH:-}" = yes ]; then
+  cp -a "$W/glyph-src/extras/boot" "$W/stage/boot-look"
+fi
+
 # ROCKNIX's files for this SoC (inputplumber gamepad maps, udev hwdb)
 [ -d "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" ] &&
   cp -a "$HERE/work/rocknix/projects/ROCKNIX/devices/$SOC/filesystem" "$W/stage/rocknix-files"
 
 cp -a "$HERE/rootfs" "$W/stage/rootfs"
+# Glyph handheld's own package (Arcade, padmouse, the login script): built from this
+# checkout, so a branch's image has that branch's package; later updates come from
+# the release "glyph-handheld-deb" (glyph-handheld-update)
+"$HERE/scripts/build-deb.sh" "$W/hh-deb"
+cp "$W"/hh-deb/glyph-handheld_*_all.deb "$W/stage/debs/glyph-handheld.deb"
 cp "$CONF" "$W/stage/glyph-handheld.conf"
 cp "$HERE/scripts/setup-in-chroot.sh" "$W/stage/"
 cp "$HERE/scripts/package-report.py" "$W/stage/"

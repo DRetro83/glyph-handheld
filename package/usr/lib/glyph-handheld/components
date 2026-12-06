@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# components - the big parts of Glyph handheld that come with a fixed version
+# (assets.lock in this package): Lutris, Wine (x86-64, WoW64, run by Box64),
+# Wine Mono and Wine Gecko. The image build and glyph-handheld-update both use
+# this, so a handheld gets the same parts as a new image.
+#
+#   components status                 one line per part: name, what you have, what the package wants
+#   components outdated               only the parts that are older (exit 0: some, 1: none)
+#   components install [--from DIR]   bring every part to the package's version (as root);
+#                                     with --from, take the downloads from DIR (the image build)
+#
+# Only parts the device asks for: Wine (with Mono and Gecko) when WINE=yes in
+# /etc/glyph-handheld.conf, Lutris when LUTRIS_VERSION is set.
+set -euo pipefail
+LOCK=${GLYPH_ASSETS_LOCK:-/usr/share/glyph-handheld/assets.lock}
+CONF=${GLYPH_HANDHELD_CONF:-/etc/glyph-handheld.conf}
+WINE_DIR=${GLYPH_WINE_DIR:-/opt/wine}
+# shellcheck disable=SC1090
+. "$LOCK"
+WINE=
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+
+say() { echo "components: $*"; }
+newer() { dpkg --compare-versions "$1" gt "$2"; }   # newer A B: A is newer than B
+
+# --- what is there now -------------------------------------------------------
+have_lutris() { dpkg-query -W -f='${Version}' lutris 2>/dev/null | sed 's/-[^-]*$//' || true; }
+have_wine() {
+  if [ -f "$WINE_DIR/.glyph-version" ]; then cat "$WINE_DIR/.glyph-version"
+  elif [ -x "$WINE_DIR/bin/wine" ] && command -v box64 >/dev/null; then
+    # images before this script: ask Wine itself (wine-11.0 -> 11.0)
+    BOX64_LOG=0 BOX64_NOBANNER=1 timeout 60 box64 "$WINE_DIR/bin/wine" --version 2>/dev/null | sed -n 's/^wine-//p' | head -1
+  fi
+}
+have_mono() { ls -d "$WINE_DIR"/share/wine/mono/wine-mono-* 2>/dev/null | sed 's|.*/wine-mono-||' | sort -V | tail -1; }
+have_gecko() {   # the version only when both (x86_64 and x86) are there
+  local v
+  for v in $(ls -d "$WINE_DIR"/share/wine/gecko/wine-gecko-*-x86_64 2>/dev/null | sed 's|.*/wine-gecko-||; s|-x86_64$||' | sort -rV); do
+    [ -d "$WINE_DIR/share/wine/gecko/wine-gecko-$v-x86" ] && { echo "$v"; return; }
+  done
+}
+
+# name have want, for every part this device has
+# (a part without a version in assets.lock is left alone)
+parts() {
+  [ -n "${LUTRIS_VERSION:-}" ] && echo "lutris $(have_lutris) $LUTRIS_VERSION"
+  if [ "${WINE:-}" = yes ]; then
+    [ -n "${WINE_VERSION:-}" ] && echo "wine $(have_wine) $WINE_VERSION"
+    [ -n "${WINE_MONO_VERSION:-}" ] && echo "wine-mono $(have_mono) $WINE_MONO_VERSION"
+    [ -n "${WINE_GECKO_VERSION:-}" ] && echo "wine-gecko $(have_gecko) $WINE_GECKO_VERSION"
+  fi
+  return 0
+}
+# a part is outdated when it is missing or older (never when it is newer)
+outdated() {
+  parts | while read -r n h w; do
+    [ -z "$w" ] && { w=$h; h=; }
+    if [ -z "$h" ] || newer "$w" "$h"; then echo "$n ${h:--} $w"; fi
+  done
+  return 0
+}
+
+# --- getting a file -----------------------------------------------------------
+FROM=${FROM:-}
+get() {   # get NAME SHA256 URL... : DIR/NAME from --from, else the first URL that works;
+          # then checked against SHA256 (from assets.lock; empty: not checked)
+  local name=$1 sum=$2 u ok=; shift 2
+  if [ -n "$FROM" ] && [ -f "$FROM/$name" ]; then cp "$FROM/$name" "$WORK/$name"; ok=1
+  else
+    for u in "$@"; do curl -fL --retry 3 --max-time 900 -o "$WORK/$name" "$u" && { ok=1; break; }; done
+  fi
+  [ -n "$ok" ] || { say "could not download $name"; return 1; }
+  if [ -n "$sum" ] && ! echo "$sum  $WORK/$name" | sha256sum -c - >/dev/null 2>&1; then
+    say "$name is not the expected file (sha256)"; rm -f "$WORK/$name"; return 1
+  fi
+}
+
+# --- installing ----------------------------------------------------------------
+install_lutris() {
+  get lutris.deb "${LUTRIS_SHA256:-}" \
+    "https://github.com/lutris/lutris/releases/download/v$LUTRIS_VERSION/lutris_${LUTRIS_VERSION}_all.deb" \
+    "https://download.opensuse.org/repositories/home:/strycore/Debian_13/all/lutris_${LUTRIS_VERSION}_all.deb"
+  [ "$(dpkg-deb -f "$WORK/lutris.deb" Package)" = lutris ] || { say "lutris.deb is not Lutris"; return 1; }
+  chmod 755 "$WORK"; chmod 644 "$WORK/lutris.deb"
+  apt-get install -y "$WORK/lutris.deb"
+}
+
+# Box64 from Debian testing (trixie's is old): only that package comes from there
+box64_source() {
+  if [ ! -f /etc/apt/preferences.d/glyph-box64 ]; then
+    echo "deb http://deb.debian.org/debian forky main" > /etc/apt/sources.list.d/glyph-box64.list
+    printf 'Package: box64\nPin: release n=forky\nPin-Priority: 990\n\nPackage: *\nPin: release n=forky\nPin-Priority: -1\n' > /etc/apt/preferences.d/glyph-box64
+    apt-get update
+  fi
+  command -v box64 >/dev/null || apt-get install -y box64 || apt-get install -y box64/trixie
+}
+
+install_wine() {
+  get wine.tar.xz "${WINE_SHA256:-}" "https://github.com/Kron4ek/Wine-Builds/releases/download/$WINE_VERSION/wine-$WINE_VERSION-amd64-wow64.tar.xz"
+  box64_source
+  # the ARM libraries Box64 hands Wine's x86-64 side (X11 through Xwayland, sound, Vulkan, fonts, TLS)
+  local p
+  for p in xz-utils xwayland libx11-6 libxext6 libxrender1 libxrandr2 libxinerama1 libxcursor1 libxi6 libxcomposite1 \
+           libxfixes3 libxxf86vm1 libfreetype6 libfontconfig1 libvulkan1 libgl1 libegl1 libasound2t64 \
+           libpulse0 libgnutls30t64 libdbus-1-3 libudev1 libsdl2-2.0-0 fonts-liberation2; do
+    dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" ||
+      apt-get install -y --no-install-recommends "$p" || say "$p not available, skipped"
+  done
+  # unpack next to the old one, then swap: a failed download leaves the old Wine working
+  rm -rf "$WINE_DIR.new"; mkdir -p "$WINE_DIR.new"
+  tar -C "$WINE_DIR.new" --strip-components=1 -xJf "$WORK/wine.tar.xz"
+  [ -x "$WINE_DIR.new/bin/wine" ] || { say "no bin/wine in wine.tar.xz"; rm -rf "$WINE_DIR.new"; return 1; }
+  # Mono and Gecko of the old Wine stay when they are still the wanted ones
+  if [ -d "$WINE_DIR/share/wine" ]; then
+    mkdir -p "$WINE_DIR.new/share/wine"
+    for d in mono gecko; do [ -d "$WINE_DIR/share/wine/$d" ] && cp -a "$WINE_DIR/share/wine/$d" "$WINE_DIR.new/share/wine/"; done
+  fi
+  echo "$WINE_VERSION" > "$WINE_DIR.new/.glyph-version"
+  rm -rf "$WINE_DIR.old"; [ -d "$WINE_DIR" ] && mv "$WINE_DIR" "$WINE_DIR.old"
+  mv "$WINE_DIR.new" "$WINE_DIR"; rm -rf "$WINE_DIR.old"
+  wine_links
+}
+
+# wine, wineserver ...: Box64 runs the x86-64 programs (quiet unless asked); the small
+# scripts (winecfg ...) call the wine next to them, so they are linked
+wine_links() {
+  local f n
+  for f in "$WINE_DIR"/bin/*; do
+    n=$(basename "$f")
+    rm -f "/usr/local/bin/$n"
+    if [ "$(head -c 4 "$f" | tail -c 3)" = ELF ]; then
+      printf '#!/bin/sh\n# Wine (x86-64) on ARM through Box64 (glyph-handheld components); Box64 quiet unless asked\nexport BOX64_LOG="${BOX64_LOG:-0}" BOX64_NOBANNER="${BOX64_NOBANNER:-1}"\nexec box64 %s/bin/%s "$@"\n' "$WINE_DIR" "$n" > "/usr/local/bin/$n"
+      chmod 755 "/usr/local/bin/$n"
+    else
+      ln -s "$f" "/usr/local/bin/$n"
+    fi
+  done
+  # x86-64 Linux programs started directly also go to Box64 (when its package has no rule)
+  if ! ls /usr/lib/binfmt.d/*box64* /etc/binfmt.d/*box64* >/dev/null 2>&1; then
+    mkdir -p /usr/lib/binfmt.d
+    printf ':box64:M::\\x7fELF\\x02\\x01\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x3e\\x00:\\xff\\xff\\xff\\xff\\xff\\xfe\\xfe\\x00\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xfe\\xff\\xff\\xff:/usr/bin/box64:\n' > /usr/lib/binfmt.d/box64.conf
+  fi
+  # Lutris: this Wine ("System") for Windows games, for every user and the ones made later
+  local d u
+  for d in /etc/skel /home/*; do
+    [ -d "$d" ] || continue
+    if [ ! -f "$d/.config/lutris/runners/wine.yml" ]; then
+      mkdir -p "$d/.config/lutris/runners"
+      printf 'wine:\n  version: system\n' > "$d/.config/lutris/runners/wine.yml"
+      u=$(stat -c %U "$d")
+      [ "$d" = /etc/skel ] || chown -R "$u:" "$d/.config/lutris"
+    fi
+  done
+}
+
+install_mono() {
+  get wine-mono.tar.xz "${WINE_MONO_SHA256:-}" \
+    "https://github.com/madewokherd/wine-mono/releases/download/wine-mono-$WINE_MONO_VERSION/wine-mono-$WINE_MONO_VERSION-x86.tar.xz" \
+    "https://dl.winehq.org/wine/wine-mono/$WINE_MONO_VERSION/wine-mono-$WINE_MONO_VERSION-x86.tar.xz"
+  mkdir -p "$WINE_DIR/share/wine/mono"
+  tar -C "$WINE_DIR/share/wine/mono" -xJf "$WORK/wine-mono.tar.xz"
+  # only the one this Wine wants stays
+  find "$WINE_DIR/share/wine/mono" -mindepth 1 -maxdepth 1 ! -name "wine-mono-$WINE_MONO_VERSION" -exec rm -rf {} +
+}
+
+install_gecko() {
+  local a sum
+  mkdir -p "$WINE_DIR/share/wine/gecko"
+  for a in x86_64 x86; do
+    if [ "$a" = x86_64 ]; then sum=${WINE_GECKO_X86_64_SHA256:-}; else sum=${WINE_GECKO_X86_SHA256:-}; fi
+    get "wine-gecko-$a.tar.xz" "$sum" "https://dl.winehq.org/wine/wine-gecko/$WINE_GECKO_VERSION/wine-gecko-$WINE_GECKO_VERSION-$a.tar.xz"
+    tar -C "$WINE_DIR/share/wine/gecko" -xJf "$WORK/wine-gecko-$a.tar.xz"
+  done
+  find "$WINE_DIR/share/wine/gecko" -mindepth 1 -maxdepth 1 ! -name "wine-gecko-$WINE_GECKO_VERSION-*" -exec rm -rf {} +
+}
+
+case "${1:-}" in
+  status) parts | while read -r n h w; do [ -z "$w" ] && { w=$h; h=-; }; echo "$n ${h:--} $w"; done ;;
+  outdated) out=$(outdated); [ -n "$out" ] || exit 1; echo "$out" ;;
+  install)
+    [ "$(id -u)" = 0 ] || { echo "components install: run as root" >&2; exit 1; }
+    [ "${2:-}" = --from ] && FROM=${3:?--from DIR}
+    export DEBIAN_FRONTEND=noninteractive
+    WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+    todo=$(outdated || true)
+    [ -n "$todo" ] || { say "everything is up to date"; exit 0; }
+    # every part on its own (its own process, so an error stops only that part);
+    # Wine first: Mono and Gecko go into it
+    failed=
+    for n in lutris wine wine-mono wine-gecko; do
+      line=$(echo "$todo" | awk -v n="$n" '$1 == n')
+      [ -n "$line" ] || continue
+      case "$n:$failed " in wine-*:*" wine "*) say "$n waits for Wine"; failed="$failed $n"; continue ;; esac
+      say "$line (name, have, wanted)"
+      if FROM=$FROM WORK=$WORK bash "$0" _one "$n"; then
+        say "$n done"; [ "$n" = wine ] && wine_new=1
+      else
+        say "$n did NOT work"; failed="$failed $n"
+      fi
+    done
+    # a new Wine while Mono and Gecko were fine: check them again
+    for n in wine-mono wine-gecko; do
+      [ -n "${wine_new:-}" ] || break
+      case " $failed " in *" $n "*) continue ;; esac
+      outdated | awk -v n="$n" '$1 == n' | grep -q . || continue
+      say "$n again (after the new Wine)"
+      FROM=$FROM WORK=$WORK bash "$0" _one "$n" || failed="$failed $n"
+    done
+    parts
+    [ -z "$failed" ] || { say "not up to date:$failed (try again later)"; exit 1; }
+    parts ;;
+  _one)   # one part, from install
+    FROM=${FROM:-}; [ -n "${WORK:-}" ] || { WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT; }
+    case "${2:-}" in
+      lutris) install_lutris ;;
+      wine) install_wine ;;
+      wine-mono) install_mono ;;
+      wine-gecko) install_gecko ;;
+      *) exit 2 ;;
+    esac ;;
+  *) echo "usage: components status | outdated | install [--from DIR]" >&2; exit 2 ;;
+esac

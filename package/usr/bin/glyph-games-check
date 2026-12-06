@@ -1,0 +1,201 @@
+#!/bin/sh
+# glyph-games-check - is everything in place for Arcade (glyph-games, the Lutris frontend)?
+# Part of Glyph handheld (the ARM image).
+#
+#   glyph-games-check        (or: sh glyph-games-check, from a copy)
+#
+# Only looks; changes nothing. Run it as your own user (not with sudo), on the
+# handheld or on a PC. Every line: OK (fine), !! (missing or wrong), -- (not needed
+# here, or only for an extra). At the end: what to install, with the command.
+
+U=$(id -un)
+UID_=$(id -u)
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+RUN="${XDG_RUNTIME_DIR:-/run/user/$UID_}"
+FLAT="$HOME/.var/app/net.lutris.Lutris"
+TODO=""
+BAD=0
+HH=""; [ -f /etc/glyph-handheld.conf ] && HH=1     # the handheld image (not a PC)
+
+if [ -t 1 ]; then OKC='\033[32m'; BADC='\033[31m'; DIMC='\033[2m'; B='\033[1m'; N='\033[0m'
+else OKC=''; BADC=''; DIMC=''; B=''; N=''; fi
+ok()   { printf "  ${OKC}OK${N}  %s\n" "$*"; }
+bad()  { printf "  ${BADC}!!${N}  %s\n" "$*"; BAD=$((BAD + 1)); }
+none() { printf "  ${DIMC}--  %s${N}\n" "$*"; }
+head_() { printf "\n${B}%s${N}\n" "$*"; }
+todo() { case " $TODO " in *" $1 "*) ;; *) TODO="$TODO $1" ;; esac; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+conf() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n1; }
+count() { [ -d "$1" ] && find "$1" -maxdepth 1 -type f \( -name '*.jpg' -o -name '*.png' -o -name '*.jpeg' -o -name '*.webp' \) 2>/dev/null | wc -l || echo 0; }
+
+printf "${B}Arcade: check${N}  (%s, %s)\n" "$U" "$(date '+%Y-%m-%d %H:%M')"
+
+# ---------------------------------------------------------------- device
+head_ "DEVICE"
+ARCH=$(uname -m)
+. /etc/os-release 2>/dev/null
+ok "$(echo "${PRETTY_NAME:-Linux}") · $ARCH · kernel $(uname -r)"
+if [ -r /proc/device-tree/model ]; then ok "model: $(tr -d '\0' < /proc/device-tree/model)"; fi
+case "$ARCH" in
+  aarch64|arm*)
+    if has FEXInterpreter || has FEXBash || has FEX; then ok "FEX (Windows and x86 games on ARM)"
+    elif has box64; then ok "Box64 (Windows and x86 games on ARM)"
+    else bad "no FEX or Box64: Windows (Wine) games do not run on ARM without one"; fi
+    if has wine; then
+      WV=$(timeout 60 wine --version 2>/dev/null | head -n1)
+      if [ -n "$WV" ]; then ok "Wine: $WV ($(command -v wine))"
+      else bad "wine is there but does not start (try: wine --version)"; fi
+    elif [ -n "$HH" ]; then bad "no Wine: Windows games do not start in Lutris"
+    else none "no Wine (only for Windows games)"; fi ;;
+  *) none "x86: Wine and Proton run as they are" ;;
+esac
+
+# ---------------------------------------------------------------- Glyph
+head_ "GLYPH"
+if has glyph-theme && has glyph-mode; then
+  ok "Glyph is installed ($(command -v glyph-mode))"
+  [ -f /usr/local/share/glyph/VERSION ] && ok "version $(cat /usr/local/share/glyph/VERSION)"
+  MODE=$(glyph-mode 2>/dev/null)
+  ok "mode: ${MODE:-desktop}  (Select+X or glyph-mode toggle)"
+  if [ "$MODE" = handheld ]; then
+    if pgrep -u "$UID_" -f glyph-home >/dev/null 2>&1; then ok "glyph-home runs (start screen, bars, swipes)"
+    else bad "handheld mode, but glyph-home does not run"; fi
+  fi
+  COL=$(glyph-theme --print 2>/dev/null | awk '$1=="tan"{print $2}')
+  [ -n "$COL" ] && ok "colours from glyph-theme (system colour $COL)" || bad "glyph-theme --print gives no colours"
+  L=$(conf "$CONF/glyph.conf" lang); ok "language: ${L:-en}"
+else
+  bad "Glyph not found (glyph-theme, glyph-mode): install Glyph first"
+fi
+
+# ---------------------------------------------------------------- Lutris
+head_ "LUTRIS"
+LDATA=""
+if has lutris; then
+  V=$(lutris --version 2>/dev/null | head -n1); ok "Lutris (Debian)${V:+: $V}"
+  LDATA="$DATA/lutris"
+elif has flatpak && flatpak info net.lutris.Lutris >/dev/null 2>&1; then
+  ok "Lutris (Flathub): $(flatpak info net.lutris.Lutris 2>/dev/null | sed -n 's/^ *Version: //p')"
+  LDATA="$FLAT/data/lutris"
+else
+  bad "Lutris is not installed"; todo lutris
+fi
+DB=""
+for d in "$DATA/lutris" "$FLAT/data/lutris"; do [ -f "$d/pga.db" ] && { DB="$d/pga.db"; break; }; done
+if [ -n "$DB" ]; then
+  ok "its list: $DB"
+  if has python3; then
+    python3 -I - "$DB" <<'EOF'
+import sqlite3, sys
+try:
+    c = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(games)")]
+    inst = "WHERE installed = 1" if "installed" in cols else ""
+    n = c.execute(f"SELECT COUNT(*) FROM games {inst}").fetchone()[0]
+    print(f"  OK  {n} installed games")
+    try:
+        cats = dict(c.execute("SELECT c.name, COUNT(*) FROM games_categories gc JOIN categories c ON c.id = gc.category_id GROUP BY c.name"))
+        print(f"  OK  favourites: {cats.get('favorite', 0)} · hidden: {cats.get('.hidden', 0)} · your categories: {len([k for k in cats if k not in ('favorite', '.hidden')])}")
+    except sqlite3.Error:
+        print("  --  no categories in this Lutris (older version): Favourites and categories stay empty")
+    if "service" in cols:
+        srcs = c.execute(f"SELECT COALESCE(NULLIF(service,''),'local'), COUNT(*) FROM games {inst} GROUP BY 1").fetchall()
+        print("  OK  sources: " + ", ".join(f"{s} {k}" for s, k in srcs))
+    else:
+        print("  --  no sources in this Lutris (older version)")
+except Exception as e:
+    print(f"  !!  could not read it: {e}")
+EOF
+  else none "python3 missing: could not count the games"; fi
+elif [ -n "$LDATA" ]; then
+  bad "no pga.db yet: start Lutris once and add a game"
+fi
+NB=0; NC=0
+for d in "$DATA/lutris" "$CACHE/lutris" "$FLAT/data/lutris" "$FLAT/cache/lutris"; do
+  NB=$((NB + $(count "$d/banners"))); NC=$((NC + $(count "$d/coverart")))
+done
+[ $((NB + NC)) -gt 0 ] && ok "pictures from Lutris: $NB banners, $NC covers" || none "no pictures from Lutris yet: the Lutris view shows letter tiles"
+PK=""
+for f in "${XDG_CONFIG_HOME:-$HOME/.config}/lutris/lutris.conf" "$FLAT/config/lutris/lutris.conf" "$DATA/lutris/lutris.conf"; do
+  [ -f "$f" ] && PK=$(sed -n 's/^ *icon_type_gridview *= *//p' "$f" | head -n1) && [ -n "$PK" ] && break
+done
+case "$PK" in *cover*) ok "Lutris shows covers: so does Games" ;; "") none "Lutris' grid setting not set: Games shows banners" ;; *) ok "Lutris shows banners: so does Games" ;; esac
+
+# ---------------------------------------------------------------- the window
+head_ "WINDOW FOR ARCADE"
+WIN=""
+if has python3 && python3 -I -c "import gi; gi.require_version('WebKit2','4.1'); from gi.repository import WebKit2" >/dev/null 2>&1; then
+  ok "WebKitGTK 4.1: Games opens in its own window"; WIN=webkit
+elif has python3 && python3 -I -c "import gi; gi.require_version('WebKit2','4.0'); from gi.repository import WebKit2" >/dev/null 2>&1; then
+  ok "WebKitGTK 4.0: Games opens in its own window"; WIN=webkit
+fi
+if [ -z "$WIN" ]; then
+  for b in chromium chromium-browser firefox-esr firefox; do has "$b" && { WIN=$b; break; }; done
+  if [ -n "$WIN" ]; then bad "no WebKitGTK: Games opens in $WIN instead (works, but not as a Glyph window)"; todo gir1.2-webkit2-4.1
+  else bad "no window at all: no WebKitGTK, Chromium or Firefox"; todo gir1.2-webkit2-4.1; fi
+fi
+
+# ---------------------------------------------------------------- Games itself
+head_ "ARCADE"
+if has glyph-games; then ok "glyph-games: $(command -v glyph-games)"
+elif [ -n "$HH" ]; then bad "glyph-games is not installed (it comes with the Glyph handheld image)"
+else none "glyph-games is not installed: it is part of the Glyph handheld image (on a PC: the test version)"; fi
+P=""
+for f in /usr/share/glyph-games/index.html /usr/local/share/glyph-games/index.html; do [ -f "$f" ] && { P=$f; break; }; done
+if [ -n "$P" ]; then ok "the page: $P"
+  L=$(conf "$CONF/glyph.conf" lang)
+  if [ -n "$L" ] && [ "$L" != en ]; then
+    [ -f "$(dirname "$P")/lang/$L.txt" ] && ok "its words in your language ($L)" || none "no words of Games in $L yet: those are in English"
+  fi
+elif [ -n "$HH" ]; then bad "the page (/usr/share/glyph-games/index.html) is not there"; fi
+[ -f /usr/share/applications/glyph-games.desktop ] && ok "in Start: Arcade (category Games)"
+PV=$(dpkg-query -W -f='${Version}' glyph-handheld 2>/dev/null || true)
+if [ -n "$PV" ]; then ok "package glyph-handheld $PV (newer: Start -> System -> Update handheld)"
+elif [ -n "$HH" ]; then none "not installed as a package (an image from before it): updates only with a new image"; fi
+A=$(conf "$CONF/glyph.conf" games_autostart)
+case "${A:-off}" in
+  off) ok "Start-up: off" ;;
+  *) if grep -q "glyph-games --autostart" "${CONF}/labwc/autostart" 2>/dev/null; then ok "Start-up: $A (the login opens it)"
+     else bad "Start-up: $A, but the login does not call it yet: sign out and in once"; fi ;;
+esac
+
+# ---------------------------------------------------------------- controller
+head_ "CONTROLLER"
+# gamepads: input devices with a js handler, but not mice or keyboards (some say they are a joystick too)
+PADS=$(awk '/^N: Name=/{n=$0} /^H: Handlers=.*js[0-9]/{sub(/^N: Name=/,"",n); print n}' /proc/bus/input/devices 2>/dev/null \
+  | grep -viE 'mouse|keyboard|touchpad|trackpad')
+if [ -n "$PADS" ]; then echo "$PADS" | while read -r p; do ok "controller: $p"; done
+else none "no controller seen (js device): touch and keys still work"; fi
+if id -nG "$U" | tr ' ' '\n' | grep -qx input; then ok "$U is in the group input (swipes from the edges)"
+elif [ -n "$HH" ]; then bad "$U is not in the group input: no swipes from the edges in handheld mode"; todo input-group
+else none "not in the group input: only needed on the handheld (swipes)"; fi
+if systemctl list-unit-files glyph-padmouse.service >/dev/null 2>&1 && systemctl cat glyph-padmouse.service >/dev/null 2>&1; then
+  if systemctl is-active --quiet glyph-padmouse; then ok "glyph-padmouse runs (D-pad and Start as keys, sticks as mouse)"
+  else bad "glyph-padmouse is installed but does not run"; fi
+  if grep -q "glyph-padmouse.pause" /usr/sbin/glyph-padmouse 2>/dev/null; then ok "padmouse rests while a game runs"
+  else bad "this padmouse does not rest by itself while you play (an older image); Select+Start does it by hand"; fi
+else none "no glyph-padmouse (a PC, or not the handheld image)"; fi
+
+# ---------------------------------------------------------------- extras
+head_ "EXTRAS"
+if has steam || (has flatpak && flatpak info com.valvesoftware.Steam >/dev/null 2>&1); then ok "Steam (Update for Steam games opens it)"
+else none "no Steam: Update for Steam games cannot open it"; fi
+has xdg-open && ok "xdg-open (Update -> Open folder)" || bad "no xdg-open: Open folder does not work"
+[ -d "$RUN" ] && ok "runtime folder $RUN (the pause file for padmouse)" || bad "no runtime folder $RUN"
+
+# ---------------------------------------------------------------- summary
+head_ "SUMMARY"
+if [ "$BAD" -eq 0 ]; then printf "  ${OKC}Everything is in place.${N} Open Games from the start menu, or run: glyph-games\n"
+else printf "  ${BADC}%s thing(s) to look at${N} (the !! lines above).\n" "$BAD"; fi
+PKGS=""
+for t in $TODO; do
+  case "$t" in
+    lutris) PKGS="$PKGS lutris" ;;
+    gir1.2-webkit2-4.1) PKGS="$PKGS gir1.2-webkit2-4.1" ;;
+    input-group) printf "  in the group input:  sudo usermod -aG input %s   (then log out and in)\n" "$U" ;;
+  esac
+done
+[ -n "$PKGS" ] && printf "  to install:          sudo apt install%s\n" "$PKGS"
+exit 0

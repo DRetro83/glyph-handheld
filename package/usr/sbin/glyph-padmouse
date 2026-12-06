@@ -11,6 +11,11 @@
   Select+Y      on-screen keyboard show/hide
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
 
+It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
+(UID: the user glyph) holds the number of a program that still runs. Arcade
+(glyph-games) writes it when it starts a Lutris game and takes it away afterwards.
+Select+Start takes it away too, and the mouse is on again.
+
 It reads the gamepad without taking it away from games, and writes to a
 virtual mouse (uinput).
 """
@@ -56,6 +61,38 @@ def osk_toggle():
         return
     as_glyph("wvkbd", ["wvkbd-mobintl", "-L", "240"])
 
+def pause_file():
+    try:
+        return f"/run/user/{pwd.getpwnam('glyph').pw_uid}/glyph-padmouse.pause"
+    except KeyError:
+        return None
+
+def pause_active():
+    """A game runs: the pause file is there and its program still runs. A left-over file goes."""
+    f = pause_file()
+    if not f:
+        return False
+    try:
+        with open(f) as fh:
+            pid = int(fh.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        pause_clear()
+        return False
+    except PermissionError:
+        return True
+
+def pause_clear():
+    f = pause_file()
+    try:
+        if f: os.unlink(f)
+    except OSError:
+        pass
+
 pad = None
 for _ in range(60):
     pad = find_pad()
@@ -96,11 +133,34 @@ buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_LEFT, E.BTN_NORTH: E.BTN_R
 axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
 on = True
+paused = False        # a game runs (the pause file); "on" is Select+Start
+next_check = 0.0
+def release_all():
+    """Let go of every button and key we hold, so nothing stays pressed while a game runs."""
+    global start_down
+    for b in (E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE, E.BTN_SIDE, E.BTN_EXTRA):
+        ui.write(E.EV_KEY, b, 0)
+    ui.syn()
+    for k in (E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN):
+        kb.write(E.EV_KEY, k, 0)
+    kb.syn()
+    hat_down.clear()
+    start_down = False
 fx = fy = sx = sy = 0.0
 SPEED, SCROLL, TICK = 1400.0, 18.0, 1 / 120.0   # pixels/s at full tilt, wheel steps/s
 
 last = time.monotonic()
 while True:
+    t = time.monotonic()
+    if t >= next_check:
+        next_check = t + 0.5
+        p = pause_active()
+        if p != paused:
+            paused = p
+            print("glyph-padmouse:", "resting: a game runs" if paused else "back: the game is over", flush=True)
+            if paused:
+                release_all()
+    active = on and not paused
     r, _, _ = select.select([pad.fd], [], [], TICK)
     if r:
         try:
@@ -116,7 +176,7 @@ while True:
                 for k in (lo, hi):
                     if k in hat_down and k not in want:
                         hat_down.discard(k); key(k, 0)
-                    elif k in want and k not in hat_down and on:
+                    elif k in want and k not in hat_down and active:
                         hat_down.add(k); key(k, 1)
             elif ev.type == E.EV_KEY:
                 if ev.value: held.add(ev.code)
@@ -133,22 +193,28 @@ while True:
                         as_glyph("glyph-mode", ["glyph-mode", "toggle"])
                     continue
                 if {E.BTN_SELECT, E.BTN_START} <= held and ev.value == 1:
-                    on = not on
+                    if paused:   # by hand while a game "runs": mouse back, the pause is over
+                        pause_clear(); paused = False; on = True
+                    else:
+                        on = not on
+                    active = on and not paused
+                    if not active:
+                        release_all()
                     print("glyph-padmouse:", "on" if on else "off", flush=True)
                     continue
                 if ev.code == E.BTN_START and ev.value in (0, 1):
-                    if ev.value == 1 and on and E.BTN_SELECT not in held:
+                    if ev.value == 1 and active and E.BTN_SELECT not in held:
                         start_down = True; key(E.KEY_ENTER, 1)
                     elif ev.value == 0 and start_down:
                         start_down = False; key(E.KEY_ENTER, 0)
                     continue
-                if on and ev.code in keys and ev.value in (0, 1):
+                if active and ev.code in keys and ev.value in (0, 1):
                     key(keys[ev.code], ev.value)
                     continue
-                if on and ev.code in buttons and ev.value in (0, 1):
+                if active and ev.code in buttons and ev.value in (0, 1):
                     ui.write(E.EV_KEY, buttons[ev.code], ev.value); ui.syn()
     now = time.monotonic(); dt = now - last; last = now
-    if not on: continue
+    if not active: continue
     # a curve: small pushes for precision, full tilt for speed
     ax, ay = axes[E.ABS_X], axes[E.ABS_Y]
     fx += SPEED * dt * ax * abs(ax); fy += SPEED * dt * ay * abs(ay)
