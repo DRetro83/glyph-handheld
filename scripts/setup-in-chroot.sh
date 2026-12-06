@@ -69,6 +69,11 @@ chown -R glyph:glyph /home/glyph
 sed -i 's/^# *\(en_US.UTF-8\)/\1/; s/^# *\(nl_BE.UTF-8\)/\1/' /etc/locale.gen
 locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
+# the time zone (TIMEZONE in devices/DEVICE.conf; NTP sets the time itself)
+if [ -n "${TIMEZONE:-}" ] && [ -f "/usr/share/zoneinfo/$TIMEZONE" ]; then
+  ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
+  echo "$TIMEZONE" > /etc/timezone
+fi
 # greetd signs in through PAM (/etc/pam.d/greetd includes login)
 [ -f /etc/pam.d/login ] && [ -f /etc/pam.d/greetd ] || { echo 'no PAM config for greetd' >&2; exit 1; }
 systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-wifi-from-boot.service glyph-padmouse.service glyph-powerd.service ssh.service
@@ -91,6 +96,39 @@ touch /usr/lib/clock-epoch
 for app in ${EXTRA_APPS:-}; do
   apt-get install -y "$app" && echo "extra: $app installed" || echo "extra: $app not available, skipped"
 done
+
+# Lutris' own .deb (LUTRIS_VERSION in assets.lock) over Debian's older one
+if [ -f $G/lutris.deb ]; then
+  apt-get install -y $G/lutris.deb
+  dpkg-query -W lutris
+fi
+
+# PipeWire's smallest block for this sound chip (PIPEWIRE_QUANTUM in devices/DEVICE.conf)
+if [ -n "${PIPEWIRE_QUANTUM:-}" ]; then
+  mkdir -p /usr/share/pipewire/pipewire.conf.d /usr/share/pipewire/pipewire-pulse.conf.d
+  printf '# glyph-handheld image (PIPEWIRE_QUANTUM)\ncontext.properties = {\n    default.clock.min-quantum = %s\n}\n' \
+    "$PIPEWIRE_QUANTUM" > /usr/share/pipewire/pipewire.conf.d/50-glyph-handheld.conf
+  printf '# glyph-handheld image (PIPEWIRE_QUANTUM)\npulse.properties = {\n    pulse.min.req = %s/48000\n    pulse.min.frag = %s/48000\n    pulse.min.quantum = %s/48000\n}\n' \
+    "$PIPEWIRE_QUANTUM" "$PIPEWIRE_QUANTUM" "$PIPEWIRE_QUANTUM" > /usr/share/pipewire/pipewire-pulse.conf.d/50-glyph-handheld.conf
+fi
+
+# Glyph's start-up screen (BOOT_SPLASH=yes): Plymouth with the theme from glyph's
+# extras/boot, in Glyph's default colours (glyph-theme makes the palette)
+if [ -d $G/boot-look ]; then
+  apt-get install -y --no-install-recommends plymouth plymouth-label
+  TH=$(mktemp -d)
+  HOME=$TH XDG_CONFIG_HOME=$TH/.config glyph-theme --quick >/dev/null 2>&1 || true
+  if [ -f $TH/.config/glyph/palette.env ]; then
+    GLYPH_BOOT_SYSTEM=1 GLYPH_PALETTE=$TH/.config/glyph/palette.env GLYPH_BOOT_RES=1920x1080 \
+      sh $G/boot-look/install-boot.sh plymouth || echo "boot look: install-boot.sh did not finish"
+  else
+    echo "boot look: no palette from glyph-theme"
+  fi
+  # without an initramfs of Debian's: only the theme setting, no rebuild
+  [ -d /usr/share/plymouth/themes/glyph ] && plymouth-set-default-theme glyph
+  echo "boot look: Plymouth theme $(plymouth-set-default-theme)"
+  rm -rf "$TH" /var/lib/glyph-boot
+fi
 
 # settings under /sys at every start (SYSFS_AT_START in devices/DEVICE.conf: path=value ...)
 if [ -n "${SYSFS_AT_START:-}" ]; then
@@ -118,12 +156,19 @@ if [ -f $G/wine.tar.xz ]; then
   rm -rf /opt/wine; mkdir -p /opt
   tar -C /opt -xJf $G/wine.tar.xz
   mv /opt/wine-*-amd64-wow64 /opt/wine
+  # Wine Mono and Gecko shared in Wine's own data folder: no dialogs, nothing per prefix
+  mkdir -p /opt/wine/share/wine/mono /opt/wine/share/wine/gecko
+  [ -f $G/wine-mono.tar.xz ] && tar -C /opt/wine/share/wine/mono -xJf $G/wine-mono.tar.xz
+  for a in x86_64 x86; do
+    [ -f $G/wine-gecko-$a.tar.xz ] && tar -C /opt/wine/share/wine/gecko -xJf $G/wine-gecko-$a.tar.xz
+  done
+  ls /opt/wine/share/wine/mono /opt/wine/share/wine/gecko
   # wine, wineserver ...: Box64 runs the x86-64 programs; the small scripts (winecfg ...)
   # call the wine next to them, so they are linked
   for f in /opt/wine/bin/*; do
     n=$(basename "$f")
     if [ "$(head -c 4 "$f" | tail -c 3)" = ELF ]; then
-      printf '#!/bin/sh\n# Wine (x86-64) on ARM through Box64 (glyph-handheld image)\nexec box64 /opt/wine/bin/%s "$@"\n' "$n" > /usr/local/bin/$n
+      printf '#!/bin/sh\n# Wine (x86-64) on ARM through Box64 (glyph-handheld image); Box64 quiet unless asked\nexport BOX64_LOG="${BOX64_LOG:-0}" BOX64_NOBANNER="${BOX64_NOBANNER:-1}"\nexec box64 /opt/wine/bin/%s "$@"\n' "$n" > /usr/local/bin/$n
       chmod 755 /usr/local/bin/$n
     else
       ln -sf "$f" /usr/local/bin/$n
