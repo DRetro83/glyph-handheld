@@ -1,72 +1,119 @@
 #!/usr/bin/env bash
-# glyph-handheld-update - the newest Glyph handheld package (Arcade, the gamepad
-# mouse, the login script) from GitHub, installed without a new image.
+# glyph-handheld-update - everything on the handheld up to date, without a new image:
+#   Glyph handheld's own package (Arcade, the gamepad mouse, the login script, the RP6
+#   settings and this updater), Debian's updates, Lutris, Wine with Mono and Gecko
+#   (the versions the package asks for), and Glyph itself (glyph-update).
 #
-#   glyph-handheld-update            look, and install a newer one (asks your password)
-#   glyph-handheld-update --check    only say whether there is a newer one (exit 0: yes, 1: no)
-#   glyph-handheld-update --notify   at login: at most once a day, a message when there is one
+#   glyph-handheld-update            look, and install what is newer (asks your password)
+#   glyph-handheld-update --check    only say what is newer (exit 0: something, 1: nothing)
+#   glyph-handheld-update --notify   at login: at most once a day, a message when there is something
 #
-# Glyph itself updates with Settings -> Updates (glyph-update), Debian and Lutris with
-# apt. The boot files, the kernel and fstab come only with a new image: a mistake there
-# could stop the handheld from starting. Your settings, games and Lutris stay as they are.
+# Not here: the kernel and the boot partition (glyph-boot-update writes those when a
+# kernel package is installed) and the partitions: those come with a new image.
+# Your settings, games and Lutris library stay as they are.
 set -euo pipefail
 REPO=DRetro83/glyph-handheld
 TAG=glyph-handheld-deb
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
 STAMP="${XDG_CACHE_HOME:-$HOME/.cache}/glyph-handheld/last-check"
+L=/usr/lib/glyph-handheld
 
 # Dutch or English, as chosen in Glyph
 nl=; [[ "$(sed -n 's/^lang=//p' "$CONF/glyph.conf" 2>/dev/null | tail -n1)" == nl* ]] && nl=1
 say() { if [[ -n "$nl" ]]; then echo "$2"; else echo "$1"; fi; }
 
-have() { dpkg-query -W -f='${Version}' glyph-handheld 2>/dev/null || true; }
-newest_url() {
-  curl -fsSL --max-time 20 "https://api.github.com/repos/$REPO/releases/tags/$TAG" |
-    grep -o '"browser_download_url": *"[^"]*glyph-handheld_[^"]*_all\.deb"' | sed 's/.*"\(http[^"]*\)"/\1/' | head -1
+have_pkg() { dpkg-query -W -f='${Version}' "$1" 2>/dev/null || true; }
+# asset_url OWNER/REPO TAG REGEX: the download link, empty when the release or the
+# file is not there; exit 1 when GitHub cannot be reached or does not answer
+asset_url() {
+  local body code
+  body=$(curl -sSL --max-time 20 -w '\n%{http_code}' "https://api.github.com/repos/$1/releases/tags/$2") || return 1
+  code=${body##*$'\n'}; body=${body%$'\n'*}
+  [[ "$code" == 404 ]] && return 0       # no such release (yet)
+  [[ "$code" == 200 ]] || return 1       # e.g. 403: GitHub's limit for checks per hour
+  grep -o "\"browser_download_url\": *\"[^\"]*$3\"" <<< "$body" | sed 's/.*"\(http[^"]*\)"/\1/' | head -1 || true
 }
-version_of() { basename "$1" | sed 's/^glyph-handheld_\(.*\)_all\.deb$/\1/'; }
+version_of() { basename "$1" | sed 's/^[a-z-]*_\(.*\)_all\.deb$/\1/'; }
 
-HAVE=$(have)
+# what is newer: lines "name have new" in $NEWS; the package's download URL in $PKG_URL
+NEWS=; PKG_URL=
+look() {
+  local url v
+  # 1. our package (it also brings the versions for Lutris and Wine: those are compared
+  #    with the newest package's list below, not with the one installed now)
+  url=$(asset_url "$REPO" "$TAG" 'glyph-handheld_[^"]*_all\.deb') || return 1
+  if [[ -n "$url" ]]; then
+    v=$(version_of "$url"); HAVE=$(have_pkg glyph-handheld)
+    if [[ -z "$HAVE" ]] || dpkg --compare-versions "$v" gt "$HAVE"; then
+      NEWS+="glyph-handheld ${HAVE:--} $v"$'\n'; PKG_URL=$url
+    fi
+  fi
+  # 2. Glyph itself
+  url=$(asset_url DRetro83/glyph glyph-desktop 'glyph-desktop_[^"]*_all\.deb' || true)
+  if [[ -n "$url" ]]; then
+    v=$(version_of "$url"); HAVE=$(have_pkg glyph-desktop)
+    [[ -n "$HAVE" ]] && dpkg --compare-versions "$v" gt "$HAVE" && NEWS+="glyph ${HAVE} $v"$'\n'
+  fi
+  # 3. Lutris, Wine, Mono, Gecko: against the newest package's versions (from GitHub)
+  local lock; lock=$(mktemp)
+  if curl -fsSL --max-time 20 "https://raw.githubusercontent.com/$REPO/main/assets.lock" -o "$lock"; then
+    NEWS+=$(GLYPH_ASSETS_LOCK=$lock "$L/components" outdated 2>/dev/null || true)
+    [[ -n "$NEWS" && "${NEWS: -1}" != $'\n' ]] && NEWS+=$'\n'
+  fi
+  rm -f "$lock"
+  # 4. Debian: only known after "apt update" (as root), so not counted here
+  return 0
+}
+
+show() { local n h w; while read -r n h w; do [[ -n "$n" ]] && echo "   $n: $h -> $w"; done <<< "$NEWS"; }
+
 case "${1:-}" in
   --notify)
     # once a day, quietly; nothing when offline
     mkdir -p "$(dirname "$STAMP")"
     if [[ -f "$STAMP" ]] && [[ $(( $(date +%s) - $(stat -c %Y "$STAMP") )) -lt 86400 ]]; then exit 0; fi
-    URL=$(newest_url 2>/dev/null) || exit 0
-    [[ -n "$URL" && -n "$HAVE" ]] || exit 0
+    look 2>/dev/null || exit 0
     touch "$STAMP"
-    NEWV=$(version_of "$URL")
-    if dpkg --compare-versions "$NEWV" gt "$HAVE"; then
-      command -v notify-send >/dev/null &&
-        notify-send -a "Glyph handheld" "$(say "A new Glyph handheld" "Nieuwe versie van Glyph handheld")" \
-          "$(say "Arcade and the gamepad mouse: Start -> System -> Update handheld" "Arcade en de gamepadmuis: Start -> Systeem -> Handheld bijwerken")"
+    if [[ -n "$NEWS" ]] && command -v notify-send >/dev/null; then
+      notify-send -a "Glyph handheld" "$(say "Updates for the handheld" "Updates voor de handheld")" \
+        "$(say "Start -> System -> Update handheld" "Start -> Systeem -> Handheld bijwerken")"
     fi
     exit 0 ;;
   --check|"") ;;
   *) echo "usage: glyph-handheld-update [--check|--notify]" >&2; exit 2 ;;
 esac
 
-say ":: Looking on GitHub for a newer Glyph handheld (you have ${HAVE:-none})" \
-    ":: Op GitHub kijken naar een nieuwere Glyph handheld (je hebt ${HAVE:-geen})"
-URL=$(newest_url) || { say " ! GitHub cannot be reached. Is there internet?" " ! GitHub is niet bereikbaar. Is er internet?" >&2; exit 1; }
-[[ -n "$URL" ]] || { say " ! No package on GitHub right now. Try again later." " ! Nu geen pakket op GitHub. Probeer het later opnieuw." >&2; exit 1; }
-NEWV=$(version_of "$URL")
-if [[ -n "$HAVE" ]] && ! dpkg --compare-versions "$NEWV" gt "$HAVE"; then
-  say " ✓ Glyph handheld is up to date ($HAVE)" " ✓ Glyph handheld is bij ($HAVE)"
-  [[ "${1:-}" == --check ]] && exit 1 || exit 0
+say ":: Looking on GitHub for updates" ":: Op GitHub kijken naar updates"
+look || { say " ! GitHub cannot be reached. Is there internet?" " ! GitHub is niet bereikbaar. Is er internet?" >&2; exit 1; }
+if [[ -z "$NEWS" ]]; then
+  say " ✓ Glyph handheld, Glyph, Lutris and Wine are up to date" " ✓ Glyph handheld, Glyph, Lutris en Wine zijn bij"
+else
+  say "   newer:" "   nieuwer:"; show
 fi
 if [[ "${1:-}" == --check ]]; then
-  say "   newer: $NEWV" "   nieuwer: $NEWV"; exit 0
+  [[ -n "$NEWS" ]] && exit 0 || exit 1
 fi
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-say ":: Downloading $NEWV" ":: $NEWV downloaden"
-curl -fL --max-time 300 "$URL" -o "$TMP/glyph-handheld.deb"
-chmod 755 "$TMP"; chmod 644 "$TMP/glyph-handheld.deb"
-dpkg-deb -f "$TMP/glyph-handheld.deb" Package | grep -qx glyph-handheld ||
-  { say " ! That is not a Glyph handheld package." " ! Dat is geen Glyph handheld-pakket." >&2; exit 1; }
-# Glyph's own helper for apt (the same as Glyph's updates): it asks your password
-pkexec /usr/lib/glyph/glyph-apt install "$TMP/glyph-handheld.deb"
+chmod 755 "$TMP"
+DEB=
+if [[ -n "$PKG_URL" ]]; then
+  say ":: Downloading $(version_of "$PKG_URL")" ":: $(version_of "$PKG_URL") downloaden"
+  curl -fL --max-time 300 "$PKG_URL" -o "$TMP/glyph-handheld.deb"
+  chmod 644 "$TMP/glyph-handheld.deb"
+  dpkg-deb -f "$TMP/glyph-handheld.deb" Package | grep -qx glyph-handheld ||
+    { say " ! That is not a Glyph handheld package." " ! Dat is geen Glyph handheld-pakket." >&2; exit 1; }
+  DEB="$TMP/glyph-handheld.deb"
+fi
+# everything that needs root in one go (one password): package, Debian, Lutris/Wine, settings
+say ":: Installing (Debian's updates are looked for too; this can take a while)" \
+    ":: Installeren (ook Debian-updates; dit kan even duren)"
+# (update-system installs the new package first, then uses its components and settings)
+pkexec "$L/update-system" ${DEB:+"$DEB"}
+# Glyph itself: its own updater (it asks again when there is a newer Glyph)
+if command -v glyph-update >/dev/null; then
+  say ":: Glyph" ":: Glyph"
+  glyph-update || say " ! Glyph's update did not finish" " ! De update van Glyph is niet gelukt"
+fi
 mkdir -p "$(dirname "$STAMP")"; touch "$STAMP"
-say " ✓ Updated ${HAVE:-} -> $NEWV. Close Arcade and open it again to use everything." \
-    " ✓ Bijgewerkt ${HAVE:-} -> $NEWV. Sluit Arcade en open het opnieuw om alles te gebruiken."
+say " ✓ Done. Restart the handheld to use everything." " ✓ Klaar. Herstart de handheld om alles te gebruiken."

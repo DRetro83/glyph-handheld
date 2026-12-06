@@ -1,0 +1,52 @@
+#!/bin/sh
+# apply-device - the device settings of /etc/glyph-handheld.conf that live in other
+# files. The image build and every package update run it, so an update brings
+# them too; running it again changes nothing.
+#   SYSFS_AT_START    /usr/lib/tmpfiles.d/glyph-device.conf (set at every start, and now)
+#   PIPEWIRE_QUANTUM  PipeWire's smallest block for the sound chip
+#   CMDLINE           the boot entry, when it is not the same any more (glyph-boot-update)
+set -e
+CONF=${GLYPH_HANDHELD_CONF:-/etc/glyph-handheld.conf}
+[ -f "$CONF" ] || exit 0
+. "$CONF"
+[ "$(id -u)" = 0 ] || { echo "apply-device: run as root" >&2; exit 1; }
+
+# settings under /sys at every start (path=value ...)
+T=/usr/lib/tmpfiles.d/glyph-device.conf
+if [ -n "${SYSFS_AT_START:-}" ]; then
+  {
+    echo "# from /etc/glyph-handheld.conf SYSFS_AT_START (glyph-handheld apply-device)"
+    for kv in $SYSFS_AT_START; do echo "w /sys/${kv%%=*} - - - - ${kv#*=}"; done
+  } > "$T.new"
+  mv "$T.new" "$T"
+  # on a running handheld: now, not only at the next start
+  [ -d /run/systemd/system ] && systemd-tmpfiles --create "$T" 2>/dev/null || true
+else
+  rm -f "$T"
+fi
+
+# PipeWire: the smallest block (samples at 48 kHz)
+P1=/usr/share/pipewire/pipewire.conf.d/50-glyph-handheld.conf
+P2=/usr/share/pipewire/pipewire-pulse.conf.d/50-glyph-handheld.conf
+if [ -n "${PIPEWIRE_QUANTUM:-}" ]; then
+  mkdir -p "$(dirname "$P1")" "$(dirname "$P2")"
+  printf '# glyph-handheld (PIPEWIRE_QUANTUM in /etc/glyph-handheld.conf)\ncontext.properties = {\n    default.clock.min-quantum = %s\n}\n' \
+    "$PIPEWIRE_QUANTUM" > "$P1"
+  printf '# glyph-handheld (PIPEWIRE_QUANTUM in /etc/glyph-handheld.conf)\npulse.properties = {\n    pulse.min.req = %s/48000\n    pulse.min.frag = %s/48000\n    pulse.min.quantum = %s/48000\n}\n' \
+    "$PIPEWIRE_QUANTUM" "$PIPEWIRE_QUANTUM" "$PIPEWIRE_QUANTUM" > "$P2"
+else
+  rm -f "$P1" "$P2"
+fi
+
+# the boot entry: a new command line needs glyph-boot-update (not while an image is
+# built: that writes the boot partition itself)
+E=/boot/efi/loader/entries/glyph.conf
+if [ -z "${GLYPH_IMAGE_BUILD:-}" ] && [ -n "${CMDLINE:-}" ] && [ -f "$E" ] && mountpoint -q /boot/efi; then
+  want="root=PARTLABEL=glyph-root rw $CMDLINE"
+  have=$(sed -n 's/^options[[:space:]]*//p' "$E")
+  if [ "$have" != "$want" ]; then
+    echo "apply-device: new start-up options, writing the boot partition"
+    /usr/sbin/glyph-boot-update
+  fi
+fi
+exit 0

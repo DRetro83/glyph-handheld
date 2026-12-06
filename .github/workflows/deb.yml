@@ -9,6 +9,8 @@ on:
     branches: [main]
     paths:
       - "package/**"
+      - "devices/**"
+      - "assets.lock"
       - "scripts/build-deb.sh"
       - ".github/workflows/deb.yml"
   workflow_dispatch:
@@ -37,13 +39,16 @@ jobs:
         run: |
           set -x
           D=$(mktemp -d); dpkg-deb -x out/*.deb "$D"
-          for f in usr/bin/glyph-games usr/bin/glyph-games-check usr/bin/glyph-handheld-update usr/sbin/glyph-padmouse usr/lib/glyph-handheld/glyph-session-logged; do test -x "$D/$f"; done
+          for f in usr/bin/glyph-games usr/bin/glyph-games-check usr/bin/glyph-handheld-update usr/sbin/glyph-padmouse usr/lib/glyph-handheld/glyph-session-logged usr/lib/glyph-handheld/components usr/lib/glyph-handheld/apply-device usr/lib/glyph-handheld/update-system; do test -x "$D/$f"; done
+          test -f "$D/usr/share/glyph-handheld/assets.lock"
+          ls "$D"/usr/share/glyph-handheld/devices/*.conf
           test -f "$D/usr/share/glyph-games/index.html"
           test -f "$D/usr/share/glyph-games/lang/nl.txt"
           test -f "$D/usr/lib/systemd/system/glyph-padmouse.service"
           python3 -c "import ast,sys; [ast.parse(open(f).read()) for f in sys.argv[1:]]" "$D/usr/bin/glyph-games" "$D/usr/sbin/glyph-padmouse"
           bash -n "$D/usr/bin/glyph-handheld-update"
-          sh -n "$D/usr/bin/glyph-games-check" "$D/usr/lib/glyph-handheld/glyph-session-logged"
+          sh -n "$D/usr/bin/glyph-games-check" "$D/usr/lib/glyph-handheld/glyph-session-logged" "$D/usr/lib/glyph-handheld/apply-device" "$D/usr/lib/glyph-handheld/update-system"
+          bash -n "$D/usr/lib/glyph-handheld/components"
       - name: Lintian (Debian's package checker; for information)
         run: lintian --no-tag-display-limit out/*.deb | tee out/lintian.txt || true
       - uses: actions/upload-artifact@v4

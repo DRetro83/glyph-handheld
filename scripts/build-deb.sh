@@ -20,9 +20,14 @@ PKG=$(mktemp -d)
 trap 'rm -rf "$PKG"' EXIT
 
 cp -a package/. "$PKG/"
+# the device settings and the fixed versions (Lutris, Wine ...): an update brings them,
+# apply-device and components use them
+mkdir -p "$PKG/usr/share/glyph-handheld/devices"
+cp devices/*.conf "$PKG/usr/share/glyph-handheld/devices/"
+cp assets.lock "$PKG/usr/share/glyph-handheld/assets.lock"
 find "$PKG" -name '__pycache__' -prune -exec rm -rf {} +
-chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/lib/glyph-handheld/glyph-session-logged"
 find "$PKG/usr/share" "$PKG/usr/lib/systemd" -type f -exec chmod 644 {} +
+chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/lib/glyph-handheld/"*
 mkdir -p "$PKG/DEBIAN"
 
 cat > "$PKG/DEBIAN/control" <<EOF
@@ -32,7 +37,7 @@ Architecture: all
 Maintainer: DRetro83 <DRetro83@users.noreply.github.com>
 Section: games
 Priority: optional
-Depends: python3, python3-evdev, glyph-desktop, curl
+Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils
 Recommends: lutris, gir1.2-webkit2-4.1, foot, libnotify-bin
 Homepage: https://github.com/DRetro83/glyph-handheld
 Description: Glyph handheld: Arcade, the gamepad mouse and the login
@@ -45,6 +50,25 @@ cat > "$PKG/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+  # the newest settings for this device (devices/DEVICE.conf in the package); the old
+  # file stays next to it. Images before DEVICE= are found by their DEVICE_NAME.
+  C=/etc/glyph-handheld.conf
+  if [ -f "$C" ]; then
+    dev=$(sed -n 's/^DEVICE=//p' "$C" | tr -d '"' | tail -1)
+    if [ -z "$dev" ]; then
+      name=$(sed -n 's/^DEVICE_NAME=//p' "$C" | tr -d '"' | tail -1)
+      for f in /usr/share/glyph-handheld/devices/*.conf; do
+        [ "$(sed -n 's/^DEVICE_NAME=//p' "$f" | tr -d '"' | tail -1)" = "$name" ] && dev=$(basename "$f" .conf)
+      done
+    fi
+    new=/usr/share/glyph-handheld/devices/$dev.conf
+    if [ -n "$dev" ] && [ -f "$new" ] && ! cmp -s "$new" "$C"; then
+      cp "$C" "$C.old"
+      cp "$new" "$C"
+      echo "glyph-handheld: new device settings in $C (the old ones: $C.old)"
+    fi
+    /usr/lib/glyph-handheld/apply-device || echo "glyph-handheld: apply-device did not finish"
+  fi
   # images before the package had the unit in /etc: the package's one takes over
   f=/etc/systemd/system/glyph-padmouse.service
   if [ -f "$f" ] && grep -q '/usr/sbin/glyph-padmouse' "$f"; then rm -f "$f"; fi

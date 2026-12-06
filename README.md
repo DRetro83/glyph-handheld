@@ -58,11 +58,20 @@ rest are in `/usr/local/bin`. Lutris uses it as its Wine ("System"), so Windows 
 GOG and others install and start from Lutris and Arcade. Light and older games run well;
 heavy new games are slow, and games with anti-cheat do not start.
 
-**Updates without a new image**: Arcade, the gamepad mouse and the login script are one
-package, `glyph-handheld` (built from `package/` by `scripts/build-deb.sh`, and put on the
-release **glyph-handheld-deb** by every change on main). Start → System → **Update handheld**
-(`glyph-handheld-update`) installs a newer one; once a day at login a message says when
-there is one. Glyph itself: Settings → Updates. Boot files, kernel and fstab: a new image.
+**Updates without a new image**: Start → System → **Update handheld** (`glyph-handheld-update`,
+also in Arcade's menu) brings everything up to date in one go, with one password:
+- the package `glyph-handheld` (built from `package/` by `scripts/build-deb.sh`, put on the
+  release **glyph-handheld-deb** by every change on main): Arcade, the gamepad mouse, the
+  login script, the device settings (`devices/*.conf`) and the fixed versions (`assets.lock`);
+- Debian's updates (`apt full-upgrade`, your own changes to settings files kept);
+- Lutris, Wine, Wine Mono and Gecko at the versions of `assets.lock`
+  (`/usr/lib/glyph-handheld/components`, the same script the image build uses);
+- the device settings: settings under /sys at every start, PipeWire, the start-up options
+  (`/usr/lib/glyph-handheld/apply-device`, run by the package);
+- Glyph itself (`glyph-update`).
+
+Once a day at login a message says when there is something new. Only the partitions, the
+start-up screen and a first install of the kernel come with a new image.
 
 ## When it does not start
 
