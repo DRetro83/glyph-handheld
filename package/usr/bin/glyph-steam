@@ -294,11 +294,23 @@ def missing_libs():
     return missing
 
 
+# Parts of the client that Steam works without. libvideo.so (video for Remote Play and
+# recording) wants FFmpeg 8 (libavcodec.so.62); Debian 13 has FFmpeg 7.
+OPTIONAL = {"libvideo.so"}
+
+
 def check():
     if not CLIENT.is_file():
         say(" ! Steam is not installed", " ! Steam is niet geïnstalleerd", err=True)
         return 1
     miss = missing_libs()
+    extra = {lib: by for lib, by in miss.items() if by in OPTIONAL}
+    miss = {lib: by for lib, by in miss.items() if by not in OPTIONAL}
+    if extra:
+        say(f"   (without {', '.join(sorted(set(extra.values())))}: no video for Remote Play and recording;"
+            " Debian 13 has an older FFmpeg)",
+            f"   (zonder {', '.join(sorted(set(extra.values())))}: geen video voor Remote Play en opnemen;"
+            " Debian 13 heeft een oudere FFmpeg)")
     if not miss:
         say(" ✓ The Steam client finds all its libraries", " ✓ De Steam-client vindt al zijn bibliotheken")
         return 0
