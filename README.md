@@ -58,11 +58,26 @@ rest are in `/usr/local/bin`. Lutris uses it as its Wine ("System"), so Windows 
 GOG and others install and start from Lutris and Arcade. Light and older games run well;
 heavy new games are slow, and games with anti-cheat do not start.
 
+**Steam**: Valve's own ARM64 Steam client (no emulation for Steam itself), from Valve's
+update list: the public beta, the only channel that has it. It is not in the image (it is
+big and updates itself): the first start of **Steam** (Start, or the Steam button in Arcade's
+menu) opens a terminal that installs it in `~/.local/share/Steam`, without a password, and
+then starts it. `glyph-steam` does this: the client is checked against the sha256 in Valve's
+list, and the newest Proton-GE for ARM64 (with FEX in it) against its sha512. Windows games
+run with Proton for ARM64: in Steam, a game's Properties → Compatibility → GE-Proton (aarch64)
+or Proton Experimental (ARM64). Arcade's button opens Big Picture, made for the gamepad; the
+gamepad mouse rests then, and while any Steam game runs. Lutris finds Steam and its games
+through `steam` (`/usr/games/steam` starts glyph-steam), so they come in Arcade too.
+`glyph-steam check` says whether the client finds all its libraries (they are Recommends of
+the package), `glyph-steam proton` brings a newer Proton-GE, `glyph-steam remove` takes Steam
+away and keeps your games and saves. Linux games for x86 PCs are not set up yet (they need
+FEX's Arch root file system, about 1 GB more); choose Proton for those too.
+
 **Updates without a new image**: Start → System → **Update handheld** (`glyph-handheld-update`,
 also in Arcade's menu) brings everything up to date in one go, with one password:
 - the package `glyph-handheld` (built from `package/` by `scripts/build-deb.sh`, put on the
   release **glyph-handheld-deb** by every change on main): Arcade, the gamepad mouse, the
-  login script, the device settings (`devices/*.conf`) and the fixed versions (`assets.lock`);
+  login script, glyph-steam, the device settings (`devices/*.conf`) and the fixed versions (`assets.lock`);
 - Debian's updates (`apt full-upgrade`, your own changes to settings files kept);
 - Lutris, Wine, Wine Mono and Gecko at the versions of `assets.lock`
   (`/usr/lib/glyph-handheld/components`, the same script the image build uses);
@@ -93,6 +108,9 @@ while looking for the root partition.
 - [ ] Arcade: `glyph-games-check` all OK; Arcade opens in both modes; Start-up in handheld mode opens it at login; Super+G with a keyboard
 - [ ] the gamepad mouse rests while a game from Arcade (glyph-games) runs, and comes back when it is over
 - [ ] `wine --version` answers; a Windows game from Lutris starts (Wine "System")
+- [ ] Steam: the first start installs it (`glyph-steam check` all found); signing in; a
+  Windows game with GE-Proton (aarch64) starts; Arcade's Steam button opens Big Picture and the
+  gamepad works there; Lutris → Steam shows the installed Steam games
 - [ ] the screen does not hang after some minutes (`cat /sys/devices/system/cpu/cpu0/cpuidle/state1/disable` is 1)
 - [ ] handheld mode (glyph-mode; the first start in desktop mode, then the mode you had last: START_MODE in devices/rp6.conf): apps fill the screen, a start screen
   with big tiles, swipes from the edges; **Select+X** switches to the desktop and back

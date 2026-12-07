@@ -39,16 +39,17 @@ jobs:
         run: |
           set -x
           D=$(mktemp -d); dpkg-deb -x out/*.deb "$D"
-          for f in usr/bin/glyph-games usr/bin/glyph-games-check usr/bin/glyph-handheld-update usr/sbin/glyph-padmouse usr/lib/glyph-handheld/glyph-session-logged usr/lib/glyph-handheld/components usr/lib/glyph-handheld/apply-device usr/lib/glyph-handheld/update-system; do test -x "$D/$f"; done
+          for f in usr/bin/glyph-games usr/bin/glyph-games-check usr/bin/glyph-handheld-update usr/sbin/glyph-padmouse usr/lib/glyph-handheld/glyph-session-logged usr/lib/glyph-handheld/components usr/lib/glyph-handheld/apply-device usr/lib/glyph-handheld/update-system usr/bin/glyph-steam usr/games/steam; do test -x "$D/$f"; done
           test -f "$D/usr/share/glyph-handheld/assets.lock"
           test -f "$D/usr/lib/udev/rules.d/61-glyph-gamepad.rules"
           ls "$D"/usr/share/glyph-handheld/devices/*.conf
           test -f "$D/usr/share/glyph-games/index.html"
+          test -f "$D/usr/share/applications/glyph-steam.desktop"
           test -f "$D/usr/share/glyph-games/lang/nl.txt"
           test -f "$D/usr/lib/systemd/system/glyph-padmouse.service"
-          python3 -c "import ast,sys; [ast.parse(open(f).read()) for f in sys.argv[1:]]" "$D/usr/bin/glyph-games" "$D/usr/sbin/glyph-padmouse"
+          python3 -c "import ast,sys; [ast.parse(open(f).read()) for f in sys.argv[1:]]" "$D/usr/bin/glyph-games" "$D/usr/sbin/glyph-padmouse" "$D/usr/bin/glyph-steam"
           bash -n "$D/usr/bin/glyph-handheld-update"
-          sh -n "$D/usr/bin/glyph-games-check" "$D/usr/lib/glyph-handheld/glyph-session-logged" "$D/usr/lib/glyph-handheld/apply-device" "$D/usr/lib/glyph-handheld/update-system"
+          for f in usr/games/steam usr/bin/glyph-games-check usr/lib/glyph-handheld/glyph-session-logged usr/lib/glyph-handheld/apply-device usr/lib/glyph-handheld/update-system; do sh -n "$D/$f"; done   # sh -n checks one file
           bash -n "$D/usr/lib/glyph-handheld/components"
       - name: Lintian (Debian's package checker; for information)
         run: lintian --no-tag-display-limit out/*.deb | tee out/lintian.txt || true

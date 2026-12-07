@@ -2,8 +2,8 @@
 # Builds glyph-handheld_<version>_all.deb: the parts of Glyph handheld that change
 # often and can be updated without a new image (glyph-handheld-update):
 #   Arcade (glyph-games, its page and words, glyph-games-check), the gamepad mouse
-#   (glyph-padmouse and its service), the login script (glyph-session-logged) and
-#   the updater itself. Everything in package/.
+#   (glyph-padmouse and its service), the login script (glyph-session-logged), Steam
+#   (glyph-steam, /usr/games/steam) and the updater itself. Everything in package/.
 # The boot files, kernel, fstab, greetd, udev and polkit rules stay in rootfs/: only
 # a new image changes those.
 #
@@ -27,7 +27,7 @@ cp devices/*.conf "$PKG/usr/share/glyph-handheld/devices/"
 cp assets.lock "$PKG/usr/share/glyph-handheld/assets.lock"
 find "$PKG" -name '__pycache__' -prune -exec rm -rf {} +
 find "$PKG/usr/share" "$PKG/usr/lib/systemd" -type f -exec chmod 644 {} +
-chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/lib/glyph-handheld/"*
+chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/games/"* "$PKG/usr/lib/glyph-handheld/"*
 mkdir -p "$PKG/DEBIAN"
 
 cat > "$PKG/DEBIAN/control" <<EOF
@@ -38,12 +38,15 @@ Maintainer: DRetro83 <DRetro83@users.noreply.github.com>
 Section: games
 Priority: optional
 Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils
-Recommends: lutris, gir1.2-webkit2-4.1, foot, libnotify-bin
+Recommends: lutris, gir1.2-webkit2-4.1, foot, libnotify-bin,
+ libsdl3-0, libsdl3-image0, libsdl3-ttf0, libgtk2.0-0t64, libibus-1.0-5, libva2, libopenal1, libvpx9, steam-devices
 Homepage: https://github.com/DRetro83/glyph-handheld
 Description: Glyph handheld: Arcade, the gamepad mouse and the login
  Arcade (glyph-games) shows your Lutris games in the Glyph look, made for the
  gamepad. glyph-padmouse makes the built-in gamepad a mouse, and rests while a
  game runs. glyph-handheld-update brings newer versions from GitHub.
+ glyph-steam installs and starts Valve's ARM64 Steam client (the Recommends are
+ the libraries it needs).
 EOF
 
 cat > "$PKG/DEBIAN/postinst" <<'EOF'

@@ -466,7 +466,7 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
 
 /* the menu: rows you move through with the D-pad. Rows on one line (the two tiles,
    the buttons) are also reached with left and right. A heading folds its block in or out. */
-const FOOT = [["install","Install"],["lutris","Open Lutris"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
+const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
 function renderSide() {
   const focusKey = sideRows[sideSel] && sideRows[sideSel].key;
   sideRows = [];
@@ -510,6 +510,7 @@ function renderSide() {
 function runAction(id) {
   if (id === "install") openInstall();
   else if (id === "lutris") openLutris();
+  else if (id === "steam") openSteamApp();
   else if (id === "test") openTest();
   else if (id === "hupdate") updateHandheld();
   else load(view[sel] && view[sel].id);
@@ -866,6 +867,11 @@ async function install() {
 async function updateHandheld() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
   try { const r = await api("handheld-update", {}); if (!r.ok) toast(t("Could not start")); } catch (e) { toast(t("Could not start")); }
+}
+async function openSteamApp() {
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+  try { const r = await api("steam", {}); toast(r.ok ? t("Steam opened") : t("Could not start")); }
+  catch (e) { toast(t("Could not start")); }
 }
 async function openLutris() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));

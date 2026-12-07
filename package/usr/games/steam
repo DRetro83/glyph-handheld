@@ -1,0 +1,4 @@
+#!/bin/sh
+# steam: Lutris and Arcade look for a command with this name. On a Glyph handheld it is
+# glyph-steam: Valve's ARM64 client, installed the first time.
+exec glyph-steam "$@"
