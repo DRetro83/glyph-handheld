@@ -69,6 +69,11 @@ if [ "$1" = configure ]; then
     fi
     /usr/lib/glyph-handheld/apply-device || echo "glyph-handheld: apply-device did not finish"
   fi
+  # e2scrub_reap only cleans up LVM snapshots, which a handheld has none of: it held
+  # the start up for ~7 s (systemd-analyze blame on the RP6)
+  if [ ! -e /etc/systemd/system/e2scrub_reap.service ]; then
+    ln -s /dev/null /etc/systemd/system/e2scrub_reap.service
+  fi
   # the gamepad as a joystick (61-glyph-gamepad.rules), at once on a running handheld
   if [ -d /run/udev ] && command -v udevadm >/dev/null; then
     udevadm control --reload 2>/dev/null || true
