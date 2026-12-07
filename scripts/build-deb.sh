@@ -69,6 +69,11 @@ if [ "$1" = configure ]; then
     fi
     /usr/lib/glyph-handheld/apply-device || echo "glyph-handheld: apply-device did not finish"
   fi
+  # e2scrub_reap only cleans up LVM snapshots, which a handheld has none of: it held
+  # the start up for ~7 s (systemd-analyze blame on the RP6)
+  if [ ! -e /etc/systemd/system/e2scrub_reap.service ]; then
+    ln -s /dev/null /etc/systemd/system/e2scrub_reap.service
+  fi
   # images before the package had the unit in /etc: the package's one takes over
   f=/etc/systemd/system/glyph-padmouse.service
   if [ -f "$f" ] && grep -q '/usr/sbin/glyph-padmouse' "$f"; then rm -f "$f"; fi
