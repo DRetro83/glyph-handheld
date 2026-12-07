@@ -41,6 +41,7 @@ jobs:
           D=$(mktemp -d); dpkg-deb -x out/*.deb "$D"
           for f in usr/bin/glyph-games usr/bin/glyph-games-check usr/bin/glyph-handheld-update usr/sbin/glyph-padmouse usr/lib/glyph-handheld/glyph-session-logged usr/lib/glyph-handheld/components usr/lib/glyph-handheld/apply-device usr/lib/glyph-handheld/update-system; do test -x "$D/$f"; done
           test -f "$D/usr/share/glyph-handheld/assets.lock"
+          test -f "$D/usr/lib/udev/rules.d/61-glyph-gamepad.rules"
           ls "$D"/usr/share/glyph-handheld/devices/*.conf
           test -f "$D/usr/share/glyph-games/index.html"
           test -f "$D/usr/share/glyph-games/lang/nl.txt"

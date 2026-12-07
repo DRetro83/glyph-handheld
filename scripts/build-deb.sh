@@ -69,6 +69,11 @@ if [ "$1" = configure ]; then
     fi
     /usr/lib/glyph-handheld/apply-device || echo "glyph-handheld: apply-device did not finish"
   fi
+  # the gamepad as a joystick (61-glyph-gamepad.rules), at once on a running handheld
+  if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+    udevadm control --reload 2>/dev/null || true
+    udevadm trigger --action=change --subsystem-match=input 2>/dev/null || true
+  fi
   # images before the package had the unit in /etc: the package's one takes over
   f=/etc/systemd/system/glyph-padmouse.service
   if [ -f "$f" ] && grep -q '/usr/sbin/glyph-padmouse' "$f"; then rm -f "$f"; fi
