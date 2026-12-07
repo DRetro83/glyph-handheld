@@ -74,6 +74,11 @@ if [ "$1" = configure ]; then
   if [ ! -e /etc/systemd/system/e2scrub_reap.service ]; then
     ln -s /dev/null /etc/systemd/system/e2scrub_reap.service
   fi
+  # the gamepad as a joystick (61-glyph-gamepad.rules), at once on a running handheld
+  if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+    udevadm control --reload 2>/dev/null || true
+    udevadm trigger --action=change --subsystem-match=input 2>/dev/null || true
+  fi
   # images before the package had the unit in /etc: the package's one takes over
   f=/etc/systemd/system/glyph-padmouse.service
   if [ -f "$f" ] && grep -q '/usr/sbin/glyph-padmouse' "$f"; then rm -f "$f"; fi
