@@ -1,0 +1,52 @@
+# Tries glyph-steam for real on ARM64 Debian 13 (what the handheld runs): Valve's ARM64
+# client from Valve's list (sha256 checked), Proton-GE for ARM64 (sha512 checked), and
+# then whether the client finds every library it needs with the packages glyph-handheld
+# recommends. Steam itself is not started (no screen here).
+name: steam
+
+on:
+  pull_request:
+    paths:
+      - "package/usr/bin/glyph-steam"
+      - "scripts/build-deb.sh"
+      - ".github/workflows/steam.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Debian 13 with contrib, as on the image
+        run: |
+          sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git python3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: The packages glyph-handheld recommends for Steam
+        run: |
+          # the Steam part of Recommends in scripts/build-deb.sh
+          pkgs=$(sed -n '/^Recommends:/,/^[A-Z]/p' scripts/build-deb.sh | grep -o 'lib[a-z0-9.+-]*\|steam-devices' | sort -u)
+          echo "$pkgs"
+          miss=
+          for p in $pkgs; do
+            apt-get install -y --no-install-recommends "$p" || miss="$miss $p"
+          done
+          if [ -n "$miss" ]; then echo "::error::not in Debian 13 arm64:$miss"; exit 1; fi
+      - name: glyph-steam install (client, Proton-GE, library check)
+        env:
+          GLYPH_STEAM_ROOT: /tmp/steam
+        run: python3 package/usr/bin/glyph-steam install
+      - name: What came
+        if: always()
+        env:
+          GLYPH_STEAM_ROOT: /tmp/steam
+        run: |
+          python3 package/usr/bin/glyph-steam status || true
+          ls -la /tmp/steam /tmp/steam/steamrtarm64 | head -60 || true
+          du -sh /tmp/steam/* 2>/dev/null || true

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Steam
+GenericName=Game store and launcher
+GenericName[nl]=Spelwinkel en starter
+Comment=Valve's Steam, the ARM64 client; the first start installs it
+Comment[nl]=Steam van Valve, de ARM64-versie; de eerste start installeert het
+Exec=glyph-steam %U
+Terminal=false
+Categories=Game;
+MimeType=x-scheme-handler/steam;x-scheme-handler/steamlink;
+Keywords=steam;games;spellen;proton;valve;
+StartupWMClass=steam
+Icon=applications-games

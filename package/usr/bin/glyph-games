@@ -38,6 +38,8 @@ processes (LUTRIS_GAME_UUID) are gone.
   POST /api/launch       {"id": N}           lutris lutris:rungameid/N
   POST /api/install      {"slug": "..."}     lutris lutris:install/SLUG (Lutris shows its installers)
   POST /api/lutris       {}                  open Lutris itself
+  POST /api/steam        {}                  Steam's Big Picture (glyph-steam --gamepad); the first
+                         time its installer opens in a terminal
   POST /api/handheld-update {}               glyph-handheld-update in a terminal (the newest package)
   POST /api/update       {"id": N, "how": "steam"|"lutris"|"folder"}  where this game is updated:
                          Steam (at the game), Lutris (GOG: its menu has the updates), or its folder
@@ -826,6 +828,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": ok})
         if path == "/api/lutris":
             return self.reply(200, {"ok": run_lutris()})
+        if path == "/api/steam":   # Glyph handheld's Steam (Valve's ARM64 client), for the gamepad
+            gs = which("glyph-steam")
+            return self.reply(200, {"ok": bool(gs) and run_detached([gs, "--gamepad"])})
         self.reply(404, {"error": "not found"})
 
 
