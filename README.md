@@ -70,7 +70,7 @@ gamepad mouse rests then, and while any Steam game runs. Lutris finds Steam and 
 through `steam` (`/usr/games/steam` starts glyph-steam), so they come in Arcade too.
 `glyph-steam check` says whether the client finds all its libraries (they are Recommends of
 the package), `glyph-steam proton` brings a newer Proton-GE, `glyph-steam remove` takes Steam
-away and keeps your games and saves. Linux games for x86 PCs are not set up yet (they need
+away and keeps your games and saves. Space: the client about 325 MB, Proton-GE about 2.1 GB. Linux games for x86 PCs are not set up yet (they need
 FEX's Arch root file system, about 1 GB more); choose Proton for those too.
 
 **Updates without a new image**: Start → System → **Update handheld** (`glyph-handheld-update`,
