@@ -1,0 +1,9 @@
+[Unit]
+Description=Glyph handheld: check the screen a minute after the start
+
+[Timer]
+OnBootSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

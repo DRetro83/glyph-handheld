@@ -1,0 +1,7 @@
+[Unit]
+Description=Glyph handheld: did the screen start up right?
+Documentation=file:///usr/lib/glyph-handheld/display-check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glyph-handheld/display-check

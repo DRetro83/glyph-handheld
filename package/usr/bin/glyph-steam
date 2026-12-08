@@ -18,7 +18,15 @@ folder (~/.local/share/Steam), without a password. After that Steam keeps itself
                             saves (userdata) stay
 
 Windows games run with Proton for ARM64 (Proton-GE, or Valve's "Proton Experimental (ARM64)"):
-Proton brings FEX itself. Choose it in Steam: the game's Properties -> Compatibility.
+Proton brings FEX itself. glyph-steam makes Proton-GE (ARM64) Steam's default for all games
+(Steam's own default goes through FEX and an x86 runtime: much slower, and some games do not
+start), and moves the default along when a newer Proton-GE replaces the old one. A default you
+choose yourself in Steam stays. Per game: the game's Properties -> Compatibility.
+
+Steam writes many small files and waits for each to be on the card (fsync); on a slow SD card
+every wait is ~50 ms and Big Picture crawls. So Steam runs with eatmydata (libeatmydata): the
+writes still happen, Steam just does not wait for them. Only if the handheld loses power all at
+once can the newest cache or save data be lost. GLYPH_STEAM_SAFE=1 turns this off.
 
 The gamepad mouse (glyph-padmouse) rests while a Steam game runs, and the whole time in
 Big Picture: the gamepad belongs to Steam then.
@@ -54,6 +62,8 @@ LIBDIR = Path("/usr/lib/aarch64-linux-gnu")
 CONF = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "glyph" / "glyph.conf"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PAUSE = RUN / "glyph-padmouse.pause"
+CONFIG_VDF = STEAM / "config" / "config.vdf"
+DEFAULT_MARK = OWN_LIB / "default-proton"   # the default glyph-steam set last
 UA = "glyph-steam (Glyph handheld)"
 
 
@@ -266,6 +276,206 @@ def install_proton():
         if old != dest:
             shutil.rmtree(old, ignore_errors=True)
             say(f"   {old.name} removed (older)", f"   {old.name} verwijderd (ouder)")
+    set_default_proton()
+
+
+# ---------- Proton-GE as Steam's default ----------
+# Steam's text format (VDF): "key" "value" and "key" { ... }. Kept as lists of [key, value]
+# (value: a string, or such a list), strings exactly as written, so writing back changes
+# nothing but what we set.
+def vdf_parse(text):
+    toks, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c.isspace():
+            i += 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif c in "{}":
+            toks.append(c)
+            i += 1
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            toks.append(("s", text[i + 1:j]))
+            i = j + 1
+        else:   # an unquoted word
+            j = i
+            while j < n and not text[j].isspace() and text[j] not in '{}"':
+                j += 1
+            toks.append(("s", text[i:j]))
+            i = j
+    pos = 0
+
+    def block():
+        nonlocal pos
+        out = []
+        while pos < len(toks):
+            t = toks[pos]
+            if t == "}":
+                pos += 1
+                return out
+            if t == "{":
+                raise ValueError("vdf: { without a key")
+            key = t[1]
+            pos += 1
+            if pos >= len(toks):
+                raise ValueError("vdf: key without a value")
+            v = toks[pos]
+            if v == "{":
+                pos += 1
+                out.append([key, block()])
+            elif v == "}":
+                raise ValueError("vdf: key without a value")
+            else:
+                pos += 1
+                out.append([key, v[1]])
+        return out
+    return block()
+
+
+def vdf_dump(node, depth=0):
+    out = []
+    tab = "\t" * depth
+    for key, val in node:
+        if isinstance(val, list):
+            out.append(f'{tab}"{key}"\n{tab}{{\n{vdf_dump(val, depth + 1)}{tab}}}\n')
+        else:
+            out.append(f'{tab}"{key}"\t\t"{val}"\n')
+    return "".join(out)
+
+
+def vdf_child(node, key, create=True):
+    """The block under key (Steam compares keys without case); made when missing."""
+    for k, v in node:
+        if k.lower() == key.lower() and isinstance(v, list):
+            return v
+    if not create:
+        return None
+    new = []
+    node.append([key, new])
+    return new
+
+
+def vdf_get(node, key):
+    for k, v in node:
+        if k.lower() == key.lower() and not isinstance(v, list):
+            return v
+    return None
+
+
+def vdf_set(node, key, value):
+    for item in node:
+        if item[0].lower() == key.lower() and not isinstance(item[1], list):
+            item[1] = value
+            return
+    node.append([key, value])
+
+
+def tool_name(path):
+    """The name Steam knows a compatibility tool by (compatibilitytool.vdf), else the folder."""
+    try:
+        tree = vdf_parse((path / "compatibilitytool.vdf").read_text(errors="replace"))
+        tools = vdf_child(vdf_child(tree, "compatibilitytools", False) or [], "compat_tools", False)
+        if tools:
+            return tools[0][0]
+    except (OSError, ValueError):
+        pass
+    return path.name
+
+
+def steam_running():
+    try:
+        want = os.path.realpath(CLIENT)
+    except OSError:
+        return False
+    for d in Path("/proc").iterdir():
+        if d.name.isdigit():
+            try:
+                if os.path.realpath(d / "exe") == want:
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def set_default_proton():
+    """Proton-GE (ARM64) as Steam's default for all games ("0" in CompatToolMapping).
+    The first time always; later only when the default is still the one glyph-steam set (then
+    a newer Proton-GE takes over). Only while Steam is closed: Steam writes config.vdf on exit."""
+    if os.environ.get("GLYPH_STEAM_NO_DEFAULT"):
+        return
+    ge = proton_dirs()
+    if not ge or steam_running():
+        return
+    name = tool_name(ge[-1])
+    try:
+        ours = DEFAULT_MARK.read_text().strip()
+    except OSError:
+        ours = None
+    try:
+        tree = vdf_parse(CONFIG_VDF.read_text(errors="replace")) if CONFIG_VDF.is_file() else []
+    except (OSError, ValueError) as e:
+        say(f" ! Steam's config.vdf not read ({e}): default Proton not set",
+            f" ! Steam's config.vdf niet gelezen ({e}): standaard-Proton niet gezet", err=True)
+        return
+    steam = vdf_child(vdf_child(vdf_child(vdf_child(tree, "InstallConfigStore"), "Software"), "Valve"), "Steam")
+    mapping = vdf_child(steam, "CompatToolMapping")
+    # games set to a Proton-GE (ARM64) that a newer one replaced (the old folder is gone)
+    moved = 0
+    def gone(tool):   # a Proton-GE (ARM64) that a newer one replaced
+        return bool(re.fullmatch(r"GE-Proton.*-aarch64", tool or "")) and not (COMPAT / tool).is_dir()
+    for app, ent in mapping:
+        if app != "0" and isinstance(ent, list):
+            old = vdf_get(ent, "name") or ""
+            if old != name and gone(old):
+                vdf_set(ent, "name", name)
+                moved += 1
+    entry = vdf_child(mapping, "0", create=False)
+    now = vdf_get(entry, "name") if entry is not None else None
+    # the first time, or still the default glyph-steam set, or an old Proton-GE that is gone;
+    # any other default you chose in Steam stays
+    set_it = now != name and (ours is None or now in (None, "", ours) or gone(now))
+    if set_it:
+        if entry is None:
+            entry = vdf_child(mapping, "0")
+        vdf_set(entry, "name", name)
+        vdf_set(entry, "config", "")
+        vdf_set(entry, "priority", "75")
+    if not set_it and not moved:
+        if now == name:
+            DEFAULT_MARK.parent.mkdir(parents=True, exist_ok=True)
+            DEFAULT_MARK.write_text(name + "\n")
+        return
+    CONFIG_VDF.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG_VDF.with_suffix(".vdf.glyph-new")
+    tmp.write_text(vdf_dump(tree))
+    if CONFIG_VDF.is_file() and not CONFIG_VDF.with_suffix(".vdf.glyph-old").exists():
+        shutil.copy2(CONFIG_VDF, CONFIG_VDF.with_suffix(".vdf.glyph-old"))
+    tmp.replace(CONFIG_VDF)
+    if set_it or now == name:
+        DEFAULT_MARK.parent.mkdir(parents=True, exist_ok=True)
+        DEFAULT_MARK.write_text(name + "\n")
+    if set_it:
+        say(f" ✓ {name} is Steam's default for all games", f" ✓ {name} is Steams standaard voor alle spellen")
+    if moved:
+        say(f" ✓ {moved} game(s) moved to {name}", f" ✓ {moved} spel(len) overgezet naar {name}")
+
+
+def eatmydata(env):
+    """Steam without waiting for every write to reach the card (see the top of this file)."""
+    if os.environ.get("GLYPH_STEAM_SAFE"):
+        return env
+    for name in ("libeatmydata.so", "libeatmydata.so.1"):
+        lib = LIBDIR / name
+        if lib.is_file():
+            pre = [p for p in env.get("LD_PRELOAD", "").split() if p]
+            if str(lib) not in pre:
+                env["LD_PRELOAD"] = " ".join(pre + [str(lib)])
+            break
+    return env
 
 
 # ---------- check ----------
@@ -378,12 +588,14 @@ def start(args, gamepad):
             return install(then_start=True, gamepad=gamepad)
         return open_installer(gamepad)
     extra = ["-gamepadui"] if gamepad else []
+    set_default_proton()
+    env = eatmydata(env_for_steam())
     stop = threading.Event()
     threading.Thread(target=watch_games, args=(stop, gamepad), daemon=True).start()
     rc = 0
     try:
         for _ in range(5):   # 42: Steam restarts itself (after its own update)
-            p = subprocess.Popen([str(CLIENT)] + extra + args, env=env_for_steam())
+            p = subprocess.Popen([str(CLIENT)] + extra + args, env=env)
             try:
                 rc = p.wait()
             except KeyboardInterrupt:
@@ -445,6 +657,15 @@ def status():
         say("Steam: not installed", "Steam: niet geïnstalleerd")
     ge = proton_dirs()
     print("Proton-GE: " + (", ".join(p.name for p in ge) if ge else "-"))
+    try:
+        tree = vdf_parse(CONFIG_VDF.read_text(errors="replace"))
+        m = vdf_child(vdf_child(vdf_child(vdf_child(vdf_child(tree, "InstallConfigStore", False) or [],
+                      "Software", False) or [], "Valve", False) or [], "Steam", False) or [], "CompatToolMapping", False)
+        d = vdf_child(m or [], "0", False)
+        say("Default for all games: " + ((vdf_get(d, "name") if d else None) or "Steam's own"),
+            "Standaard voor alle spellen: " + ((vdf_get(d, "name") if d else None) or "die van Steam"))
+    except (OSError, ValueError):
+        pass
     return 0 if CLIENT.is_file() else 1
 
 

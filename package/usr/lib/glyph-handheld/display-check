@@ -1,0 +1,43 @@
+#!/bin/sh
+# display-check - did the screen start up right?
+#
+# Sometimes the RP6's panel (command mode, DSI) comes up wrong at the start: from then on
+# the kernel writes "wait for commit done returned -22" (and "kickoff timeout") about ten
+# times a second, every new picture waits for a time-out, and everything (Glyph, Steam,
+# games) runs at a few frames a second until the next restart. Seen on 8 December: some
+# starts 0, others thousands. The cause is still being looked for; until then this says it.
+#
+#   display-check            (root, glyph-display-check.timer a minute after the start)
+#                            counts those lines in this start's kernel log; many: writes
+#                            /run/glyph-handheld/display-bad
+#   display-check --notify   (the user's session) waits for that check, then a message
+#                            when the screen did not start right
+set -u
+D=/run/glyph-handheld
+LIMIT=20
+
+if [ "${1:-}" = --notify ]; then
+  i=0
+  while [ ! -e "$D/display-checked" ] && [ $i -lt 30 ]; do sleep 5; i=$((i + 1)); done
+  [ -e "$D/display-bad" ] || exit 0
+  lang=$(sed -n 's/^lang=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/glyph/glyph.conf" 2>/dev/null | tail -n1)
+  case "$lang" in
+    nl*) t="Scherm niet goed opgestart"
+         b="Alles loopt nu traag (ook games). Herstart de handheld." ;;
+    *)   t="The screen did not start right"
+         b="Everything is slow now (games too). Restart the handheld." ;;
+  esac
+  command -v notify-send >/dev/null && notify-send -u critical -a "Glyph handheld" "$t" "$b"
+  exit 0
+fi
+
+mkdir -p "$D"
+n=$(journalctl -k -b -o cat --no-pager 2>/dev/null | grep -cE 'dpu_kms_wait_for_commit_done|kickoff timeout')
+if [ "${n:-0}" -ge "$LIMIT" ]; then
+  echo "$n" > "$D/display-bad"
+  echo "display-check: the screen did not start right ($n display errors): restart to fix it"
+else
+  rm -f "$D/display-bad"
+  echo "display-check: screen ok (${n:-0} display errors)"
+fi
+touch "$D/display-checked"
