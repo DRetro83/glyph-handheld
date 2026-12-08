@@ -33,7 +33,8 @@ asset_url() {
   [[ "$code" == 200 ]] || return 1       # e.g. 403: GitHub's limit for checks per hour
   grep -o "\"browser_download_url\": *\"[^\"]*$3\"" <<< "$body" | sed 's/.*"\(http[^"]*\)"/\1/' | head -1 || true
 }
-version_of() { basename "$1" | sed 's/^[a-z-]*_\(.*\)_all\.deb$/\1/'; }
+# (GitHub's links write the "+" of a version as %2B)
+version_of() { basename "$1" | sed 's/%2[Bb]/+/g; s/^[a-z-]*_\(.*\)_all\.deb$/\1/'; }
 
 # what is newer: lines "name have new" in $NEWS; the package's download URL in $PKG_URL
 NEWS=; PKG_URL=
@@ -65,7 +66,8 @@ look() {
   return 0
 }
 
-show() { local n h w; while read -r n h w; do [[ -n "$n" ]] && echo "   $n: $h -> $w"; done <<< "$NEWS"; }
+# (an if, not "&&": the empty last line must not end the script under set -e)
+show() { local n h w; while read -r n h w; do if [[ -n "$n" ]]; then echo "   $n: $h -> $w"; fi; done <<< "$NEWS"; }
 
 case "${1:-}" in
   --notify)

@@ -3,7 +3,8 @@
 # often and can be updated without a new image (glyph-handheld-update):
 #   Arcade (glyph-games, its page and words, glyph-games-check), the gamepad mouse
 #   (glyph-padmouse and its service), the login script (glyph-session-logged), Steam
-#   (glyph-steam, /usr/games/steam) and the updater itself. Everything in package/.
+#   (glyph-steam, /usr/games/steam), the updater itself, and two system settings: no
+#   suspend (sleep.conf.d) and more memory mappings for games (sysctl.d). Everything in package/.
 # The boot files, kernel, fstab, greetd, udev and polkit rules stay in rootfs/: only
 # a new image changes those.
 #
@@ -82,6 +83,10 @@ if [ "$1" = configure ]; then
   if [ -d /run/udev ] && command -v udevadm >/dev/null; then
     udevadm control --reload 2>/dev/null || true
     udevadm trigger --action=change --subsystem-match=input 2>/dev/null || true
+  fi
+  # more memory mappings for Wine/Proton games (80-glyph-handheld.conf), at once
+  if [ -d /proc/sys/vm ]; then
+    sysctl -q -p /usr/lib/sysctl.d/80-glyph-handheld.conf 2>/dev/null || true
   fi
   # images before the package had the unit in /etc: the package's one takes over
   f=/etc/systemd/system/glyph-padmouse.service
