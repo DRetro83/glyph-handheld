@@ -4,7 +4,8 @@
 #   Arcade (glyph-games, its page and words, glyph-games-check), the gamepad mouse
 #   (glyph-padmouse and its service), the login script (glyph-session-logged), Steam
 #   (glyph-steam, /usr/games/steam), the updater itself, and two system settings: no
-#   suspend (sleep.conf.d) and more memory mappings for games (sysctl.d). Everything in package/.
+#   suspend (sleep.conf.d), more memory mappings for games (sysctl.d), and a check a minute
+#   after the start that the screen came up right (display-check). Everything in package/.
 # The boot files, kernel, fstab, greetd, udev and polkit rules stay in rootfs/: only
 # a new image changes those.
 #
@@ -41,7 +42,7 @@ Priority: optional
 Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils
 Recommends: lutris, gir1.2-webkit2-4.1, foot, libnotify-bin,
  libsdl3-0, libsdl3-image0, libsdl3-ttf0, libgtk2.0-0t64, libibus-1.0-5, libva2, libopenal1, libvpx9,
- libgl1, libice6, libsm6, libxtst6, libnm0, libavif16, steam-devices
+ libgl1, libice6, libsm6, libxtst6, libnm0, libavif16, steam-devices, libeatmydata1
 Homepage: https://github.com/DRetro83/glyph-handheld
 Description: Glyph handheld: Arcade, the gamepad mouse and the login
  Arcade (glyph-games) shows your Lutris games in the Glyph look, made for the
@@ -95,9 +96,11 @@ if [ "$1" = configure ]; then
     systemctl daemon-reload || true
     systemctl reenable glyph-padmouse.service >/dev/null 2>&1 || true
     systemctl restart glyph-padmouse.service || true
+    systemctl enable --now glyph-display-check.timer >/dev/null 2>&1 || true
   else
     # building an image (no systemd running): only switch it on
     systemctl enable glyph-padmouse.service >/dev/null 2>&1 || true
+    systemctl enable glyph-display-check.timer >/dev/null 2>&1 || true
   fi
 fi
 exit 0
@@ -109,6 +112,7 @@ set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop glyph-padmouse.service || true
   systemctl disable glyph-padmouse.service >/dev/null 2>&1 || true
+  systemctl disable --now glyph-display-check.timer >/dev/null 2>&1 || true
 fi
 exit 0
 EOF
