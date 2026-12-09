@@ -81,6 +81,28 @@ if [ "$1" = configure ]; then
   if [ ! -e /etc/systemd/system/e2scrub_reap.service ]; then
     ln -s /dev/null /etc/systemd/system/e2scrub_reap.service
   fi
+  # an old copy of the gamepad rule made by hand in /etc (only the rsinput line) wins
+  # over the package's /usr/lib/udev/rules.d/61-glyph-gamepad.rules and made the
+  # volume-up button (gpio-keys) a joystick, so labwc ignored it: away with it
+  f=/etc/udev/rules.d/61-glyph-gamepad.rules
+  if [ -f "$f" ] && grep -q 'rsinput-gamepad' "$f" && ! grep -q 'gpio-keys' "$f"; then
+    rm -f "$f"
+    echo "glyph-handheld: removed the old $f (the package's rule takes over)"
+  fi
+  # the journal at most 32 MB (journald.conf.d/glyph-handheld.conf): shrink it now,
+  # the limit itself counts from the next start
+  if [ -d /run/systemd/system ] && command -v journalctl >/dev/null; then
+    journalctl --vacuum-size=32M >/dev/null 2>&1 || true
+  fi
+  # blueman-mechanism (Bluetooth manager's helper) started with the system: ~28 s of
+  # reading the SD card while Glyph starts (43.6 s -> 16.1 s without it on the RP6).
+  # D-Bus starts it on its own when blueman needs it. Only once, so your own choice
+  # (systemctl enable blueman-mechanism) stays.
+  M=/var/lib/glyph-handheld/blueman-boot-off
+  if [ ! -e "$M" ]; then
+    systemctl disable blueman-mechanism.service >/dev/null 2>&1 || true
+    mkdir -p /var/lib/glyph-handheld && touch "$M"
+  fi
   # the gamepad as a joystick (61-glyph-gamepad.rules), at once on a running handheld
   if [ -d /run/udev ] && command -v udevadm >/dev/null; then
     udevadm control --reload 2>/dev/null || true
