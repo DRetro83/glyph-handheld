@@ -4,12 +4,15 @@
   left stick    move the pointer (faster the further you push)
   right stick   scroll
   B             click          A   right click        X   middle click
-  Y             nothing on its own (Select+Y: the keyboard)
+  Y             Start (the apps; again: closed)
+  the button under Start, left (BTN_MODE)   the power menu (lock, restart, off)
+  Select+A      quick settings (Wi-Fi, sound, brightness …)
   D-pad         arrow keys     Start   Enter
   L1/R1         back / forward, like the side buttons of a mouse (browser, Files;
                 on the start screen of the handheld mode: the category above / below)
   Select+X      desktop <-> handheld mode (glyph-mode toggle)
   Select+Y      on-screen keyboard show/hide
+  (in Start and the menus: D-pad to move, Start = Enter to choose)
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
 
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
@@ -130,7 +133,7 @@ def key(code, value):
     kb.write(E.EV_KEY, code, value); kb.syn()
 # B clicks too: under the thumb it is easier than A
 # Retroid layout: B is the bottom button (BTN_SOUTH), A the right one (BTN_EAST),
-# X the top one (BTN_NORTH), Y the left one (BTN_WEST, only Select+Y)
+# X the top one (BTN_NORTH), Y the left one (BTN_WEST: Start, with Select the keyboard)
 buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE,
            E.BTN_TL: E.BTN_SIDE, E.BTN_TR: E.BTN_EXTRA}
 axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
@@ -190,6 +193,21 @@ while True:
                 if ev.code == E.BTN_WEST and E.BTN_SELECT in held:
                     if ev.value == 1:
                         osk_toggle()
+                    continue
+                # Select+A: quick settings (instead of a right click)
+                if ev.code == E.BTN_EAST and E.BTN_SELECT in held:
+                    if ev.value == 1:
+                        as_glyph("glyph-panel", ["glyph-panel", "quick"])
+                    continue
+                # Y: Start, the menu with the apps (a second press closes it)
+                if ev.code == E.BTN_WEST:
+                    if ev.value == 1 and active:
+                        as_glyph("glyph-start", ["glyph-start"])
+                    continue
+                # the button under Start on the left (BTN_MODE): the power menu
+                if ev.code == E.BTN_MODE:
+                    if ev.value == 1 and active:
+                        as_glyph("glyph-panel", ["glyph-panel", "power"])
                     continue
                 if ev.code == E.BTN_NORTH and E.BTN_SELECT in held:
                     if ev.value == 1:
