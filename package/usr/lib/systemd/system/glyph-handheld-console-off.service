@@ -1,0 +1,14 @@
+# Glyph handheld: greetd puts tty1 in text mode when it starts; the text console
+# (fbcon) then draws its empty, black screen over Plymouth's picture, although
+# Plymouth still runs. With the console off the screen, the picture stays until
+# Glyph draws. Only when Plymouth shows the start-up screen.
+[Unit]
+Description=Glyph handheld: text console off the screen (start-up screen stays)
+DefaultDependencies=no
+After=plymouth-start.service
+Before=greetd.service
+ConditionPathExists=/run/plymouth/pid
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for f in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" "$$f/name" && echo 0 > "$$f/bind"; done; exit 0'

@@ -1,12 +1,19 @@
 #!/usr/bin/python3
-"""Glyph handheld: the start-up screen says Shutting down … or Restarting …
-when the handheld shuts down or restarts (it said Starting …).
+"""Glyph handheld: two changes to the start-up screen (Plymouth's Glyph theme).
+
+1. It says Shutting down … or Restarting … when the handheld shuts down or
+   restarts (it said Starting …). Glyph's own template has this now too.
+2. While starting, the bar fills with time and is full just before Glyph shows.
+   The start-up screen now stays until Glyph draws (/usr/lib/glyph-handheld/splash),
+   and Plymouth's own progress stood full from the start on the handheld. The
+   session sends "glyph-100" just before Glyph starts: then the bar is full.
+   Shutting down and restarting keep Plymouth's own progress.
 
 The theme in /usr/share/plymouth/themes/glyph was made once when the image was
-built (glyph's extras/boot/install-boot.sh). Glyph's own template has the same
-change now; this brings it to a theme that was made before. Runs from the
-postinst; does nothing when the theme already follows Plymouth's mode.
+built (glyph's extras/boot/install-boot.sh). Runs from the postinst; leaves what
+is already done, and a theme that looks different, as it is.
 """
+import os
 import re
 import sys
 
@@ -15,22 +22,66 @@ try:
     s = open(F, encoding="utf-8").read()
 except OSError:
     sys.exit(0)                       # no Glyph start-up screen on this handheld
-if "Plymouth.GetMode" in s:
-    sys.exit(0)
-m = re.search(r'^if \(pics\) status\.image = Image\("starting\.png"\);\n'
-              r'else status\.image = Image\.Text\("Starting …", (.*)\);\n', s, re.M)
-if not m:
-    print("glyph-handheld: the start-up screen looks different; left as it is")
-    sys.exit(0)
-args = m.group(1)                     # colour and font, as install-boot.sh filled them in
-new = ('// the same screen shows when the handheld shuts down or restarts: say so\n'
-       'mode = Plymouth.GetMode();\n'
-       f'if (mode == "shutdown") status.image = Image.Text("Shutting down …", {args});\n'
-       f'else if (mode == "reboot") status.image = Image.Text("Restarting …", {args});\n'
-       'else if (pics) status.image = Image("starting.png");\n'
-       f'else status.image = Image.Text("Starting …", {args});\n')
-s = s[:m.start()] + new + s[m.end():]
-open(F + ".new", "w", encoding="utf-8").write(s)
-import os
-os.replace(F + ".new", F)
-print("glyph-handheld: the start-up screen now says Shutting down … / Restarting … too")
+old = s
+
+# the hand-made test of 9 December (at the end of the file) goes
+i = s.find("\n// GLYPH-TEST")
+if i >= 0:
+    s = s[:i].rstrip("\n") + "\n"
+
+# 1. Shutting down … / Restarting …
+if "Plymouth.GetMode" not in s:
+    m = re.search(r'^if \(pics\) status\.image = Image\("starting\.png"\);\n'
+                  r'else status\.image = Image\.Text\("Starting …", (.*)\);\n', s, re.M)
+    if m:
+        args = m.group(1)             # colour and font, as install-boot.sh filled them in
+        new = ('// the same screen shows when the handheld shuts down or restarts: say so\n'
+               'mode = Plymouth.GetMode();\n'
+               f'if (mode == "shutdown") status.image = Image.Text("Shutting down …", {args});\n'
+               f'else if (mode == "reboot") status.image = Image.Text("Restarting …", {args});\n'
+               'else if (pics) status.image = Image("starting.png");\n'
+               f'else status.image = Image.Text("Starting …", {args});\n')
+        s = s[:m.start()] + new + s[m.end():]
+        print("glyph-handheld: the start-up screen now says Shutting down … / Restarting … too")
+    else:
+        print("glyph-handheld: the start-up screen looks different; Shutting down … left out")
+
+# 2. the bar fills with time while starting
+MARK = "// glyph-handheld: the bar fills with time while starting"
+if MARK not in s:
+    if all(x in s for x in ("mode = Plymouth.GetMode();", "fun message_cb(", "seg[i] = Sprite(off);", "lit = 0;")):
+        s = s.rstrip("\n") + "\n\n" + MARK + """
+// (Plymouth's own progress stood full from the start); full when the session
+// says "glyph-100", just before Glyph starts (/usr/lib/glyph-handheld/splash)
+global.frame = 0;
+global.done = 0;
+fun quiet_cb(duration, progress) { }
+fun fill_cb() {
+  global.frame++;
+  t = global.frame / 50;
+  want = Math.Int(n * t / (t + 8));
+  if (global.done) want = n;
+  if (want < 1) want = 1;
+  if (want > n) want = n;
+  while (lit < want) {
+    seg[lit].SetImage(on);
+    lit++;
+  }
+}
+fun boot_message_cb(text) {
+  if (text == "glyph-100") global.done = 1;
+  else message_cb(text);
+}
+if (mode == "boot") {
+  Plymouth.SetBootProgressFunction(quiet_cb);
+  Plymouth.SetRefreshFunction(fill_cb);
+  Plymouth.SetMessageFunction(boot_message_cb);
+}
+"""
+        print("glyph-handheld: the bar of the start-up screen fills while starting")
+    else:
+        print("glyph-handheld: the start-up screen looks different; the filling bar left out")
+
+if s != old:
+    open(F + ".new", "w", encoding="utf-8").write(s)
+    os.replace(F + ".new", F)

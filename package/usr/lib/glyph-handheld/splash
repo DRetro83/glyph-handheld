@@ -1,0 +1,23 @@
+#!/bin/sh
+# splash - the session hands the start-up screen (Plymouth) over to Glyph.
+#
+#   splash handover   just before Glyph (labwc) starts (glyph-session-logged): the
+#                     bar full, then Plymouth lets go of the screen but leaves its
+#                     last picture on it (deactivate), so labwc can take the screen
+#                     and draws over it: no black screen in between
+#   splash end        once Glyph runs (labwc's autostart): Plymouth stops; the
+#                     picture is labwc's by then
+#
+# Plymouth only takes these from root: the user glyph may run this with sudo
+# (/etc/sudoers.d/glyph-handheld-splash). Does nothing when Plymouth is not running.
+command -v plymouth >/dev/null || exit 0
+plymouth --ping 2>/dev/null || exit 0
+case "${1:-}" in
+  handover)
+    plymouth display-message --text=glyph-100   # the bar full (the theme, plymouth-modes)
+    sleep 0.2
+    plymouth deactivate ;;
+  end)
+    plymouth quit --retain-splash ;;
+  *) echo "usage: splash handover|end" >&2; exit 2 ;;
+esac

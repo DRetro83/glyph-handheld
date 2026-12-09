@@ -1,0 +1,8 @@
+# Glyph handheld: a safety net. The session stops the start-up screen itself
+# (/usr/lib/glyph-handheld/splash); if Glyph did not start, it goes away here.
+[Unit]
+Description=Glyph handheld: stop the start-up screen a minute after the start
+
+[Timer]
+OnBootSec=60s
+AccuracySec=5s

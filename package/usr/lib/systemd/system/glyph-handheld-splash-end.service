@@ -1,0 +1,6 @@
+[Unit]
+Description=Glyph handheld: stop the start-up screen if it still runs
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/plymouth quit --retain-splash

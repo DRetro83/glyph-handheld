@@ -52,6 +52,12 @@ fi
 if [ -f "$AS" ] && command -v glyph-games >/dev/null && ! grep -q "glyph-games --autostart" "$AS"; then
   printf '\n# Glyph handheld: Games at login when Start-up in its menu says so\n(sleep 3; glyph-games --autostart) >/dev/null 2>&1 &\n' >> "$AS"
 fi
+# the start-up screen stops once Glyph runs (splash end; the handover is below);
+# the lines of the hand-made test of 9 December go
+if [ -f "$AS" ]; then
+  sed -i '/# PLYMOUTH-TEST/d' "$AS"
+  grep -q "glyph-handheld/splash end" "$AS" || printf '\n# Glyph handheld: the start-up screen stops once Glyph runs\n(sleep 3; sudo -n /usr/lib/glyph-handheld/splash end) >/dev/null 2>&1 &\n' >> "$AS"
+fi
 # once a day: a message when there is a newer Glyph handheld package (Arcade, padmouse)
 if [ -f "$AS" ] && command -v glyph-handheld-update >/dev/null && ! grep -q "glyph-handheld-update --notify" "$AS"; then
   printf '\n# Glyph handheld: a message when a newer package is on GitHub (once a day)\n(sleep 30; glyph-handheld-update --notify) >/dev/null 2>&1 &\n' >> "$AS"
@@ -70,4 +76,8 @@ fi
 /usr/lib/glyph-handheld/display-check --notify >/dev/null 2>&1 &
 # the sound at 20% at every start (START_VOLUME in /etc/glyph-handheld.conf)
 systemd-cat -t glyph-volume /usr/lib/glyph-handheld/start-volume &
+# the start-up screen: still on the screen (it stays until Glyph draws); the bar full,
+# then Plymouth lets go of the screen but leaves its picture, so labwc takes over
+# without a black screen in between (/usr/lib/glyph-handheld/splash)
+sudo -n /usr/lib/glyph-handheld/splash handover >/dev/null 2>&1
 exec systemd-cat -t glyph-session /usr/bin/glyph-session
