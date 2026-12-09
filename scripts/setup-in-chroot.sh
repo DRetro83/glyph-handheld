@@ -7,7 +7,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 # 1. our own files: boot entry helper, first-start resize, greetd, fstab
 cp -a $G/rootfs/. /
-chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-make-initrd /usr/lib/glyph-handheld/initrd-init /usr/sbin/glyph-boot-log /usr/sbin/glyph-wifi-from-boot /usr/bin/glyph-handheld-power /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
+chmod 755 /usr/sbin/glyph-boot-update /usr/sbin/glyph-make-initrd /usr/lib/glyph-handheld/initrd-init /usr/sbin/glyph-boot-log /usr/sbin/glyph-wifi-from-boot /usr/sbin/glyph-grow-root /etc/kernel/postinst.d/zz-glyph-boot
 cp $G/glyph-handheld.conf /etc/glyph-handheld.conf
 cp $G/glyph-version.txt /etc/glyph-version.txt
 echo glyph > /etc/hostname
