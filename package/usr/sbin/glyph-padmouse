@@ -4,6 +4,8 @@
   left stick    move the pointer (faster the further you push)
   right stick   scroll
   B             click          A   right click        X   middle click
+                (after the D-pad: B = Enter, it chooses what the arrows selected;
+                move the left stick and B clicks again)
   Y             Start (the apps; again: closed)
   the button under Start, left (BTN_MODE)   the power menu (lock, restart, off)
   Select+A      quick settings (Wi-Fi, sound, brightness …)
@@ -12,7 +14,7 @@
                 on the start screen of the handheld mode: the category above / below)
   Select+X      desktop <-> handheld mode (glyph-mode toggle)
   Select+Y      on-screen keyboard show/hide
-  (in Start and the menus: D-pad to move, Start = Enter to choose)
+  (in Start and the menus: D-pad to move, B or Start = Enter to choose)
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
 
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
@@ -129,6 +131,11 @@ keys = {E.BTN_DPAD_UP: E.KEY_UP, E.BTN_DPAD_DOWN: E.KEY_DOWN, E.BTN_DPAD_LEFT: E
 hat = {E.ABS_HAT0X: (E.KEY_LEFT, E.KEY_RIGHT), E.ABS_HAT0Y: (E.KEY_UP, E.KEY_DOWN)}
 hat_down = set()
 start_down = False
+# B follows what you used last: after the D-pad it is Enter (it chooses what the arrows
+# selected in Start, a menu or a list; the pointer is not there, so a click did nothing),
+# after the left stick it is a click again
+nav = False
+b_enter = False
 def key(code, value):
     kb.write(E.EV_KEY, code, value); kb.syn()
 # B clicks too: under the thumb it is easier than A
@@ -143,7 +150,7 @@ paused = False        # a game runs (the pause file); "on" is Select+Start
 next_check = 0.0
 def release_all():
     """Let go of every button and key we hold, so nothing stays pressed while a game runs."""
-    global start_down
+    global start_down, b_enter
     for b in (E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE, E.BTN_SIDE, E.BTN_EXTRA):
         ui.write(E.EV_KEY, b, 0)
     ui.syn()
@@ -152,6 +159,7 @@ def release_all():
     kb.syn()
     hat_down.clear()
     start_down = False
+    b_enter = False
 fx = fy = sx = sy = 0.0
 SPEED, SCROLL, TICK = 1400.0, 18.0, 1 / 120.0   # pixels/s at full tilt, wheel steps/s
 
@@ -183,7 +191,7 @@ while True:
                     if k in hat_down and k not in want:
                         hat_down.discard(k); key(k, 0)
                     elif k in want and k not in hat_down and active:
-                        hat_down.add(k); key(k, 1)
+                        hat_down.add(k); key(k, 1); nav = True
             elif ev.type == E.EV_KEY:
                 if ev.value: held.add(ev.code)
                 else: held.discard(ev.code)
@@ -231,7 +239,16 @@ while True:
                     continue
                 if active and ev.code in keys and ev.value in (0, 1):
                     key(keys[ev.code], ev.value)
+                    if ev.value == 1: nav = True
                     continue
+                # B after the D-pad: Enter (also let go as Enter, even if the stick moved meanwhile)
+                if ev.code == E.BTN_SOUTH and ev.value in (0, 1):
+                    if ev.value == 1 and active and nav:
+                        b_enter = True; key(E.KEY_ENTER, 1)
+                        continue
+                    if ev.value == 0 and b_enter:
+                        b_enter = False; key(E.KEY_ENTER, 0)
+                        continue
                 if active and ev.code in buttons and ev.value in (0, 1):
                     ui.write(E.EV_KEY, buttons[ev.code], ev.value); ui.syn()
     now = time.monotonic(); dt = now - last; last = now
@@ -245,6 +262,7 @@ while True:
     wrote = False
     if mx or my:
         ui.write(E.EV_REL, E.REL_X, mx); ui.write(E.EV_REL, E.REL_Y, my); wrote = True
+        nav = False   # the pointer moves: B clicks again
     if abs(wy) >= 30:
         ui.write(E.EV_REL, E.REL_WHEEL_HI_RES, -wy); sy -= wy / 120.0; wrote = True
     if abs(wx) >= 30:

@@ -102,7 +102,7 @@ while looking for the root partition.
 - [ ] GPU: `glxinfo -B` / `vulkaninfo --summary` show the Adreno 740
 - [ ] touch, Wi-Fi, Bluetooth, sound (speakers, headphones), brightness, battery
 - [x] the gamepad as a mouse on the desktop (glyph-padmouse): left stick moves,
-  right stick scrolls, B click, A right click, X middle click, **Y** Start,
+  right stick scrolls, B click (after the D-pad: Enter, it chooses), A right click, X middle click, **Y** Start,
   the button under Start (left) the power menu, **Select+A** quick settings, **Select+Start** on/off,
   **Select+Y** shows or hides the on-screen keyboard, D-pad = arrow keys, Start = Enter,
   L1/R1 = back/forward (like the side buttons of a mouse)
