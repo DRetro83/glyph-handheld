@@ -120,10 +120,13 @@ if [ "$1" = configure ]; then
     systemctl reenable glyph-padmouse.service >/dev/null 2>&1 || true
     systemctl restart glyph-padmouse.service || true
     systemctl enable --now glyph-display-check.timer >/dev/null 2>&1 || true
+    systemctl enable glyph-charge-limit.service >/dev/null 2>&1 || true
+    systemctl restart --no-block glyph-charge-limit.service || true
   else
     # building an image (no systemd running): only switch it on
     systemctl enable glyph-padmouse.service >/dev/null 2>&1 || true
     systemctl enable glyph-display-check.timer >/dev/null 2>&1 || true
+    systemctl enable glyph-charge-limit.service >/dev/null 2>&1 || true
   fi
 fi
 exit 0
@@ -136,6 +139,7 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop glyph-padmouse.service || true
   systemctl disable glyph-padmouse.service >/dev/null 2>&1 || true
   systemctl disable --now glyph-display-check.timer >/dev/null 2>&1 || true
+  systemctl disable glyph-charge-limit.service >/dev/null 2>&1 || true
 fi
 exit 0
 EOF

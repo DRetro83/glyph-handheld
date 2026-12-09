@@ -1,0 +1,10 @@
+[Unit]
+Description=Glyph handheld: stop charging at a limit (battery lasts longer)
+Documentation=file:///usr/lib/glyph-handheld/charge-limit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glyph-handheld/charge-limit
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,49 @@
+#!/bin/sh
+# Glyph handheld: stop charging at a limit, so a handheld that is often on the
+# charger keeps its battery longer. At every start (glyph-charge-limit.service).
+#
+#   CHARGE_LIMIT=80   stop at 80 %, start again below 75 % (the default)
+#   CHARGE_LIMIT=100  no limit: charge to full
+#
+# Your own limit: /etc/glyph-handheld-charge.conf with the line CHARGE_LIMIT=...
+# (the package never changes that file). Now at once: sudo systemctl restart
+# glyph-charge-limit
+CHARGE_LIMIT=80
+[ -r /etc/glyph-handheld-charge.conf ] && . /etc/glyph-handheld-charge.conf
+LIMIT=${CHARGE_LIMIT:-80}
+case "$LIMIT" in ''|*[!0-9]*) echo "glyph-charge-limit: CHARGE_LIMIT=$LIMIT is not a number"; exit 1 ;; esac
+[ "$LIMIT" -gt 100 ] && LIMIT=100
+[ "$LIMIT" -lt 50 ] && LIMIT=50          # below 50 % a handheld is not much use
+if [ "$LIMIT" -ge 100 ]; then END=100; START=0; else END=$LIMIT; START=$((LIMIT - 5)); fi
+
+# the battery driver (qcom_battmgr on the RP6) may come a little after the start
+found=""
+i=0
+while [ $i -lt 30 ]; do
+  for b in "${GLYPH_POWER_SUPPLY:-/sys/class/power_supply}"/*; do
+    [ "$(cat "$b/type" 2>/dev/null)" = Battery ] || continue
+    [ -w "$b/charge_control_end_threshold" ] && found="$found $b"
+  done
+  [ -n "$found" ] && break
+  i=$((i + 1)); sleep 1
+done
+if [ -z "$found" ]; then
+  echo "glyph-charge-limit: no battery with a charge limit here; nothing to do"
+  exit 0
+fi
+
+for b in $found; do
+  s="$b/charge_control_start_threshold"
+  e="$b/charge_control_end_threshold"
+  # the start must stay below the end: write them in the order that keeps it so
+  cur_end=$(cat "$e" 2>/dev/null || echo 100)
+  if [ "$END" -ge "${cur_end:-100}" ]; then
+    echo "$END" > "$e" 2>/dev/null
+    [ -w "$s" ] && echo "$START" > "$s" 2>/dev/null
+  else
+    [ -w "$s" ] && echo "$START" > "$s" 2>/dev/null
+    echo "$END" > "$e" 2>/dev/null
+  fi
+  echo "glyph-charge-limit: $(basename "$b"): charge to $(cat "$e" 2>/dev/null) %, again from below $(cat "$s" 2>/dev/null) %"
+done
+exit 0
