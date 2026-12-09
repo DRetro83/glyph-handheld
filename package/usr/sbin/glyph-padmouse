@@ -3,7 +3,8 @@
 
   left stick    move the pointer (faster the further you push)
   right stick   scroll
-  A and B       click          X   right click        Y   middle click
+  B             click          A   right click        X   middle click
+  Y             nothing on its own (Select+Y: the keyboard)
   D-pad         arrow keys     Start   Enter
   L1/R1         back / forward, like the side buttons of a mouse (browser, Files;
                 on the start screen of the handheld mode: the category above / below)
@@ -128,7 +129,9 @@ start_down = False
 def key(code, value):
     kb.write(E.EV_KEY, code, value); kb.syn()
 # B clicks too: under the thumb it is easier than A
-buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_LEFT, E.BTN_NORTH: E.BTN_RIGHT, E.BTN_WEST: E.BTN_MIDDLE,
+# Retroid layout: B is the bottom button (BTN_SOUTH), A the right one (BTN_EAST),
+# X the top one (BTN_NORTH), Y the left one (BTN_WEST, only Select+Y)
+buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE,
            E.BTN_TL: E.BTN_SIDE, E.BTN_TR: E.BTN_EXTRA}
 axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
