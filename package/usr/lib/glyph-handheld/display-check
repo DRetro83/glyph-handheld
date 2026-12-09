@@ -11,7 +11,8 @@
 #                            counts those lines in this start's kernel log; many: writes
 #                            /run/glyph-handheld/display-bad
 #   display-check --notify   (the user's session) waits for that check, then a message
-#                            when the screen did not start right
+#                            when the screen did not start right (a softer sound:
+#                            category glyph.quiet, Glyph 1.0.7)
 set -u
 D=/run/glyph-handheld
 LIMIT=20
@@ -27,7 +28,7 @@ if [ "${1:-}" = --notify ]; then
     *)   t="The screen did not start right"
          b="Everything is slow now (games too). Restart the handheld." ;;
   esac
-  command -v notify-send >/dev/null && notify-send -u critical -a "Glyph handheld" "$t" "$b"
+  command -v notify-send >/dev/null && notify-send -u critical -c glyph.quiet -a "Glyph handheld" "$t" "$b"
   exit 0
 fi
 
