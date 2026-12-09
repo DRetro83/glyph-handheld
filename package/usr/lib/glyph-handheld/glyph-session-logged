@@ -23,6 +23,9 @@ fi
 #   the power button: a short press turns the screen off and on, like a phone
 #   (glyph-handheld-power); Glyph's menu (Start) has Sleep, Restart and Off
 [ -f "$RC" ] && sed -i 's|command="glyph-power" /></keybind>|command="glyph-handheld-power" /></keybind>|' "$RC"
+#   Glyph 1.0.6 brings its own power-button line (Settings -> Power & lock; it
+#   does nothing unless "ask" is chosen): the handheld's comes back in its place
+[ -f "$RC" ] && sed -i 's|<keybind key="XF86PowerOff">.*</keybind>|<keybind key="XF86PowerOff"><action name="Execute" command="glyph-handheld-power" /></keybind>|' "$RC"
 if [ -f "$RC" ] && ! grep -q "XF86PowerOff" "$RC"; then
   sed -i 's|</keyboard>|  <!-- Glyph handheld: power button -->\n    <keybind key="XF86PowerOff"><action name="Execute" command="glyph-handheld-power" /></keybind>\n  </keyboard>|' "$RC"
 fi

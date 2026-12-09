@@ -1,29 +1,25 @@
 #!/bin/sh
 # The power button, short press (labwc runs this on XF86PowerOff), like a
-# phone: the screen goes off (locked first, when Settings -> Power & lock asks
-# for a password); the next press turns it on again. A long press switches off.
+# phone: the screen goes dark (locked first, when Settings -> Power & lock asks
+# for a password); the next press lights it again. A long press switches off.
 #
-#   glyph-handheld-power        screen off when it is on, on when it is off
-#   glyph-handheld-power off    screen off (also Sleep in Glyph's menu: real
-#                               sleep does not wake up on the RP6, see
+#   glyph-handheld-power        dark when it is lit, lit when it is dark
+#   glyph-handheld-power off    dark (also Sleep in Glyph's menu: real sleep
+#                               does not wake up on the RP6, see
 #                               /usr/lib/glyph-handheld/sleep-as-screen-off)
-#   glyph-handheld-power on     screen on
+#   glyph-handheld-power on     lit again
 #
-# While the screen is off the handheld uses little power: the processor runs at
-# its lowest speed and the gamepad mouse rests (no clicks you cannot see).
-. /etc/glyph-handheld.conf
+# The screen is not switched off (wlr-randr --off): the RP6's panel stays black
+# after it is switched on again (9 December 2026). Instead the backlight goes to
+# 0 and a black cover takes the touches, so nothing is tapped by accident. While
+# dark the handheld uses little power: no backlight, the processor at its lowest
+# speed, and the gamepad mouse rests.
 RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 PAUSE="$RUN/glyph-padmouse.pause"
-MARK="$RUN/glyph-screen-off"
+MARK="$RUN/glyph-screen-off"          # the pid in the pause file we made, or "-"
+SAVED="$RUN/glyph-backlight"          # the brightness before, per backlight
 
-screen_on() {
-  wlr-randr --json 2>/dev/null | python3 -c '
-import json, sys
-o = [x for x in json.load(sys.stdin) if x.get("name") == sys.argv[1]]
-print("yes" if o and o[0].get("enabled") else "no")' "$SCREEN" 2>/dev/null
-}
-
-# lowest or full speed for every processor group (/sys/.../scaling_max_freq is
+# lowest or full speed for every processor group (scaling_max_freq is
 # writable for the user glyph: /usr/lib/tmpfiles.d/glyph-handheld.conf)
 cpu_speed() {
   for p in /sys/devices/system/cpu/cpufreq/policy*; do
@@ -34,21 +30,34 @@ cpu_speed() {
 
 go_off() {
   glyph-lock >/dev/null 2>&1 &
-  sleep 0.3
-  wlr-randr --output "$SCREEN" --off
+  # the cover first: black at once, and it takes the touches
+  /usr/lib/glyph-handheld/screen-cover >/dev/null 2>&1 &
+  : > "$SAVED"
+  for b in /sys/class/backlight/*; do
+    [ -w "$b/brightness" ] || continue
+    echo "$b $(cat "$b/brightness")" >> "$SAVED"
+    echo 0 > "$b/brightness"
+  done
   # the gamepad mouse rests (its pause file, like during a game); a game that
   # already paused it keeps its own file
   if [ ! -e "$PAUSE" ]; then
     lw=$(pgrep -u "$(id -u)" -x labwc | head -1)
-    [ -n "$lw" ] && echo "$lw" > "$PAUSE" && echo "$lw" > "$MARK"
+    if [ -n "$lw" ]; then echo "$lw" > "$PAUSE"; echo "$lw" > "$MARK"; else echo - > "$MARK"; fi
+  else
+    echo - > "$MARK"
   fi
   cpu_speed low
 }
 
 go_on() {
   cpu_speed full
-  wlr-randr --output "$SCREEN" --on
-  glyph-screens apply >/dev/null 2>&1
+  if [ -s "$SAVED" ]; then
+    while read -r b v; do
+      [ -w "$b/brightness" ] && [ "${v:-0}" -gt 0 ] && echo "$v" > "$b/brightness"
+    done < "$SAVED"
+  fi
+  rm -f "$SAVED"
+  pkill -u "$(id -u)" -f /usr/lib/glyph-handheld/screen-cover
   # only the pause this script made goes away
   if [ -e "$MARK" ]; then
     [ "$(cat "$PAUSE" 2>/dev/null)" = "$(cat "$MARK")" ] && rm -f "$PAUSE"
@@ -57,8 +66,8 @@ go_on() {
 }
 
 case "${1:-toggle}" in
-  off) [ "$(screen_on)" = yes ] && go_off ;;
+  off) [ -e "$MARK" ] || go_off ;;
   on)  go_on ;;
-  *)   if [ "$(screen_on)" = yes ]; then go_off; else go_on; fi ;;
+  *)   if [ -e "$MARK" ]; then go_on; else go_off; fi ;;
 esac
 exit 0
