@@ -1,0 +1,64 @@
+#!/bin/sh
+# The power button, short press (labwc runs this on XF86PowerOff), like a
+# phone: the screen goes off (locked first, when Settings -> Power & lock asks
+# for a password); the next press turns it on again. A long press switches off.
+#
+#   glyph-handheld-power        screen off when it is on, on when it is off
+#   glyph-handheld-power off    screen off (also Sleep in Glyph's menu: real
+#                               sleep does not wake up on the RP6, see
+#                               /usr/lib/glyph-handheld/sleep-as-screen-off)
+#   glyph-handheld-power on     screen on
+#
+# While the screen is off the handheld uses little power: the processor runs at
+# its lowest speed and the gamepad mouse rests (no clicks you cannot see).
+. /etc/glyph-handheld.conf
+RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+PAUSE="$RUN/glyph-padmouse.pause"
+MARK="$RUN/glyph-screen-off"
+
+screen_on() {
+  wlr-randr --json 2>/dev/null | python3 -c '
+import json, sys
+o = [x for x in json.load(sys.stdin) if x.get("name") == sys.argv[1]]
+print("yes" if o and o[0].get("enabled") else "no")' "$SCREEN" 2>/dev/null
+}
+
+# lowest or full speed for every processor group (/sys/.../scaling_max_freq is
+# writable for the user glyph: /usr/lib/tmpfiles.d/glyph-handheld.conf)
+cpu_speed() {
+  for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    [ -w "$p/scaling_max_freq" ] || continue
+    if [ "$1" = low ]; then cat "$p/cpuinfo_min_freq"; else cat "$p/cpuinfo_max_freq"; fi > "$p/scaling_max_freq" 2>/dev/null
+  done
+}
+
+go_off() {
+  glyph-lock >/dev/null 2>&1 &
+  sleep 0.3
+  wlr-randr --output "$SCREEN" --off
+  # the gamepad mouse rests (its pause file, like during a game); a game that
+  # already paused it keeps its own file
+  if [ ! -e "$PAUSE" ]; then
+    lw=$(pgrep -u "$(id -u)" -x labwc | head -1)
+    [ -n "$lw" ] && echo "$lw" > "$PAUSE" && echo "$lw" > "$MARK"
+  fi
+  cpu_speed low
+}
+
+go_on() {
+  cpu_speed full
+  wlr-randr --output "$SCREEN" --on
+  glyph-screens apply >/dev/null 2>&1
+  # only the pause this script made goes away
+  if [ -e "$MARK" ]; then
+    [ "$(cat "$PAUSE" 2>/dev/null)" = "$(cat "$MARK")" ] && rm -f "$PAUSE"
+    rm -f "$MARK"
+  fi
+}
+
+case "${1:-toggle}" in
+  off) [ "$(screen_on)" = yes ] && go_off ;;
+  on)  go_on ;;
+  *)   if [ "$(screen_on)" = yes ]; then go_off; else go_on; fi ;;
+esac
+exit 0

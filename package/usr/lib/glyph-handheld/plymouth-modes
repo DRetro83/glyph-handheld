@@ -1,0 +1,36 @@
+#!/usr/bin/python3
+"""Glyph handheld: the start-up screen says Shutting down … or Restarting …
+when the handheld shuts down or restarts (it said Starting …).
+
+The theme in /usr/share/plymouth/themes/glyph was made once when the image was
+built (glyph's extras/boot/install-boot.sh). Glyph's own template has the same
+change now; this brings it to a theme that was made before. Runs from the
+postinst; does nothing when the theme already follows Plymouth's mode.
+"""
+import re
+import sys
+
+F = "/usr/share/plymouth/themes/glyph/glyph.script"
+try:
+    s = open(F, encoding="utf-8").read()
+except OSError:
+    sys.exit(0)                       # no Glyph start-up screen on this handheld
+if "Plymouth.GetMode" in s:
+    sys.exit(0)
+m = re.search(r'^if \(pics\) status\.image = Image\("starting\.png"\);\n'
+              r'else status\.image = Image\.Text\("Starting …", (.*)\);\n', s, re.M)
+if not m:
+    print("glyph-handheld: the start-up screen looks different; left as it is")
+    sys.exit(0)
+args = m.group(1)                     # colour and font, as install-boot.sh filled them in
+new = ('// the same screen shows when the handheld shuts down or restarts: say so\n'
+       'mode = Plymouth.GetMode();\n'
+       f'if (mode == "shutdown") status.image = Image.Text("Shutting down …", {args});\n'
+       f'else if (mode == "reboot") status.image = Image.Text("Restarting …", {args});\n'
+       'else if (pics) status.image = Image("starting.png");\n'
+       f'else status.image = Image.Text("Starting …", {args});\n')
+s = s[:m.start()] + new + s[m.end():]
+open(F + ".new", "w", encoding="utf-8").write(s)
+import os
+os.replace(F + ".new", F)
+print("glyph-handheld: the start-up screen now says Shutting down … / Restarting … too")

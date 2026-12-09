@@ -1,0 +1,18 @@
+#!/bin/sh
+# Glyph handheld: "Sleep" turns the screen off instead (systemd-suspend.service
+# runs this, see systemd-suspend.service.d/glyph-handheld.conf).
+# On the RP6 (SM8550, kernel 7.3) neither the deep sleep (mem) nor the light one
+# (s2idle, freeze) wakes up again: only a long press on the power button brings
+# the handheld back. So Sleep in Glyph's menu, and sleep after a while on
+# battery (Settings -> Power & lock), turn the screen off like a short press on
+# the power button: little power, and the power button turns it on again.
+uid=$(id -u glyph 2>/dev/null) || exit 0
+run=/run/user/$uid
+wl=$(ls "$run" 2>/dev/null | grep '^wayland-[0-9]*$' | head -1)
+if [ -z "$wl" ]; then
+  echo "glyph-handheld: sleep: no Glyph session, nothing to turn off"
+  exit 0
+fi
+echo "glyph-handheld: sleep: the screen goes off instead (real sleep does not wake up on this handheld)"
+exec runuser -u glyph -- env XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY="$wl" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$run/bus" /usr/bin/glyph-handheld-power off

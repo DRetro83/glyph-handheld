@@ -108,6 +108,13 @@ if [ "$1" = configure ]; then
     udevadm control --reload 2>/dev/null || true
     udevadm trigger --action=change --subsystem-match=input 2>/dev/null || true
   fi
+  # the processor's top speed writable for glyph (tmpfiles.d/glyph-handheld.conf):
+  # the screen off uses little power; at once on a running handheld
+  if [ -d /run/systemd/system ]; then
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/glyph-handheld.conf >/dev/null 2>&1 || true
+  fi
+  # the start-up screen: Shutting down … / Restarting … instead of Starting …
+  /usr/lib/glyph-handheld/plymouth-modes || true
   # more memory mappings for Wine/Proton games (80-glyph-handheld.conf), at once
   if [ -d /proc/sys/vm ]; then
     sysctl -q -p /usr/lib/sysctl.d/80-glyph-handheld.conf 2>/dev/null || true
