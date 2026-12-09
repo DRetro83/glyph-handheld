@@ -1,0 +1,28 @@
+#!/usr/bin/python3
+"""Glyph handheld: a black cover over the whole screen while it is dark
+(glyph-handheld-power off). It takes every touch and key, so nothing is tapped
+by accident in a pocket; the power button still reaches labwc, which runs
+glyph-handheld-power again, and that ends this cover."""
+import signal
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gtk, GtkLayerShell  # noqa: E402
+
+w = Gtk.Window()
+GtkLayerShell.init_for_window(w)
+GtkLayerShell.set_namespace(w, "glyph-screen-cover")
+GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+    GtkLayerShell.set_anchor(w, e, True)
+GtkLayerShell.set_exclusive_zone(w, -1)
+GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+css = Gtk.CssProvider()
+css.load_from_data(b"window { background: #000000; }")
+w.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+w.connect("destroy", Gtk.main_quit)
+signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
+w.show_all()
+Gtk.main()
