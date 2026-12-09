@@ -5,7 +5,8 @@
 #   (glyph-padmouse and its service), the login script (glyph-session-logged), Steam
 #   (glyph-steam, /usr/games/steam), the updater itself, and two system settings: no
 #   suspend (sleep.conf.d), more memory mappings for games (sysctl.d), and a check a minute
-#   after the start that the screen came up right (display-check). Everything in package/.
+#   after the start that the screen came up right (display-check), and the start-up screen
+#   kept until Glyph draws (plymouth-quit.service.d). Everything in package/.
 # The boot files, kernel, fstab, greetd, udev and polkit rules stay in rootfs/: only
 # a new image changes those.
 #
