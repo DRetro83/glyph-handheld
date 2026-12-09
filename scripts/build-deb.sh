@@ -6,7 +6,8 @@
 #   (glyph-steam, /usr/games/steam), the updater itself, and two system settings: no
 #   suspend (sleep.conf.d), more memory mappings for games (sysctl.d), and a check a minute
 #   after the start that the screen came up right (display-check), and the start-up screen
-#   kept until Glyph draws (plymouth-quit.service.d). Everything in package/.
+#   kept until Glyph draws (splash, plymouth-quit*.service.d, greetd.service.d and a
+#   sudoers line for the hand-over). Everything in package/.
 # The boot files, kernel, fstab, greetd, udev and polkit rules stay in rootfs/: only
 # a new image changes those.
 #
@@ -31,6 +32,9 @@ cp assets.lock "$PKG/usr/share/glyph-handheld/assets.lock"
 find "$PKG" -name '__pycache__' -prune -exec rm -rf {} +
 find "$PKG/usr/share" "$PKG/usr/lib/systemd" -type f -exec chmod 644 {} +
 chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/games/"* "$PKG/usr/lib/glyph-handheld/"*
+# sudo ignores a sudoers file that others can write or read
+chmod 755 "$PKG/etc" "$PKG/etc/sudoers.d"
+chmod 440 "$PKG/etc/sudoers.d/"*
 mkdir -p "$PKG/DEBIAN"
 
 cat > "$PKG/DEBIAN/control" <<EOF
@@ -113,7 +117,8 @@ if [ "$1" = configure ]; then
   if [ -d /run/systemd/system ]; then
     systemd-tmpfiles --create /usr/lib/tmpfiles.d/glyph-handheld.conf >/dev/null 2>&1 || true
   fi
-  # the start-up screen: Shutting down … / Restarting … instead of Starting …
+  # the start-up screen: Shutting down … / Restarting … instead of Starting …, and the
+  # bar that fills while starting (the screen now stays until Glyph draws)
   /usr/lib/glyph-handheld/plymouth-modes || true
   # more memory mappings for Wine/Proton games (80-glyph-handheld.conf), at once
   if [ -d /proc/sys/vm ]; then

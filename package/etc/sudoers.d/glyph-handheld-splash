@@ -1,0 +1,3 @@
+# Glyph handheld: the session hands the start-up screen over to Glyph
+# (/usr/lib/glyph-handheld/splash; Plymouth only takes this from root)
+glyph ALL=(root) NOPASSWD: /usr/lib/glyph-handheld/splash handover, /usr/lib/glyph-handheld/splash end
