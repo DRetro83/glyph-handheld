@@ -1,15 +1,25 @@
 #!/bin/sh
 # update-system - the part of glyph-handheld-update that needs root (one password):
 #   1. the new glyph-handheld package, when the updater downloaded one
+#   1b. a new kernel, when the updater downloaded one (checked against SHA256SUMS);
+#       its install writes the boot partition (glyph-boot-update: the kernel before
+#       stays as the reserve, the new one starts on trial); kernels other than the
+#       running one and the new one are removed
 #   2. Debian's updates (apt), with your own changes to settings files kept
 #   3. the big parts at the versions the package asks for (Lutris, Wine, Mono, Gecko)
 #   4. the device settings (apply-device)
-#   pkexec /usr/lib/glyph-handheld/update-system [GLYPH-HANDHELD.deb]
+#   pkexec /usr/lib/glyph-handheld/update-system [GLYPH-HANDHELD.deb] [--kernel LINUX-IMAGE.deb]
 set -e
 [ "$(id -u)" = 0 ] || { echo "update-system: run as root (pkexec)" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 OPTS="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
-DEB=${1:-}
+DEB=; KDEB=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --kernel) KDEB=${2:-}; [ $# -ge 2 ] && shift; shift ;;
+    *) DEB=$1; shift ;;
+  esac
+done
 L=/usr/lib/glyph-handheld
 
 echo ":: Debian: package lists"
@@ -20,6 +30,18 @@ if [ -n "$DEB" ]; then
   echo ":: Glyph handheld package"
   # shellcheck disable=SC2086
   apt-get $OPTS install "$DEB"
+fi
+if [ -n "$KDEB" ]; then
+  case "$KDEB" in /*.deb) ;; *) echo "update-system: not a .deb: $KDEB" >&2; exit 2 ;; esac
+  KPKG=$(dpkg-deb -f "$KDEB" Package)
+  case "$KPKG" in linux-image-*) ;; *) echo "update-system: not a kernel: $KPKG" >&2; exit 2 ;; esac
+  echo ":: Kernel ${KPKG#linux-image-}"
+  # shellcheck disable=SC2086
+  apt-get $OPTS install "$KDEB"
+  # keep the running kernel (the reserve) and the new one; older ones go
+  for p in $(dpkg-query -W -f='${Package}\n' 'linux-image-*' 2>/dev/null); do
+    case "$p" in "linux-image-$(uname -r)"|"$KPKG") ;; *) echo "   removing $p"; apt-get -y purge "$p" || true ;; esac
+  done
 fi
 echo ":: Debian: updates"
 # shellcheck disable=SC2086

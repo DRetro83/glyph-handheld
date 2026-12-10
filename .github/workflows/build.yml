@@ -66,6 +66,35 @@ jobs:
           name: kernel
           path: work/out/linux-image-*.deb
 
+  # the kernel on its own release, for glyph-handheld-update (only from main: what is on
+  # main is what handhelds get). A handheld installs it when it does not have that kernel
+  # yet (each build has its own name, rocknix.lock KERNEL_BUILD).
+  kernel-release:
+    needs: kernel
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel
+          path: out
+      - name: Publish to the release "glyph-handheld-kernel-SOC"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOC: ${{ needs.kernel.outputs.soc }}
+        run: |
+          TAG="glyph-handheld-kernel-$(echo "$SOC" | tr 'A-Z' 'a-z')"
+          cd out; ls -la; sha256sum linux-image-*.deb > SHA256SUMS; cat SHA256SUMS
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --prerelease --title "Glyph handheld: kernel ($SOC)" \
+              --notes "The ROCKNIX kernel for $SOC as a Debian package. glyph-handheld-update installs it; the kernel before stays as a reserve, and the new one starts on trial (3 tries)."
+          # only the newest kernel stays on the release
+          for old in $(gh release view "$TAG" --json assets -q '.assets[].name' | grep '^linux-image-.*\.deb$'); do
+            [ -f "$old" ] || gh release delete-asset "$TAG" "$old" -y
+          done
+          gh release upload "$TAG" linux-image-*.deb SHA256SUMS --clobber
+
   image:
     needs: kernel
     runs-on: ubuntu-24.04-arm

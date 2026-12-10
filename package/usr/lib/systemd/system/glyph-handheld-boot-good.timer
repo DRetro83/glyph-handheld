@@ -1,0 +1,8 @@
+# Glyph handheld: a new kernel starts on trial (3 tries); two minutes after a start
+# with Glyph running, it is confirmed (/usr/lib/glyph-handheld/boot-good).
+[Unit]
+Description=Glyph handheld: confirm a new kernel two minutes after the start
+
+[Timer]
+OnBootSec=2min
+AccuracySec=10s

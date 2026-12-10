@@ -78,9 +78,11 @@ cp "$DEV/linux/linux.aarch64.conf" "$S/.config"
 mkdir -p "$S/external-firmware"
 cp /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s "$S/external-firmware/"
 cd "$S"
+# each build its own name (rocknix.lock: KERNEL_BUILD): 7.3.5-glyph, 7.3.5-glyph2 …
+LOCALV=-glyph; [ "${KERNEL_BUILD:-1}" -gt 1 ] && LOCALV="-glyph$KERNEL_BUILD"
 scripts/config --set-str CONFIG_INITRAMFS_SOURCE "" \
                --set-str CONFIG_DEFAULT_HOSTNAME "glyph" \
-               --set-str CONFIG_LOCALVERSION "-glyph" \
+               --set-str CONFIG_LOCALVERSION "$LOCALV" \
                --disable CONFIG_LOCALVERSION_AUTO \
                --set-str CONFIG_EXTRA_FIRMWARE "regulatory.db regulatory.db.p7s" \
                --set-str CONFIG_EXTRA_FIRMWARE_DIR "external-firmware" \
@@ -97,7 +99,7 @@ MAKE=(make ARCH=arm64 -j"$(nproc)" DTC_FLAGS=-@)
 "${MAKE[@]}" olddefconfig
 grep -q '^CONFIG_INITRAMFS_SOURCE=""' .config
 # -d: the build dependencies are checked by the workflow, not by dpkg (cross builds)
-"${MAKE[@]}" KDEB_PKGVERSION="$KERNEL_VERSION-1" DPKG_FLAGS=-d bindeb-pkg
+"${MAKE[@]}" KDEB_PKGVERSION="$KERNEL_VERSION-${KERNEL_BUILD:-1}" DPKG_FLAGS=-d bindeb-pkg
 
 mv "$W"/linux-image-*.deb "$W"/linux-headers-*.deb "$HERE/work/out/"
 rm -f "$W"/linux-libc-dev_*.deb "$W"/*-dbg_*.deb

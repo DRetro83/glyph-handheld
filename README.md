@@ -146,6 +146,17 @@ sudo scripts/build-image.sh rp6        # -> work/out/glyph-handheld-rp6-*.img.xz
 A new kernel installed with `apt` lands on the boot partition by itself, as
 `\glyph\linux.efi` (`/etc/kernel/postinst.d/zz-glyph-boot` → `glyph-boot-update`).
 
+**Kernel updates** come with `glyph-handheld-update`: every kernel build has its own
+name (`rocknix.lock`: `KERNEL_BUILD`; 7.3.5-glyph, 7.3.5-glyph2 …) and is published on
+the release `glyph-handheld-kernel-sm8550`. A handheld that does not have that build
+installs it; `glyph-boot-update` keeps the kernel before as a reserve
+(`\glyph\previous`, entry `glyph-previous.conf`) and starts the new one on trial
+(`glyph+3.conf`: systemd-boot counts the tries down by renaming the file). Two minutes
+after a start with Glyph running on it, `boot-good` confirms it (`glyph.conf`). When
+the three tries run out, the entry goes last and the reserve starts. The RP6's firmware
+gives Linux no EFI variables, so this is done with file names, not systemd's own boot
+assessment. To ship a kernel: raise `KERNEL_BUILD` (or change the kernel), merge to main.
+
 **Another device** with a chip ROCKNIX supports: add `devices/NAME.conf` with its
 SoC, devicetree and screen.
 

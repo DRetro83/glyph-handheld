@@ -1,0 +1,6 @@
+[Unit]
+Description=Glyph handheld: confirm a new kernel once Glyph runs on it
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glyph-handheld/boot-good
