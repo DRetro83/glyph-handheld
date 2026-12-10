@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # glyph-handheld-update - everything on the handheld up to date, without a new image:
 #   Glyph handheld's own package (Arcade, the gamepad mouse, the login script, the RP6
-#   settings and this updater), Debian's updates, Lutris, Wine with Mono and Gecko
-#   (the versions the package asks for), and Glyph itself (glyph-update).
+#   settings and this updater), the kernel, Debian's updates, Lutris, Wine with Mono and
+#   Gecko (the versions the package asks for), and Glyph itself (glyph-update).
 #
 #   glyph-handheld-update            look, and install what is newer (asks your password)
 #   glyph-handheld-update --check    only say what is newer (exit 0: something, 1: nothing)
 #   glyph-handheld-update --notify   at login: at most once a day, a message when there is something
 #
-# Not here: the kernel and the boot partition (glyph-boot-update writes those when a
-# kernel package is installed) and the partitions: those come with a new image.
+# The kernel (release glyph-handheld-kernel-SOC): installed when the handheld does not
+# have that build yet; glyph-boot-update keeps the kernel before as a reserve and starts
+# the new one on trial (3 tries; boot-good confirms it once Glyph runs on it).
+# Not here: the partitions: those come with a new image.
 # Your settings, games and Lutris library stay as they are.
 set -euo pipefail
 REPO=DRetro83/glyph-handheld
@@ -36,8 +38,9 @@ asset_url() {
 # (GitHub's links write the "+" of a version as %2B)
 version_of() { basename "$1" | sed 's/%2[Bb]/+/g; s/^[a-z-]*_\(.*\)_all\.deb$/\1/'; }
 
-# what is newer: lines "name have new" in $NEWS; the package's download URL in $PKG_URL
-NEWS=; PKG_URL=
+# what is newer: lines "name have new" in $NEWS; the package's download URL in $PKG_URL,
+# the kernel's in $KERNEL_URL (with its SHA256SUMS in $KERNEL_SUMS)
+NEWS=; PKG_URL=; KERNEL_URL=; KERNEL_SUMS=
 look() {
   local url v
   # 1. our package (it also brings the versions for Lutris and Wine: those are compared
@@ -55,14 +58,28 @@ look() {
     v=$(version_of "$url"); HAVE=$(have_pkg glyph-desktop)
     [[ -n "$HAVE" ]] && dpkg --compare-versions "$v" gt "$HAVE" && NEWS+="glyph ${HAVE} $v"$'\n'
   fi
-  # 3. Lutris, Wine, Mono, Gecko: against the newest package's versions (from GitHub)
+  # 3. the kernel: a build this handheld does not have yet (each build has its own name)
+  local soc ktag kpkg
+  soc=$(. /etc/glyph-handheld.conf 2>/dev/null; echo "${SOC:-}")
+  if [[ -n "$soc" ]]; then
+    ktag="glyph-handheld-kernel-${soc,,}"
+    url=$(asset_url "$REPO" "$ktag" 'linux-image-[^"]*_arm64\.deb' || true)
+    if [[ -n "$url" ]]; then
+      kpkg=$(basename "$url" | cut -d_ -f1)
+      if [[ -z "$(have_pkg "$kpkg")" ]]; then
+        NEWS+="kernel $(uname -r) ${kpkg#linux-image-}"$'\n'; KERNEL_URL=$url
+        KERNEL_SUMS=$(asset_url "$REPO" "$ktag" '/SHA256SUMS' || true)
+      fi
+    fi
+  fi
+  # 4. Lutris, Wine, Mono, Gecko: against the newest package's versions (from GitHub)
   local lock; lock=$(mktemp)
   if curl -fsSL --max-time 20 "https://raw.githubusercontent.com/$REPO/main/assets.lock" -o "$lock"; then
     NEWS+=$(GLYPH_ASSETS_LOCK=$lock "$L/components" outdated 2>/dev/null || true)
     [[ -n "$NEWS" && "${NEWS: -1}" != $'\n' ]] && NEWS+=$'\n'
   fi
   rm -f "$lock"
-  # 4. Debian: only known after "apt update" (as root), so not counted here
+  # 5. Debian: only known after "apt update" (as root), so not counted here
   return 0
 }
 
@@ -107,15 +124,32 @@ if [[ -n "$PKG_URL" ]]; then
     { say " ! That is not a Glyph handheld package." " ! Dat is geen Glyph handheld-pakket." >&2; exit 1; }
   DEB="$TMP/glyph-handheld.deb"
 fi
-# everything that needs root in one go (one password): package, Debian, Lutris/Wine, settings
+KDEB=
+if [[ -n "$KERNEL_URL" ]]; then
+  kname=$(basename "$KERNEL_URL" | sed 's/%2[Bb]/+/g')
+  say ":: Downloading the kernel ${kname%%_*}" ":: De kernel ${kname%%_*} downloaden"
+  if [[ -n "$KERNEL_SUMS" ]] && curl -fL --max-time 600 "$KERNEL_URL" -o "$TMP/$kname" &&
+     curl -fsSL --max-time 30 "$KERNEL_SUMS" -o "$TMP/SHA256SUMS" &&
+     (cd "$TMP" && grep " $kname\$" SHA256SUMS | sha256sum -c --quiet -); then
+    chmod 644 "$TMP/$kname"; KDEB="$TMP/$kname"
+  else
+    say " ! The kernel could not be downloaded or checked; it is left out this time." \
+        " ! De kernel kon niet gedownload of gecontroleerd worden; hij wordt deze keer overgeslagen." >&2
+  fi
+fi
+# everything that needs root in one go (one password): package, kernel, Debian, Lutris/Wine, settings
 say ":: Installing (Debian's updates are looked for too; this can take a while)" \
     ":: Installeren (ook Debian-updates; dit kan even duren)"
 # (update-system installs the new package first, then uses its components and settings)
-pkexec "$L/update-system" ${DEB:+"$DEB"}
+pkexec "$L/update-system" ${DEB:+"$DEB"} ${KDEB:+--kernel "$KDEB"}
 # Glyph itself: its own updater (it asks again when there is a newer Glyph)
 if command -v glyph-update >/dev/null; then
   say ":: Glyph" ":: Glyph"
   glyph-update || say " ! Glyph's update did not finish" " ! De update van Glyph is niet gelukt"
 fi
 mkdir -p "$(dirname "$STAMP")"; touch "$STAMP"
+if [[ -n "$KDEB" ]]; then
+  say " ✓ A new kernel is ready: it starts on trial after the restart. If it does not come up, restart (up to 3 times): then the handheld starts the kernel before by itself." \
+      " ✓ Een nieuwe kernel staat klaar: hij start op proef na de herstart. Komt hij niet op, herstart dan (tot 3 keer): dan start de handheld vanzelf met de vorige kernel."
+fi
 say " ✓ Done. Restart the handheld to use everything." " ✓ Klaar. Herstart de handheld om alles te gebruiken."

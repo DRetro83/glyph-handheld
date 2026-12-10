@@ -12,16 +12,61 @@
 #   \loader\entries\glyph.conf    linux + devicetree + options
 #   \glyph\initrd.img             busybox: finds the partitions, writes the
 #                                 kernel log to \glyph-dmesg.txt, starts the system
-# Runs after every kernel install (/etc/kernel/postinst.d/zz-glyph-boot).
+# A new kernel version keeps the one before it as a reserve, and starts on trial:
+#   \glyph\previous\linux.efi  the kernel before (with its initrd and devicetree)
+#   \loader\entries\glyph+3.conf     the new kernel, 3 tries (systemd-boot counts them
+#                                     down by renaming the file: glyph+2-1.conf ...)
+#   \loader\entries\glyph-previous.conf
+# Once Glyph runs on the new kernel, /usr/lib/glyph-handheld/boot-good renames the
+# entry to glyph.conf (no counter). When the tries run out, systemd-boot sorts the
+# entry last and starts the reserve. (The RP6's firmware gives Linux no EFI
+# variables, so systemd's own boot assessment cannot be used: we rename ourselves.)
+# Runs after every kernel install (/etc/kernel/postinst.d/zz-glyph-boot), and after a
+# new command line (apply-device). Comes with the glyph-handheld package too.
 #   glyph-boot-update [VERSION]
 set -e
 . /etc/glyph-handheld.conf
 ESP=/boot/efi
+E="$ESP/loader/entries"
 V=${1:-$(linux-version list | linux-version sort | tail -1)}
 K="/boot/vmlinuz-$V"
 [ -f "$K" ] || { echo "glyph-boot-update: no $K" >&2; exit 1; }
 mountpoint -q "$ESP" || [ -n "$GLYPH_IMAGE_BUILD" ] || { echo "glyph-boot-update: $ESP is not mounted" >&2; exit 1; }
-mkdir -p "$ESP/EFI/BOOT" "$ESP/glyph" "$ESP/loader/entries"
+mkdir -p "$ESP/EFI/BOOT" "$ESP/glyph" "$E"
+DTBF=$(basename "$DTB")
+
+# the entry of the kernel on the boot partition now (glyph.conf, or glyph+N[-M].conf on trial)
+CUR_ENTRY=$(ls "$E"/glyph.conf "$E"/glyph+*.conf 2>/dev/null | head -1 || true)
+CUR=; [ -n "$CUR_ENTRY" ] && CUR=$(sed -n 's/^version *//p' "$CUR_ENTRY")
+if [ -n "$CUR" ] && [ "$CUR" != "$V" ] && [ -f "$ESP/glyph/linux.efi" ] && [ "$CUR_ENTRY" != "$E/glyph.conf" ] && [ -f "$E/glyph-previous.conf" ]; then
+  # a new kernel version while the one before it is still on trial or did not start:
+  # the reserve stays (it is the one that worked), the untried kernel is replaced
+  NEW_ENTRY="$E/glyph+3.conf"
+  echo "glyph-boot-update: $CUR was not confirmed; the reserve stays, $V starts on trial (3 tries)"
+elif [ -n "$CUR" ] && [ "$CUR" != "$V" ] && [ -f "$ESP/glyph/linux.efi" ]; then
+  # a new kernel version: the one there now (confirmed) becomes the reserve
+  rm -rf "$ESP/glyph/previous"; mkdir -p "$ESP/glyph/previous"
+  cp "$ESP/glyph/linux.efi" "$ESP/glyph/previous/linux.efi"
+  cp "$ESP/glyph/initrd.img" "$ESP/glyph/previous/initrd.img"
+  cp "$ESP/dtbs/$DTBF" "$ESP/glyph/previous/$DTBF"
+  PREV_OPTS=$(sed -n 's/^options *//p' "$CUR_ENTRY")
+  cat > "$E/glyph-previous.conf.new" <<EOF
+title      Glyph ($DEVICE_NAME), kernel before ($CUR)
+sort-key   glyph-2
+version    $CUR
+linux      /glyph/previous/linux.efi
+initrd     /glyph/previous/initrd.img
+devicetree /glyph/previous/$DTBF
+options    $PREV_OPTS
+EOF
+  mv "$E/glyph-previous.conf.new" "$E/glyph-previous.conf"
+  NEW_ENTRY="$E/glyph+3.conf"
+  echo "glyph-boot-update: $CUR stays as the reserve; $V starts on trial (3 tries)"
+elif [ -n "$CUR_ENTRY" ]; then
+  NEW_ENTRY=$CUR_ENTRY                # the same kernel again (or a new command line): same name
+else
+  NEW_ENTRY="$E/glyph.conf"           # the first kernel (the image)
+fi
 
 # the kernel: a plain Image (it reached start_kernel on the RP6 this way), taken
 # out of the EFI zboot wrapper the kernel package has
@@ -53,19 +98,24 @@ cp "$SDB" "$ESP/EFI/BOOT/.BOOTAA64.EFI.new" && mv "$ESP/EFI/BOOT/.BOOTAA64.EFI.n
 # the devicetrees, flat in \dtbs (also what the ROCKNIX ABL looks at)
 rm -rf "$ESP/dtbs"; mkdir -p "$ESP/dtbs"
 for f in /usr/lib/linux-image-$V/$DTB_GLOB; do [ -f "$f" ] && cp "$f" "$ESP/dtbs/"; done
-DTBF=$(basename "$DTB")
 [ -f "$ESP/dtbs/$DTBF" ] || { echo "glyph-boot-update: kernel $V has no $DTB" >&2; exit 1; }
 
-cat > "$ESP/loader/entries/glyph.conf.new" <<EOF
+cat > "$E/.glyph.conf.new" <<EOF
 title      Glyph ($DEVICE_NAME)
+sort-key   glyph-1
 version    $V
 linux      /glyph/linux.efi
 initrd     /glyph/initrd.img
 devicetree /dtbs/$DTBF
 options    root=PARTLABEL=glyph-root rw $CMDLINE
 EOF
-mv "$ESP/loader/entries/glyph.conf.new" "$ESP/loader/entries/glyph.conf"
-printf 'default glyph.conf\ntimeout 0\neditor no\nconsole-mode keep\n' > "$ESP/loader/loader.conf"
+for f in "$E"/glyph.conf "$E"/glyph+*.conf; do
+  if [ -f "$f" ] && [ "$f" != "$NEW_ENTRY" ]; then rm -f "$f"; fi
+done
+mv "$E/.glyph.conf.new" "$NEW_ENTRY"
+# no "default": systemd-boot starts the first entry by sort-key (glyph-1, the newest
+# kernel, before glyph-2, the reserve); an entry whose tries ran out comes last
+printf 'timeout 0\neditor no\nconsole-mode keep\n' > "$ESP/loader/loader.conf"
 # what we hand over, readable on a PC
 echo "root=PARTLABEL=glyph-root rw $CMDLINE" > "$ESP/cmdline.txt"
 # left over from earlier images

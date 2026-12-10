@@ -7,5 +7,10 @@ ROCKNIX_COMMIT=e1ccfe503e722df800d8d5cc47280d4f9916739b
 # the kernel ROCKNIX uses for SM8550 (projects/ROCKNIX/packages/linux/package.mk)
 KERNEL_VERSION=7.3.5
 KERNEL_SHA256=8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990
+# our build of it: raise this for every kernel handhelds should get (new patches, a new
+# config, a new KERNEL_VERSION starts again at 1). Build 1 is called 7.3.5-glyph, build 2
+# 7.3.5-glyph2 …: each build its own name, so the kernel before stays installed as the
+# reserve, and glyph-handheld-update offers the new one (release glyph-handheld-kernel-SOC)
+KERNEL_BUILD=1
 # extra patch folders for this kernel version (PKG_PATCH_DIRS)
 KERNEL_PATCH_DIRS="mainline SM8550 default 7.3"

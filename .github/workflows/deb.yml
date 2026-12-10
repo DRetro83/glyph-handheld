@@ -12,6 +12,7 @@ on:
       - "devices/**"
       - "assets.lock"
       - "scripts/build-deb.sh"
+      - "rootfs/usr/sbin/glyph-boot-update"
       - ".github/workflows/deb.yml"
   workflow_dispatch:
 

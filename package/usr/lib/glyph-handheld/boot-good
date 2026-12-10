@@ -1,0 +1,21 @@
+#!/bin/sh
+# boot-good - a new kernel started on trial (glyph-boot-update: \loader\entries\glyph+N[-M].conf)
+# and Glyph runs on it: confirm it, so it stays (the entry becomes glyph.conf, no counter).
+# Started by glyph-handheld-boot-good.timer, two minutes after the start.
+# Not when the handheld started the reserve (the kernel before) because the new one
+# did not come up: then the new entry's tries run out and it stays last.
+E=/boot/efi/loader/entries
+mountpoint -q /boot/efi || exit 0
+for f in "$E"/glyph+*.conf; do
+  [ -f "$f" ] || continue
+  v=$(sed -n 's/^version *//p' "$f")
+  if [ "$v" != "$(uname -r)" ]; then
+    echo "boot-good: the new kernel $v did not start; the handheld runs the kernel before ($(uname -r))"
+    exit 0
+  fi
+  # Glyph runs: greetd started a session with labwc
+  systemctl is-active -q greetd && pgrep -x labwc >/dev/null || { echo "boot-good: Glyph does not run yet; $v stays on trial"; exit 0; }
+  mv "$f" "$E/glyph.conf" && sync
+  echo "boot-good: kernel $v confirmed"
+done
+exit 0

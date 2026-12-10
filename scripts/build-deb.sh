@@ -24,6 +24,10 @@ PKG=$(mktemp -d)
 trap 'rm -rf "$PKG"' EXIT
 
 cp -a package/. "$PKG/"
+# the boot partition writer (kept in rootfs/ for the image, which installs the kernel
+# before this package): with the package too, so handhelds get its fixes (kernel
+# updates: the reserve kernel and the trial start)
+install -D -m 755 rootfs/usr/sbin/glyph-boot-update "$PKG/usr/sbin/glyph-boot-update"
 # the device settings and the fixed versions (Lutris, Wine ...): an update brings them,
 # apply-device and components use them
 mkdir -p "$PKG/usr/share/glyph-handheld/devices"
