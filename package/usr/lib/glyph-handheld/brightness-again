@@ -1,0 +1,21 @@
+#!/bin/sh
+# brightness-again - after Glyph started: the brightness once more to the screen.
+# On the RP6 the panel forgets its brightness when Glyph (labwc) takes the screen over:
+# Linux still says 2129 of 4095, but the panel shows its lowest light until the
+# brightness is set again (10 December 2026). So it is set again here, a moment after
+# the start (labwc's autostart). Not lower than 20 %: a brightness saved while the
+# screen was off (glyph-handheld-power puts the backlight at 0) becomes 50 %.
+# The user glyph may write these files (tmpfiles: glyph-handheld.conf).
+sleep "${1:-4}"
+# the screen switched off meanwhile (power key): leave it dark
+[ -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/glyph-backlight" ] && exit 0
+for b in /sys/class/backlight/*; do
+  [ -w "$b/brightness" ] || continue
+  v=$(cat "$b/brightness") max=$(cat "$b/max_brightness")
+  [ "$max" -gt 1 ] || continue
+  [ $((v * 5)) -lt "$max" ] && v=$((max / 2))
+  # a different value first: the panel takes only a change
+  echo $((v > 1 ? v - 1 : v + 1)) > "$b/brightness"
+  echo "$v" > "$b/brightness"
+done
+exit 0
