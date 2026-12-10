@@ -12,6 +12,7 @@
   D-pad         arrow keys     Start   Enter
   L1/R1         back / forward, like the side buttons of a mouse (browser, Files;
                 on the start screen of the handheld mode: the category above / below)
+  Select+L1/R1  the workspace before / after (1 2 3 4, round)
   Select+X      desktop <-> handheld mode (glyph-mode toggle)
   Select+Y      on-screen keyboard show/hide
   (in Start and the menus: D-pad to move, B or Start = Enter to choose)
@@ -206,6 +207,16 @@ while True:
                 if ev.code == E.BTN_EAST and E.BTN_SELECT in held:
                     if ev.value == 1:
                         as_glyph("glyph-panel", ["glyph-panel", "quick"])
+                    continue
+                # Select+L1 / Select+R1: the workspace before / after (round: 4 -> 1), as
+                # the taskbar's 1 2 3 4 do (glyph-ws: labwc's switch, the taskbar, the colour)
+                if ev.code in (E.BTN_TL, E.BTN_TR) and E.BTN_SELECT in held:
+                    if ev.value == 1 and active:
+                        step = "right" if ev.code == E.BTN_TR else "left"
+                        as_glyph("glyph-ws", ["sh", "-c",
+                            'c=$(cat "$XDG_RUNTIME_DIR/glyph-ws" 2>/dev/null); case "$c" in 1|2|3|4) ;; *) c=1 ;; esac; '
+                            'if [ "$1" = right ]; then n=$((c % 4 + 1)); else n=$(((c + 2) % 4 + 1)); fi; exec glyph-ws "$n"',
+                            "glyph-ws", step])
                     continue
                 # Y: Start, the menu with the apps (a second press closes it)
                 if ev.code == E.BTN_WEST:
