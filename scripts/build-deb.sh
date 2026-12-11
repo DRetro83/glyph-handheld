@@ -48,10 +48,10 @@ Architecture: all
 Maintainer: DRetro83 <DRetro83@users.noreply.github.com>
 Section: games
 Priority: optional
-Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils, device-tree-compiler
-Recommends: lutris, gir1.2-webkit2-4.1, foot, libnotify-bin,
- libsdl3-0, libsdl3-image0, libsdl3-ttf0, libgtk2.0-0t64, libibus-1.0-5, libva2, libopenal1, libvpx9,
+Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils, device-tree-compiler, libnotify-bin,
+ libgtk2.0-0t64, libsdl3-0, libsdl3-image0, libsdl3-ttf0, libibus-1.0-5, libva2, libopenal1, libvpx9,
  libgl1, libice6, libsm6, libxtst6, libnm0, libavif16, steam-devices, libeatmydata1
+Recommends: lutris, gir1.2-webkit2-4.1, foot
 Homepage: https://github.com/DRetro83/glyph-handheld
 Description: Glyph handheld: Arcade, the gamepad mouse and the login
  Arcade (glyph-games) shows your Lutris games in the Glyph look, made for the
