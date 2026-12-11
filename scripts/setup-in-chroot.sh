@@ -42,6 +42,8 @@ apt-get install -y --no-install-recommends $G/debs/labwc-glyph.deb
 apt-get install -y $G/debs/glyph-desktop.deb
 # Glyph handheld's package: Arcade, the gamepad mouse, the login script, the updater
 apt-get install -y $G/debs/glyph-handheld.deb
+# the SD slot's speed (SD_FAST) into the devicetree: /boot/efi is not a mount here
+GLYPH_IMAGE_BUILD=1 glyph-sd-mode apply
 case "$(dpkg-query -W -f='${Version}' labwc)" in *glyph*) ;; *) echo "labwc is not labwc-glyph" >&2; exit 1 ;; esac
 mkdir -p /etc/apt/preferences.d
 printf 'Package: labwc\nPin: version *glyph*\nPin-Priority: 1001\n' > /etc/apt/preferences.d/glyph-labwc
