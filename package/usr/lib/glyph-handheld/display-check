@@ -13,6 +13,8 @@
 #   display-check --notify   (the user's session) waits for that check, then a message
 #                            when the screen did not start right (a softer sound:
 #                            category glyph.quiet, Glyph 1.0.7)
+# It also counts errors of the SD card (mmc0 / mmcblk0): in the fast mode
+# (glyph-sd-mode) a card that cannot keep up gives them; then a message too.
 set -u
 D=/run/glyph-handheld
 LIMIT=20
@@ -20,8 +22,17 @@ LIMIT=20
 if [ "${1:-}" = --notify ]; then
   i=0
   while [ ! -e "$D/display-checked" ] && [ $i -lt 30 ]; do sleep 5; i=$((i + 1)); done
-  [ -e "$D/display-bad" ] || exit 0
   lang=$(sed -n 's/^lang=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/glyph/glyph.conf" 2>/dev/null | tail -n1)
+  if [ -e "$D/sd-bad" ]; then
+    case "$lang" in
+      nl*) t="De SD-kaart gaf fouten"
+           b="Ze kan de snelle stand misschien niet aan. In een terminal: sudo glyph-sd-mode safe, en herstart." ;;
+      *)   t="The SD card gave errors"
+           b="It may not keep up with the fast mode. In a terminal: sudo glyph-sd-mode safe, then restart." ;;
+    esac
+    command -v notify-send >/dev/null && notify-send -u critical -c glyph.quiet -a "Glyph handheld" "$t" "$b"
+  fi
+  [ -e "$D/display-bad" ] || exit 0
   case "$lang" in
     nl*) t="Scherm niet goed opgestart"
          b="Alles loopt nu traag (ook games). Herstart de handheld." ;;
@@ -40,5 +51,12 @@ if [ "${n:-0}" -ge "$LIMIT" ]; then
 else
   rm -f "$D/display-bad"
   echo "display-check: screen ok (${n:-0} display errors)"
+fi
+s=$(journalctl -k -b -o cat --no-pager 2>/dev/null | grep -ciE 'I/O error, dev mmcblk0|mmcblk0: (error|recovery)|mmc0: (.*timeout|tuning failed|.*CRC|.*error)')
+if [ "${s:-0}" -gt 0 ]; then
+  echo "$s" > "$D/sd-bad"
+  echo "display-check: the SD card gave $s errors (glyph-sd-mode: $(glyph-sd-mode 2>/dev/null | head -n1))"
+else
+  rm -f "$D/sd-bad"
 fi
 touch "$D/display-checked"

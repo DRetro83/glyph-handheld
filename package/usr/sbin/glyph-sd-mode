@@ -1,0 +1,66 @@
+#!/bin/sh
+# glyph-sd-mode - the speed of the SD card slot.
+#
+# ROCKNIX keeps the slot of its SM8550 handhelds out of the fast UHS-I modes
+# (devicetree &sdhc_2: sdhci-caps-mask = <0x3 0x0>, no SDR50/SDR104): it has to work
+# with every card people put in. On the RP6 with a good card (Samsung T9, 11 December
+# 2026) the fast mode is stable: "UHS-I speed SDR104", reading 16 -> 81 MB/s, a 2 GB
+# write read back right, no mmc errors. Armada does the same for the Pocket 6.
+#
+#   glyph-sd-mode              the mode the card runs in now, and the setting
+#   glyph-sd-mode fast|safe    (root) the setting; it counts from the next start
+#   glyph-sd-mode apply        (root) put the setting into the devicetree on the boot
+#                              partition (glyph-boot-update and the package do this)
+#
+# The setting: /etc/glyph-handheld-sd ("fast" or "safe"); without it the device's
+# default (SD_FAST in /etc/glyph-handheld.conf). A slower or bad card: "safe". The
+# handheld says so when the card gives errors (display-check). The setting lives on
+# each card, so another card starts with its own.
+set -u
+. /etc/glyph-handheld.conf 2>/dev/null
+ESP=/boot/efi
+CHOICE=/etc/glyph-handheld-sd
+
+wanted() {
+  c=$(cat "$CHOICE" 2>/dev/null)
+  case "$c" in
+    fast|safe) echo "$c" ;;
+    *) if [ "${SD_FAST:-no}" = yes ]; then echo fast; else echo safe; fi ;;
+  esac
+}
+
+# $1 a devicetree, $2 fast|safe
+patch_dtb() {
+  [ -f "$1" ] || return 0
+  node=$(fdtget -t s "$1" /__symbols__ sdhc_2 2>/dev/null) || node=/soc@0/mmc@8804000
+  fdtget "$1" "$node" compatible >/dev/null 2>&1 || return 0      # no such slot here
+  if fdtget "$1" "$node" sdhci-caps-mask >/dev/null 2>&1; then
+    [ "$2" = fast ] && fdtput -d "$1" "$node" sdhci-caps-mask && echo "glyph-sd-mode: $(basename "$1"): fast"
+  else
+    [ "$2" = safe ] && fdtput -t x "$1" "$node" sdhci-caps-mask 3 0 && echo "glyph-sd-mode: $(basename "$1"): safe"
+  fi
+  return 0
+}
+
+apply() {
+  command -v fdtput >/dev/null || { echo "glyph-sd-mode: no fdtput (device-tree-compiler)" >&2; return 0; }
+  mountpoint -q "$ESP" || [ -n "${GLYPH_IMAGE_BUILD:-}" ] || return 0
+  [ -n "${DTB:-}" ] || return 0
+  m=$(wanted); f=$(basename "$DTB")
+  patch_dtb "$ESP/dtbs/$f" "$m"
+  patch_dtb "$ESP/glyph/previous/$f" "$m"
+  sync
+}
+
+case "${1:-}" in
+  "")
+    now=$(dmesg 2>/dev/null | grep -m1 -oE 'mmc[0-9]: new [^ ]+( speed)?( [A-Z0-9]+)?' || true)
+    echo "setting: $(wanted)${now:+   now: $now}"
+    [ -n "$now" ] || echo "(the mode it runs in now: sudo glyph-sd-mode)" ;;
+  fast|safe)
+    [ "$(id -u)" = 0 ] || { echo "glyph-sd-mode: run it with sudo" >&2; exit 1; }
+    echo "$1" > "$CHOICE"; apply
+    echo "glyph-sd-mode: $1 from the next start (restart the handheld)" ;;
+  apply) apply ;;
+  *) echo "usage: glyph-sd-mode [fast|safe|apply]" >&2; exit 2 ;;
+esac

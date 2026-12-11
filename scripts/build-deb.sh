@@ -48,7 +48,7 @@ Architecture: all
 Maintainer: DRetro83 <DRetro83@users.noreply.github.com>
 Section: games
 Priority: optional
-Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils
+Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils, device-tree-compiler
 Recommends: lutris, gir1.2-webkit2-4.1, foot, libnotify-bin,
  libsdl3-0, libsdl3-image0, libsdl3-ttf0, libgtk2.0-0t64, libibus-1.0-5, libva2, libopenal1, libvpx9,
  libgl1, libice6, libsm6, libxtst6, libnm0, libavif16, steam-devices, libeatmydata1
@@ -84,6 +84,8 @@ if [ "$1" = configure ]; then
     fi
     /usr/lib/glyph-handheld/apply-device || echo "glyph-handheld: apply-device did not finish"
   fi
+  # the SD slot's speed (SD_FAST, glyph-sd-mode) into the devicetree on the boot partition
+  /usr/sbin/glyph-sd-mode apply || true
   # e2scrub_reap only cleans up LVM snapshots, which a handheld has none of: it held
   # the start up for ~7 s (systemd-analyze blame on the RP6)
   if [ ! -e /etc/systemd/system/e2scrub_reap.service ]; then
