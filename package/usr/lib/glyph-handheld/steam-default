@@ -1,0 +1,71 @@
+#!/usr/bin/python3
+"""steam-default - Steam's default for Windows games: Valve's ARM Proton.
+
+Steam (the ARM64 client) runs Windows games only with a compatibility tool, and
+by itself it chooses none ("Enable Steam Play for all other titles" is off).
+At login, while Steam is not running (it writes config.vdf itself when it
+closes), this sets that default to Valve's own Proton Experimental (ARM64),
+which Steam downloads and keeps up to date. Only when there is no default yet:
+a choice of the user (Settings > Compatibility, e.g. GE-Proton) stays.
+The name is the one Steam itself wrote on the RP6 on 11 December 2026.
+"""
+import os, re, subprocess, sys
+
+TOOL = "proton-experimental-arm64"
+CFG = os.path.expanduser("~/.local/share/Steam/config/config.vdf")
+
+def tokens(s):
+    """(kind, text, start, end): kind is 's' (a quoted string), '{' or '}'."""
+    for m in re.finditer(r'"((?:[^"\\]|\\.)*)"|[{}]', s):
+        if m.group(0) in "{}":
+            yield m.group(0), None, m.start(), m.end()
+        else:
+            yield "s", m.group(1), m.start(), m.end()
+
+def blocks(s):
+    """{path (lowercase keys joined by /): (offset just after '{', offset of '}')}"""
+    out, stack, key, opened = {}, [], None, []
+    for kind, text, a, b in tokens(s):
+        if kind == "s":
+            key = text if key is None else None      # a key, or its value (then no key)
+        elif kind == "{":
+            stack.append((key or "").lower()); opened.append(b); key = None
+        else:
+            if not stack:
+                return None
+            out.setdefault("/".join(stack), (opened[-1], a)); stack.pop(); opened.pop(); key = None
+    return out if not stack else None
+
+def main():
+    if not os.path.isfile(CFG):
+        return 0                                          # Steam not (yet) used
+    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "steam"],
+                      stdout=subprocess.DEVNULL).returncode == 0:
+        return 0                                          # it would write over it
+    s = open(CFG, encoding="utf-8", errors="surrogateescape").read()
+    b = blocks(s)
+    if b is None:
+        print("steam-default: config.vdf not readable, left alone", file=sys.stderr); return 0
+    steam = "installconfigstore/software/valve/steam"
+    if steam not in b:
+        return 0
+    entry = lambda t: (f'\n{t}"0"\n{t}{{\n{t}\t"name"\t\t"{TOOL}"\n'
+                       f'{t}\t"config"\t\t""\n{t}\t"priority"\t\t"75"\n{t}}}')
+    m = steam + "/compattoolmapping"
+    if m + "/0" in b:
+        return 0                                          # a default is there: keep it
+    if m in b:
+        at, t = b[m][0], "\t" * 5
+        new = s[:at] + entry(t) + s[at:]
+    else:
+        at, t = b[steam][0], "\t" * 4
+        new = s[:at] + f'\n{t}"CompatToolMapping"\n{t}{{' + entry(t + "\t") + f"\n{t}}}" + s[at:]
+    if blocks(new) is None or m + "/0" not in blocks(new):
+        print("steam-default: could not add the default, left alone", file=sys.stderr); return 0
+    tmp = CFG + ".glyph"
+    open(tmp, "w", encoding="utf-8", errors="surrogateescape").write(new)
+    os.replace(tmp, CFG)
+    print(f"steam-default: Windows games now run with {TOOL}")
+    return 0
+
+sys.exit(main())
