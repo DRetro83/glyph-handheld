@@ -1,0 +1,18 @@
+#!/bin/sh
+# remote-admin - the root part of glyph-remote (run with pkexec: your password).
+#   remote-admin on|off     SSH on (now and at every start) or off
+#   remote-admin password   the new password of the user who ran pkexec, on stdin
+set -u
+[ "$(id -u)" = 0 ] || { echo "remote-admin: run it with pkexec" >&2; exit 1; }
+case "${1:-}" in
+  on)  systemctl enable --now ssh.service ;;
+  off) systemctl disable --now ssh.service; systemctl stop ssh.socket 2>/dev/null || true ;;
+  password)
+    u=$(getent passwd "${PKEXEC_UID:-x}" | cut -d: -f1)
+    [ -n "$u" ] && [ "${PKEXEC_UID:-0}" != 0 ] || { echo "remote-admin: whose password?" >&2; exit 1; }
+    IFS= read -r pw || true
+    [ "${#pw}" -ge 4 ] || { echo "remote-admin: at least 4 characters" >&2; exit 2; }
+    case "$pw" in *:*) echo "remote-admin: no : in a password" >&2; exit 2 ;; esac
+    printf '%s:%s\n' "$u" "$pw" | chpasswd ;;
+  *) echo "usage: remote-admin on|off|password" >&2; exit 2 ;;
+esac

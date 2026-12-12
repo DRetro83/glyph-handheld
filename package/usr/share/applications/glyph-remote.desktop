@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Remote access
+Name[nl]=Toegang op afstand
+Comment=SSH on or off, and your password
+Comment[nl]=SSH aan of uit, en je wachtwoord
+Exec=glyph-remote
+Terminal=false
+Categories=System;Settings;
+Keywords=ssh;remote;password;wachtwoord;afstand;security;veiligheid;
+Icon=preferences-system-network
