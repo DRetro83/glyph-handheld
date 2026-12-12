@@ -1,0 +1,214 @@
+#!/usr/bin/python3
+"""glyph-remote - remote access (SSH) and your password, in the Glyph look.
+
+Start -> System -> Remote access. A new handheld has SSH off: everyone has the
+user glyph with the password glyph, so on a public Wi-Fi anyone could sign in.
+Turned on, it shows how to reach the handheld (ssh glyph@ADDRESS). "Change
+password" sets your own (also for sudo and the updates). The changes run as
+root through pkexec (/usr/lib/glyph-handheld/remote-admin): it asks your password.
+"""
+import getpass
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+ADMIN = "/usr/lib/glyph-handheld/remote-admin"
+PALETTE = dict(lo="#0c0b0a", panel="#1a1714", view="#221f1b", win="#2c2925", hov="#3a3631", hi="#57514a",
+               dim="#a89c88", tan="#a8957c", text="#e6dac4", amber="#ffb340")
+TEXT = {
+    "nl": {"title": "Toegang op afstand", "ssh": "SSH (inloggen vanaf een andere computer)",
+           "on": "AAN", "off": "UIT", "turnon": "Aanzetten", "turnoff": "Uitzetten",
+           "how": "Vanaf je pc, in een terminal:", "noip": "Geen netwerk: verbind eerst met wifi.",
+           "offtxt": "Niemand kan van buitenaf inloggen. Zet het aan als je vanaf je pc wil werken.",
+           "warn": "Zet het uit op een openbaar wifi-netwerk (station, café, hotel), of kies hieronder een eigen wachtwoord.",
+           "pw": "Wachtwoord", "pwtxt": "Voor inloggen, sudo en de updates. Nu is het voor iedereen “glyph”, tenzij je het veranderde.",
+           "new": "nieuw wachtwoord", "again": "nog eens", "change": "Wachtwoord wijzigen",
+           "short": "Minstens 4 tekens.", "diff": "De twee wachtwoorden zijn niet gelijk.", "colon": "Geen : in een wachtwoord.",
+           "done": "Je wachtwoord is gewijzigd. Onthoud het goed: je hebt het nodig voor de updates.",
+           "fail": "Het lukte niet (verkeerd wachtwoord of geannuleerd).", "busy": "Even geduld …",
+           "osk": "Geen toetsenbord? Select + Y toont het schermtoetsenbord.", "close": "Sluiten"},
+    "en": {"title": "Remote access", "ssh": "SSH (sign in from another computer)",
+           "on": "ON", "off": "OFF", "turnon": "Turn on", "turnoff": "Turn off",
+           "how": "From your pc, in a terminal:", "noip": "No network: connect to Wi-Fi first.",
+           "offtxt": "Nobody can sign in from outside. Turn it on to work from your pc.",
+           "warn": "Turn it off on a public Wi-Fi (station, café, hotel), or choose your own password below.",
+           "pw": "Password", "pwtxt": "For signing in, sudo and the updates. It is “glyph” for everyone, unless you changed it.",
+           "new": "new password", "again": "again", "change": "Change password",
+           "short": "At least 4 characters.", "diff": "The two passwords differ.", "colon": "No : in a password.",
+           "done": "Your password is changed. Remember it: the updates need it.",
+           "fail": "It did not work (wrong password, or cancelled).", "busy": "One moment …",
+           "osk": "No keyboard? Select + Y shows the on-screen keyboard.", "close": "Close"},
+}
+
+
+def glyph_conf(key):
+    try:
+        for line in (CONF / "glyph.conf").read_text().splitlines():
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def palette():
+    p = dict(PALETTE)
+    gt = shutil.which("glyph-theme")
+    if gt:
+        try:
+            out = subprocess.run([gt, "--print"], capture_output=True, text=True, timeout=10).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[0] in p and re.fullmatch(r"#[0-9a-fA-F]{6}", parts[1]):
+                    p[parts[0]] = parts[1]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return p
+
+
+def state():
+    on = subprocess.run(["systemctl", "is-active", "--quiet", "ssh.service"]).returncode == 0
+    ips = []
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True).stdout
+        ips = re.findall(r"inet (\d+\.\d+\.\d+\.\d+)/", out)
+    except OSError:
+        pass
+    return {"on": on, "ips": ips, "user": getpass.getuser()}
+
+
+HTML = r"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+:root{/*VARS*/}
+*{box-sizing:border-box}
+body{margin:0;background:var(--panel);color:var(--text);font:16px/1.4 "IBM Plex Mono",monospace;min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--lo);
+  background:repeating-linear-gradient(to bottom,var(--tan) 0 4px,var(--hi) 4px 6px)}
+header b{background:var(--panel);border:1px solid var(--lo);padding:2px 10px;letter-spacing:.12em;text-transform:uppercase;font-size:13px}
+header span{flex:1}
+main{padding:16px 20px;display:flex;flex-direction:column;gap:16px;max-width:900px;width:100%;margin:0 auto}
+section{border:1px solid var(--hov);background:var(--view);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+h2{margin:0;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.row{display:flex;align-items:center;gap:12px}
+.state{font-weight:700;padding:2px 10px;border:1px solid var(--hi)}
+.state.on{color:var(--amber);border-color:var(--amber)}
+code{display:block;padding:8px 10px;background:var(--lo);border:1px solid var(--hov);font-size:18px;user-select:all}
+.dim{color:var(--dim);font-size:14px}
+button{font:inherit;color:var(--text);background:var(--win);border:1px solid var(--hi);padding:8px 16px;cursor:pointer;min-height:44px}
+button:hover{background:var(--hov)}
+input{font:inherit;color:var(--text);background:var(--lo);border:1px solid var(--hi);padding:8px 10px;min-height:44px;flex:1;min-width:0}
+#msg{min-height:1.4em;color:var(--amber)}
+</style></head><body>
+<header><b id="title"></b><span></span><button id="close"></button></header>
+<main>
+<section><h2 id="h1"></h2>
+  <div class="row"><span class="state" id="st"></span><span style="flex:1"></span><button id="tg"></button></div>
+  <div id="info"></div><div class="dim" id="warn"></div></section>
+<section><h2 id="h2"></h2><div class="dim" id="pwtxt"></div>
+  <div class="row"><input id="p1" type="password"><input id="p2" type="password"><button id="ch"></button></div>
+  <div class="dim" id="osk"></div><div id="msg"></div></section>
+</main>
+<script>
+const D = /*DATA*/, T = D.t;
+let S = D.state;
+const $ = id => document.getElementById(id);
+function post(o){ try { window.webkit.messageHandlers.glyph.postMessage(JSON.stringify(o)); } catch(e) {} }
+function draw(){
+  $('st').textContent = S.on ? T.on : T.off; $('st').className = 'state' + (S.on ? ' on' : '');
+  $('tg').textContent = S.on ? T.turnoff : T.turnon;
+  const i = $('info'); i.innerHTML = '';
+  if (S.on) {
+    if (S.ips.length) { const p = document.createElement('div'); p.className = 'dim'; p.textContent = T.how; i.appendChild(p);
+      S.ips.forEach(ip => { const c = document.createElement('code'); c.textContent = 'ssh ' + S.user + '@' + ip; i.appendChild(c); }); }
+    else { i.textContent = T.noip; }
+    $('warn').textContent = T.warn;
+  } else { i.textContent = T.offtxt; $('warn').textContent = ''; }
+}
+function got(o){ if (o.state) S = o.state; if ('msg' in o) $('msg').textContent = o.msg ? T[o.msg] || o.msg : '';
+  if (o.clear) { $('p1').value = ''; $('p2').value = ''; } draw(); }
+$('title').textContent = T.title; $('close').textContent = T.close; $('h1').textContent = T.ssh; $('h2').textContent = T.pw;
+$('pwtxt').textContent = T.pwtxt; $('p1').placeholder = T.new; $('p2').placeholder = T.again; $('ch').textContent = T.change; $('osk').textContent = T.osk;
+$('tg').onclick = () => { $('msg').textContent = T.busy; post({ssh: !S.on}); };
+$('ch').onclick = () => { const a = $('p1').value, b = $('p2').value;
+  if (a.length < 4) { $('msg').textContent = T.short; return; }
+  if (a !== b) { $('msg').textContent = T.diff; return; }
+  if (a.includes(':')) { $('msg').textContent = T.colon; return; }
+  $('msg').textContent = T.busy; post({password: a}); };
+$('close').onclick = () => post({close: true});
+draw();
+</script></body></html>"""
+
+
+def page(lang):
+    data = {"t": TEXT[lang], "state": state()}
+    css = "".join(f"--{k}:{v};" for k, v in palette().items())
+    return HTML.replace("/*VARS*/", css).replace("/*DATA*/", json.dumps(data))
+
+
+def main():
+    lang = "nl" if glyph_conf("lang").startswith("nl") else "en"
+    if "--print" in sys.argv:
+        print(page(lang)); return
+    try:
+        import gi
+        from gi.repository import GLib
+        GLib.set_prgname("glyph-remote")
+        gi.require_version("Gtk", "3.0")
+        try:
+            gi.require_version("WebKit2", "4.1")
+        except ValueError:
+            gi.require_version("WebKit2", "4.0")
+        from gi.repository import Gtk, WebKit2
+    except (ImportError, ValueError):
+        sys.exit("glyph-remote: needs gir1.2-webkit2-4.1")
+    win = Gtk.Window(title=TEXT[lang]["title"])
+    win.set_default_size(900, 560)
+    if glyph_conf("mode") == "handheld":
+        win.set_decorated(False)
+        win.maximize()
+    ucm = WebKit2.UserContentManager()
+    view = WebKit2.WebView.new_with_user_content_manager(ucm)
+
+    def reply(o):
+        view.run_javascript("got(" + json.dumps(o) + ")", None, None, None)
+        return False
+
+    def admin(args, stdin=None, after=None):
+        def run():
+            try:
+                r = subprocess.run(["pkexec", ADMIN] + args, input=stdin, text=True, capture_output=True)
+                ok = r.returncode == 0
+            except OSError:
+                ok = False
+            GLib.idle_add(after, ok)
+        threading.Thread(target=run, daemon=True).start()
+
+    def got(_m, res):
+        try:
+            o = json.loads(res.get_js_value().to_string())
+        except Exception:
+            return
+        if "ssh" in o:
+            admin(["on" if o["ssh"] else "off"],
+                  after=lambda ok: reply({"state": state(), "msg": "" if ok else "fail"}))
+        if "password" in o:
+            admin(["password"], stdin=str(o["password"]) + "\n",
+                  after=lambda ok: reply({"msg": "done" if ok else "fail", "clear": ok}))
+        if o.get("close"):
+            win.destroy()
+    ucm.connect("script-message-received::glyph", got)
+    ucm.register_script_message_handler("glyph")
+    view.load_html(page(lang), "file:///")
+    win.add(view)
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -5,6 +5,8 @@
 #   PASSWORD=its password
 # At start it becomes a NetworkManager connection; the file is then removed,
 # so the password does not stay on the FAT partition.
+# Who sets up Wi-Fi this way works without a keyboard, over SSH: SSH is turned on
+# too (a new handheld has it off; Start -> System -> Remote access turns it off).
 F=/boot/efi/wifi.txt
 [ -f "$F" ] || exit 0
 SSID=$(sed -n 's/^SSID=//p' "$F" | head -1 | tr -d '\r')
@@ -19,4 +21,5 @@ else
 fi
 nmcli connection up "$SSID"
 rm -f "$F"; sync
-{ echo "Wi-Fi: $SSID"; ip -4 -brief address show; } > /boot/efi/wifi-result.txt; sync
+systemctl enable --now ssh.service >/dev/null 2>&1 || true
+{ echo "Wi-Fi: $SSID"; ip -4 -brief address show; echo "SSH is on: ssh glyph@ADDRESS (password glyph)"; } > /boot/efi/wifi-result.txt; sync
