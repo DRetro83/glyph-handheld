@@ -1,0 +1,274 @@
+#!/usr/bin/python3
+"""glyph-gamepad - which button of the built-in gamepad does what.
+
+A window in the Glyph look (Start -> System -> Gamepad buttons): choose an action
+on the left, then the button on the drawing of the RP6 (Select first for a
+combination such as Select + A). It writes ~/.config/glyph/gamepad.conf, and
+glyph-padmouse reads it again within a second: no restart. A button can do only
+one thing: the action that had it before gets none. "Standard" puts everything
+back; on the handheld itself: hold Select + Start for 5 seconds.
+
+The D-pad (arrow keys) and the sticks (pointer, scrolling) stay as they are.
+"""
+import json, os, re, shutil, subprocess, sys
+from pathlib import Path
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+FILE = CONF / "gamepad.conf"
+
+# the same names and standard as glyph-padmouse
+DEFAULTS = {"click": "B", "right": "A", "middle": "X", "enter": "Start", "esc": "",
+            "back": "L1", "fwd": "R1", "mouse": "Select+Start",
+            "start": "Y", "power": "Home", "quick": "Select+A", "osk": "Select+Y",
+            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": ""}
+
+TEXT = {
+    "nl": {"title": "Gamepad-knoppen", "g1": "Muis en toetsen", "g2": "Glyph",
+           "click": "Klik", "right": "Rechtsklik", "middle": "Middelklik", "enter": "Enter",
+           "esc": "Escape", "back": "Terug (browser)", "fwd": "Vooruit (browser)", "mouse": "Muis aan/uit",
+           "start": "Startmenu", "power": "Aan/uit-menu", "quick": "Snelmenu", "osk": "Schermtoetsenbord",
+           "modeswitch": "Desktop / handheld", "wsprev": "Vorige werkruimte", "wsnext": "Volgende werkruimte",
+           "shot": "Schermafbeelding",
+           "none": "geen knop", "press": "druk een knop", "sel": "Select + …",
+           "first": "Kies eerst links een actie, en druk dan op een knop op de tekening.",
+           "now": "{a} is nu {k}.", "took": " {k} was van {a}: dat heeft nu geen knop.",
+           "cleared": "{a} heeft nu geen knop.", "std": "Standaard", "stddone": "Alles staat terug op de standaard.",
+           "clear": "Geen knop", "close": "Sluiten",
+           "hint": "Werkt meteen, zonder herstarten. Vastgezet? Houd <b>Select + Start 5 seconden</b> ingedrukt: alles terug op standaard.",
+           "fixed": "D-pad: pijltjes · sticks: muis en scrollen (vast)"},
+    "en": {"title": "Gamepad buttons", "g1": "Mouse and keys", "g2": "Glyph",
+           "click": "Click", "right": "Right click", "middle": "Middle click", "enter": "Enter",
+           "esc": "Escape", "back": "Back (browser)", "fwd": "Forward (browser)", "mouse": "Mouse on/off",
+           "start": "Start menu", "power": "Power menu", "quick": "Quick settings", "osk": "On-screen keyboard",
+           "modeswitch": "Desktop / handheld", "wsprev": "Previous workspace", "wsnext": "Next workspace",
+           "shot": "Screenshot",
+           "none": "no button", "press": "press a button", "sel": "Select + …",
+           "first": "First choose an action on the left, then a button on the drawing.",
+           "now": "{a} is now {k}.", "took": " {k} was {a}'s: that has no button now.",
+           "cleared": "{a} has no button now.", "std": "Standard", "stddone": "Everything is back to the standard.",
+           "clear": "No button", "close": "Close",
+           "hint": "Works at once, no restart. Stuck? Hold <b>Select + Start for 5 seconds</b>: everything back to the standard.",
+           "fixed": "D-pad: arrow keys · sticks: pointer and scrolling (fixed)"},
+}
+PALETTE = dict(lo="#0c0b0a", panel="#1a1714", view="#221f1b", win="#2c2925", hov="#3a3631", hi="#57514a",
+               dim="#a89c88", tan="#a8957c", text="#e6dac4", amber="#ffb340")
+
+
+def glyph_conf(key):
+    try:
+        for line in (CONF / "glyph.conf").read_text().splitlines():
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def palette():
+    p = dict(PALETTE)
+    gt = shutil.which("glyph-theme")
+    if gt:
+        try:
+            out = subprocess.run([gt, "--print"], capture_output=True, text=True, timeout=10).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[0] in p and re.fullmatch(r"#[0-9a-fA-F]{6}", parts[1]):
+                    p[parts[0]] = parts[1]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return p
+
+
+def load():
+    m = dict(DEFAULTS)
+    try:
+        for line in FILE.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = (x.strip() for x in line.split("=", 1))
+                if k in m:
+                    m[k] = v.replace(" ", "")
+    except OSError:
+        pass
+    return m
+
+
+def save(m):
+    CONF.mkdir(parents=True, exist_ok=True)
+    lines = ["# Glyph handheld: the gamepad buttons (glyph-gamepad writes this; glyph-padmouse reads it)",
+             "# a button, Select+button, or empty for none; a missing line: the standard"]
+    lines += [f"{k}={m.get(k, '')}" for k in DEFAULTS]
+    tmp = FILE.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + "\n")
+    tmp.replace(FILE)
+
+
+def page():
+    lang = "nl" if glyph_conf("lang").startswith("nl") else "en"
+    data = {"t": TEXT[lang], "map": load(), "defaults": DEFAULTS,
+            "groups": [["g1", ["click", "right", "middle", "enter", "esc", "back", "fwd", "mouse"]],
+                       ["g2", ["start", "power", "quick", "osk", "modeswitch", "wsprev", "wsnext", "shot"]]]}
+    css = "".join(f"--{k}:{v};" for k, v in palette().items())
+    return HTML.replace("/*VARS*/", css).replace("/*DATA*/", json.dumps(data)).replace("@TITLE@", TEXT[lang]["title"])
+
+
+HTML = r"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>@TITLE@</title><style>
+:root{/*VARS*/}
+*{box-sizing:border-box}
+body{margin:0;background:var(--panel);color:var(--text);font:15px/1.35 "IBM Plex Mono",monospace;height:100vh;
+  display:grid;grid-template-rows:auto 1fr auto;overflow:hidden}
+header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--lo);
+  background:repeating-linear-gradient(to bottom,var(--tan) 0 4px,var(--hi) 4px 6px)}
+header b{background:var(--panel);border:1px solid var(--lo);padding:2px 10px;letter-spacing:.12em;text-transform:uppercase;font-size:13px}
+header span{flex:1}
+button{font:inherit;color:var(--text);background:var(--win);border:1px solid var(--hi);padding:4px 12px;cursor:pointer}
+button:hover{background:var(--hov)}
+main{display:grid;grid-template-columns:minmax(300px,34%) 1fr;gap:14px;padding:12px 14px;min-height:0}
+#list{overflow:auto;display:flex;flex-direction:column;gap:4px}
+h2{margin:8px 0 2px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.row{height:38px;display:flex;align-items:center;gap:10px;padding:0 10px;border:1px solid var(--hov);background:var(--view);cursor:pointer}
+.row.on{border-color:var(--amber);background:var(--win)}
+.row span{flex:1}
+.key{padding:2px 6px;white-space:nowrap;font-size:12px;font-weight:600;border:1px solid var(--hi);color:var(--text)}
+.key.none{color:var(--dim)}
+.row.on .key{border-color:var(--amber);color:var(--amber)}
+#right{display:flex;flex-direction:column;gap:10px;min-height:0}
+#padbox{flex:1;position:relative;min-height:0}
+#pad{position:absolute;left:0;top:0;width:1240px;height:290px;transform-origin:0 0;
+  border:2px solid var(--hi);border-radius:60px;background:var(--view)}
+#screen{position:absolute;left:300px;top:70px;width:640px;height:220px;border:1px solid var(--hov);background:var(--lo)}
+.b{position:absolute;font:600 18px "IBM Plex Mono",monospace;color:var(--text);background:var(--win);
+  border:2px solid var(--hi);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.b.mine{border-color:var(--tan)}
+.b.hot{border-color:var(--amber);color:var(--amber)}
+.b.fixed{opacity:.45;cursor:default}
+#msg{min-height:44px;padding:8px 10px;border:1px solid var(--hov);background:var(--view)}
+#fixed{color:var(--dim);font-size:13px}
+footer{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--lo);color:var(--dim);font-size:13px}
+footer span{flex:1}
+</style></head><body>
+<header><b id="title"></b><span></span><button id="std"></button><button id="close"></button></header>
+<main><div id="list"></div><div id="right"><div id="padbox"><div id="pad"><div id="screen"></div></div></div>
+<div id="fixed"></div><div id="msg"></div></div></main>
+<footer><span id="hint"></span><button id="clear"></button></footer>
+<script>
+const D = /*DATA*/, T = D.t;
+let map = Object.assign({}, D.map), listen = null, sel = false;
+// x, y, w, h, shape (0 square, 1 face button, 2 stick), fixed
+const PAD = [
+  ['L2',40,2,130,32,0],['L1',40,38,130,32,0],['M1',190,38,64,32,0],['R2',1070,2,130,32,0],['R1',1070,38,130,32,0],['M2',986,38,64,32,0],
+  ['↑',112,86,56,44,0,1],['←',54,126,56,44,0,1],['→',170,126,56,44,0,1],['↓',112,166,56,44,0,1],
+  ['L3',200,206,72,72,2],
+  ['X',1072,86,56,44,1],['Y',1014,126,56,44,1],['A',1130,126,56,44,1],['B',1072,166,56,44,1],
+  ['R3',968,206,72,72,2],
+  ['Select',320,80,96,34,0],['Start',824,80,96,34,0],['Home',320,246,96,34,0],['Terug',824,246,96,34,0]];
+const show = k => k ? k.replace('+', ' + ') : '';
+const say = h => document.getElementById('msg').innerHTML = h;
+function post(o){ try { window.webkit.messageHandlers.glyph.postMessage(JSON.stringify(o)); } catch(e) {} }
+function name(id){ return T[id]; }
+function draw(){
+  const L = document.getElementById('list'); L.innerHTML = '';
+  D.groups.forEach(([g, ids]) => {
+    const h = document.createElement('h2'); h.textContent = T[g]; L.appendChild(h);
+    ids.forEach(id => {
+      const r = document.createElement('div'), on = listen === id, k = map[id];
+      r.className = 'row' + (on ? ' on' : '');
+      r.innerHTML = '<span></span><i class="key"></i>';
+      r.firstChild.textContent = name(id);
+      const key = r.lastChild; key.style.fontStyle = 'normal';
+      key.textContent = on ? (sel ? T.sel : T.press) : (show(k) || '—');
+      if (!k && !on) key.classList.add('none');
+      r.onclick = () => { listen = on ? null : id; sel = false; say(''); draw(); };
+      L.appendChild(r);
+    });
+  });
+  document.querySelectorAll('.b').forEach(b => {
+    const n = b.dataset.n, used = Object.values(map).some(k => k === n || k.endsWith('+' + n));
+    b.classList.toggle('mine', !listen && used);
+    b.classList.toggle('hot', n === 'Select' && sel);
+  });
+}
+function press(n){
+  if (!listen) { say(T.first); return; }
+  if (n === 'Select' && !sel) { sel = true; draw(); return; }
+  const k = sel && n !== 'Select' ? 'Select+' + n : n;
+  let msg = T.now.replace('{a}', name(listen)).replace('{k}', show(k));
+  Object.keys(map).forEach(id => { if (id !== listen && map[id] === k) { map[id] = '';
+    msg += T.took.replace('{k}', show(k)).replace('{a}', name(id)); } });
+  map[listen] = k; listen = null; sel = false;
+  post({save: map}); say(msg); draw();
+}
+function fit(){
+  const box = document.getElementById('padbox'), p = document.getElementById('pad');
+  const s = Math.min(box.clientWidth / 1244, box.clientHeight / 294, 1.2);
+  p.style.transform = 'scale(' + s + ')';
+  p.style.left = Math.max(0, (box.clientWidth - 1244 * s) / 2) + 'px';
+  p.style.top = Math.max(0, (box.clientHeight - 294 * s) / 2) + 'px';
+}
+PAD.forEach(([n, x, y, w, h, shape, fixed]) => {
+  const b = document.createElement('button');
+  b.className = 'b' + (fixed ? ' fixed' : ''); b.dataset.n = n; b.textContent = n;
+  b.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:${n.length > 2 ? 15 : 20}px;` +
+    `border-radius:${shape === 2 ? '50%' : shape === 1 ? '26px' : '6px'}`;
+  if (!fixed) b.onclick = () => press(n);
+  document.getElementById('pad').appendChild(b);
+});
+document.getElementById('title').textContent = T.title;
+document.getElementById('std').textContent = T.std;
+document.getElementById('close').textContent = T.close;
+document.getElementById('clear').textContent = T.clear;
+document.getElementById('hint').innerHTML = T.hint;
+document.getElementById('fixed').textContent = T.fixed;
+document.getElementById('std').onclick = () => { map = Object.assign({}, D.defaults); listen = null; sel = false;
+  post({save: map}); say(T.stddone); draw(); };
+document.getElementById('clear').onclick = () => { if (!listen) { say(T.first); return; }
+  map[listen] = ''; say(T.cleared.replace('{a}', name(listen))); listen = null; sel = false; post({save: map}); draw(); };
+document.getElementById('close').onclick = () => post({close: true});
+window.onresize = fit; fit(); draw();
+</script></body></html>"""
+
+
+def main():
+    if "--print" in sys.argv:          # the page, to look at it in a browser
+        print(page()); return
+    try:
+        import gi
+        from gi.repository import GLib
+        GLib.set_prgname("glyph-gamepad")
+        gi.require_version("Gtk", "3.0")
+        try:
+            gi.require_version("WebKit2", "4.1")
+        except ValueError:
+            gi.require_version("WebKit2", "4.0")
+        from gi.repository import Gtk, WebKit2
+    except (ImportError, ValueError):
+        sys.exit("glyph-gamepad: needs gir1.2-webkit2-4.1")
+    win = Gtk.Window(title=TEXT["nl" if glyph_conf("lang").startswith("nl") else "en"]["title"])
+    win.set_default_size(1100, 600)
+    if glyph_conf("mode") == "handheld":
+        win.set_decorated(False)
+    win.maximize()
+    ucm = WebKit2.UserContentManager()
+
+    def got(_m, res):
+        try:
+            v = res.get_js_value().to_string()
+            o = json.loads(v)
+        except Exception:
+            return
+        if "save" in o:
+            m = {k: str(o["save"].get(k, "")).replace(" ", "") for k in DEFAULTS}
+            save(m)
+        if o.get("close"):
+            win.destroy()
+    ucm.connect("script-message-received::glyph", got)
+    ucm.register_script_message_handler("glyph")
+    view = WebKit2.WebView.new_with_user_content_manager(ucm)
+    view.load_html(page(), "file:///")
+    win.add(view)
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -103,9 +103,11 @@ while looking for the root partition.
 - [ ] touch, Wi-Fi, Bluetooth, sound (speakers, headphones), brightness, battery
 - [x] the gamepad as a mouse on the desktop (glyph-padmouse): left stick moves,
   right stick scrolls, B click (after the D-pad: Enter, it chooses), A right click, X middle click, **Y** Start,
-  the button under Start (left) the power menu, **Select+A** quick settings, **Select+L1/R1** the workspace before/after, **Select+Start** on/off,
+  **Home** (bottom left) the power menu, **Select+A** quick settings, **Select+L1/R1** the workspace before/after, **Select+Start** on/off,
   **Select+Y** shows or hides the on-screen keyboard, D-pad = arrow keys, Start = Enter,
   L1/R1 = back/forward (like the side buttons of a mouse)
+- [ ] Start → System → **Gamepad buttons** (glyph-gamepad): every action on another button or Select+button,
+  also Terug, M1/M2 (the back), L2/R2, L3/R3; it works at once; **Select+Start held 5 s** puts everything back
 - [ ] Arcade: `glyph-games-check` all OK; Arcade opens in both modes; Start-up in handheld mode opens it at login; Super+G with a keyboard
 - [ ] the gamepad mouse rests while a game from Arcade (glyph-games) runs, and comes back when it is over
 - [ ] `wine --version` answers; a Windows game from Lutris starts (Wine "System")

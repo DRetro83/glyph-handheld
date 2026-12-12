@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Gamepad buttons
+Name[nl]=Gamepad-knoppen
+Comment=choose what each button of the built-in gamepad does
+Comment[nl]=kies wat elke knop van de ingebouwde gamepad doet
+Exec=glyph-gamepad
+Terminal=false
+Categories=System;Settings;
+Keywords=gamepad;buttons;knoppen;controller;M1;M2;
+Icon=input-gaming
