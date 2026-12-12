@@ -1,13 +1,19 @@
 #!/bin/sh
 # The power button, short press (labwc runs this on XF86PowerOff), like a
 # phone: the screen goes dark (locked first, when Settings -> Power & lock asks
-# for a password); the next press lights it again. A long press switches off.
+# for a password); the next press lights it again and shows the clock screen:
+# your background with the time, the date and the battery. Swipe up, or A or B,
+# and the desktop is back; the power button makes it dark again; nothing done
+# for the time of Settings -> Power & lock (screen off) makes it dark too.
+# With a password the lock screen comes instead of the clock screen.
+# A long press switches off.
 #
-#   glyph-handheld-power        dark when it is lit, lit when it is dark
+#   glyph-handheld-power        dark when lit; the clock screen when dark;
+#                               dark again on the clock screen
 #   glyph-handheld-power off    dark (also Sleep in Glyph's menu: real sleep
 #                               does not wake up on the RP6, see
 #                               /usr/lib/glyph-handheld/sleep-as-screen-off)
-#   glyph-handheld-power on     lit again
+#   glyph-handheld-power on     lit again, the desktop (the clock screen uses it)
 #
 # The screen is not switched off (wlr-randr --off): the RP6's panel stays black
 # after it is switched on again (9 December 2026). Instead the backlight goes to
@@ -18,6 +24,8 @@ RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 PAUSE="$RUN/glyph-padmouse.pause"
 MARK="$RUN/glyph-screen-off"          # the pid in the pause file we made, or "-"
 SAVED="$RUN/glyph-backlight"          # the brightness before, per backlight
+CLOCK="$RUN/glyph-screen-clock"       # there: the clock screen shows (lit)
+COVER=/usr/lib/glyph-handheld/screen-cover
 
 # lowest or full speed for every processor group (scaling_max_freq is
 # writable for the user glyph: /usr/lib/tmpfiles.d/glyph-handheld.conf)
@@ -28,16 +36,31 @@ cpu_speed() {
   done
 }
 
-go_off() {
-  glyph-lock >/dev/null 2>&1 &
-  # the cover first: black at once, and it takes the touches
-  /usr/lib/glyph-handheld/screen-cover >/dev/null 2>&1 &
+dim() {
   : > "$SAVED"
   for b in /sys/class/backlight/*; do
     [ -w "$b/brightness" ] || continue
     echo "$b $(cat "$b/brightness")" >> "$SAVED"
     echo 0 > "$b/brightness"
   done
+}
+
+light() {
+  if [ -s "$SAVED" ]; then
+    while read -r b v; do
+      [ -w "$b/brightness" ] && [ "${v:-0}" -gt 0 ] && echo "$v" > "$b/brightness"
+    done < "$SAVED"
+  fi
+  rm -f "$SAVED"
+}
+
+cover_pid() { pgrep -u "$(id -u)" -f "$COVER" | head -1; }
+
+go_off() {
+  glyph-lock >/dev/null 2>&1 &
+  # the cover first: black at once, and it takes the touches
+  "$COVER" >/dev/null 2>&1 &
+  dim
   # the gamepad mouse rests (its pause file, like during a game); a game that
   # already paused it keeps its own file
   if [ ! -e "$PAUSE" ]; then
@@ -49,15 +72,29 @@ go_off() {
   cpu_speed low
 }
 
+# dark -> the clock screen: lit, the cover shows the clock (SIGUSR1); the gamepad
+# mouse still rests (the cover reads A and B itself)
+go_clock() {
+  cpu_speed full
+  light
+  : > "$CLOCK"
+  p=$(cover_pid)
+  if [ -n "$p" ]; then kill -USR1 "$p"; else go_on; fi
+}
+
+# the clock screen -> dark again (SIGUSR2: the cover black)
+go_dark() {
+  rm -f "$CLOCK"
+  p=$(cover_pid); [ -n "$p" ] && kill -USR2 "$p"
+  dim
+  cpu_speed low
+}
+
 go_on() {
   cpu_speed full
-  if [ -s "$SAVED" ]; then
-    while read -r b v; do
-      [ -w "$b/brightness" ] && [ "${v:-0}" -gt 0 ] && echo "$v" > "$b/brightness"
-    done < "$SAVED"
-  fi
-  rm -f "$SAVED"
-  pkill -u "$(id -u)" -f /usr/lib/glyph-handheld/screen-cover
+  light
+  rm -f "$CLOCK"
+  pkill -u "$(id -u)" -f "$COVER"
   # only the pause this script made goes away
   if [ -e "$MARK" ]; then
     [ "$(cat "$PAUSE" 2>/dev/null)" = "$(cat "$MARK")" ] && rm -f "$PAUSE"
@@ -65,9 +102,14 @@ go_on() {
   fi
 }
 
+# the lock screen (a password in Settings -> Power & lock) runs: it shows instead
+locked() { pgrep -u "$(id -u)" -x gtklock >/dev/null 2>&1; }
+
 case "${1:-toggle}" in
-  off) [ -e "$MARK" ] || go_off ;;
+  off) if [ -e "$CLOCK" ]; then go_dark; elif [ ! -e "$MARK" ]; then go_off; fi ;;
   on)  go_on ;;
-  *)   if [ -e "$MARK" ]; then go_on; else go_off; fi ;;
+  *)   if [ -e "$CLOCK" ]; then go_dark
+       elif [ -e "$MARK" ]; then if locked; then go_on; else go_clock; fi
+       else go_off; fi ;;
 esac
 exit 0

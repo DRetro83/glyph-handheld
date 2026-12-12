@@ -1,28 +1,301 @@
 #!/usr/bin/python3
-"""Glyph handheld: a black cover over the whole screen while it is dark
-(glyph-handheld-power off). It takes every touch and key, so nothing is tapped
-by accident in a pocket; the power button still reaches labwc, which runs
-glyph-handheld-power again, and that ends this cover."""
+"""Glyph handheld: the cover over the whole screen while the screen is dark
+(glyph-handheld-power off), and the clock screen after the next press.
+
+Dark: black; it takes every touch and key, so nothing is tapped by accident in a
+pocket. The power button still reaches labwc, which runs glyph-handheld-power.
+
+Clock screen (SIGUSR1 from glyph-handheld-power): your background (as the desktop
+draws it: ~/.config/glyph/theme.conf) with the time, the date and the battery.
+Swipe up, or A or B on the gamepad (read here: the gamepad mouse rests), or Enter
+on a keyboard: the desktop (glyph-handheld-power on, which ends this cover).
+Nothing done for the time of Settings -> Power & lock "screen off" (screen_off in
+glyph.conf, minutes; 0 = never): dark again. SIGUSR2: dark again.
+"""
 import signal
+# a press that comes while this still starts must not end it (the default for SIGUSR1/2)
+signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+signal.signal(signal.SIGUSR2, signal.SIG_IGN)
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
 
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gtk, GtkLayerShell  # noqa: E402
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
+import cairo  # noqa: E402
 
-w = Gtk.Window()
-GtkLayerShell.init_for_window(w)
-GtkLayerShell.set_namespace(w, "glyph-screen-cover")
-GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
-for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
-    GtkLayerShell.set_anchor(w, e, True)
-GtkLayerShell.set_exclusive_zone(w, -1)
-GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.EXCLUSIVE)
-css = Gtk.CssProvider()
-css.load_from_data(b"window { background: #000000; }")
-w.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-w.connect("destroy", Gtk.main_quit)
-signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
-w.show_all()
-Gtk.main()
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+SWIPE = 120          # pixels up that make a swipe
+
+
+def kv(path):
+    d = {}
+    try:
+        for line in Path(path).read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                d[k.strip()] = v.strip().strip('"')
+    except OSError:
+        pass
+    return d
+
+
+def rgb(h, a=1.0):
+    h = (h or "#221f1b").lstrip("#")
+    try:
+        return (int(h[0:2], 16) / 255, int(h[2:4], 16) / 255, int(h[4:6], 16) / 255, a)
+    except ValueError:
+        return (0.13, 0.12, 0.1, a)
+
+
+def battery():
+    for d in sorted(Path("/sys/class/power_supply").glob("*")):
+        try:
+            if (d / "type").read_text().strip() == "Battery":
+                cap = int((d / "capacity").read_text().strip())
+                st = (d / "status").read_text().strip()
+                return cap, st in ("Charging", "Full")
+        except (OSError, ValueError):
+            pass
+    return None, False
+
+
+class Cover(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "glyph-screen-cover")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, True)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        self.clock = False
+        self.cache = None
+        self.idle_id = 0
+        self.start_y = None
+        self.lang_nl = kv(CONF / "glyph.conf").get("lang", "").startswith("nl")
+        self.area = Gtk.DrawingArea()
+        self.area.connect("draw", self.draw)
+        self.add(self.area)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                        Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.TOUCH_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+        self.connect("button-press-event", self.press)
+        self.connect("button-release-event", self.release)
+        self.connect("touch-event", self.touch)
+        self.connect("motion-notify-event", lambda *_: self.awake())
+        self.connect("key-press-event", self.key)
+        GLib.timeout_add_seconds(15, self.tick)
+        threading.Thread(target=self.gamepad, daemon=True).start()
+
+    # ---------- the two states ----------
+    def show_clock(self):
+        self.clock = True
+        self.cache = None
+        self.load()
+        self.area.queue_draw()
+        self.awake()
+
+    def show_dark(self):
+        self.clock = False
+        if self.idle_id:
+            GLib.source_remove(self.idle_id)
+            self.idle_id = 0
+        self.area.queue_draw()
+
+    def awake(self):
+        """Something was done on the clock screen: the time until dark starts again."""
+        if not self.clock:
+            return
+        if self.idle_id:
+            GLib.source_remove(self.idle_id)
+            self.idle_id = 0
+        try:
+            mins = int(kv(CONF / "glyph.conf").get("screen_off", "10"))
+        except ValueError:
+            mins = 10
+        if mins > 0:
+            self.idle_id = GLib.timeout_add_seconds(mins * 60, self.to_dark)
+
+    def to_dark(self):
+        self.idle_id = 0
+        subprocess.Popen(["glyph-handheld-power", "off"], start_new_session=True)
+        return False
+
+    def to_desktop(self):
+        if self.clock:
+            self.clock = False
+            subprocess.Popen(["glyph-handheld-power", "on"], start_new_session=True)
+        return False
+
+    def tick(self):
+        if self.clock:
+            self.area.queue_draw()
+        return True
+
+    # ---------- input ----------
+    def press(self, w, e):
+        self.start_y = e.y
+        self.awake()
+        return True
+
+    def release(self, w, e):
+        if self.start_y is not None and self.start_y - e.y > SWIPE:
+            self.to_desktop()
+        self.start_y = None
+        return True
+
+    def touch(self, w, e):
+        t = e.type
+        if t == Gdk.EventType.TOUCH_BEGIN:
+            self.start_y = e.y
+            self.awake()
+        elif t == Gdk.EventType.TOUCH_END:
+            if self.start_y is not None and self.start_y - e.y > SWIPE:
+                self.to_desktop()
+            self.start_y = None
+        return True
+
+    def key(self, w, e):
+        self.awake()
+        if Gdk.keyval_name(e.keyval) in ("Return", "KP_Enter", "space"):
+            self.to_desktop()
+        return True
+
+    def gamepad(self):
+        """A or B on the built-in gamepad (its device is readable for the user: uaccess)."""
+        try:
+            import evdev
+            from evdev import ecodes as E
+        except ImportError:
+            return
+        pad = None
+        for path in evdev.list_devices():
+            try:
+                d = evdev.InputDevice(path)
+            except OSError:
+                continue
+            keys = d.capabilities().get(E.EV_KEY, [])
+            if "gamepad" in d.name.lower() and not d.name.startswith("Glyph") and E.BTN_SOUTH in keys:
+                pad = d
+                break
+        if not pad:
+            return
+        try:
+            for ev in pad.read_loop():
+                if ev.type == E.EV_KEY and ev.value == 1:
+                    if ev.code in (E.BTN_SOUTH, E.BTN_EAST):
+                        GLib.idle_add(self.to_desktop)
+                    else:
+                        GLib.idle_add(lambda: (self.awake(), False)[1])
+        except OSError:
+            pass
+
+    # ---------- drawing (the background as glyph-desk draws it) ----------
+    def load(self):
+        self.pal = kv(CONF / "palette.env")
+        self.theme = kv(CONF / "theme.conf")
+        self.pix = None
+        pic = self.theme.get("background", "")
+        if pic and Path(pic).is_file():
+            try:
+                self.pix = GdkPixbuf.Pixbuf.new_from_file(pic)
+            except Exception:
+                self.pix = None
+
+    def c(self, key, a=1.0):
+        return rgb(self.pal.get("GLYPH_" + key.upper()), a)
+
+    def background(self, w, h):
+        surf = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
+        cr = cairo.Context(surf)
+        bgc = self.theme.get("bgcolour")
+        cr.set_source_rgba(*(rgb(bgc) if bgc else self.c("view")))
+        cr.paint()
+        if self.pix:
+            pw, ph = self.pix.get_width(), self.pix.get_height()
+            mode = self.theme.get("bgmode", "fill")
+            if mode == "tile":
+                Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
+                cr.get_source().set_extend(cairo.EXTEND_REPEAT)
+                cr.paint()
+            else:
+                s = {"fill": max(w / pw, h / ph), "fit": min(w / pw, h / ph), "center": 1.0}.get(mode, max(w / pw, h / ph))
+                cr.save()
+                cr.translate((w - pw * s) / 2, (h - ph * s) / 2)
+                cr.scale(s, s)
+                Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
+                cr.paint()
+                cr.restore()
+        elif self.theme.get("scanlines", "on") != "off":
+            light = self.theme.get("mode") == "light"
+            try:
+                k = int(self.theme.get("scanstrength", "12")) / 12
+            except ValueError:
+                k = 1
+            cr.set_source_rgba(*(self.c("hi", min(1, 0.18 * k)) if light else self.c("lo", min(1, 0.35 * k))))
+            for y in range(0, h, 3):
+                cr.rectangle(0, y, w, 1)
+            cr.fill()
+        return surf
+
+    def text(self, cr, s, font, colour, cx, y, spacing=0):
+        lay = PangoCairo.create_layout(cr)
+        lay.set_font_description(Pango.FontDescription.from_string(font))
+        if spacing:
+            attrs = Pango.AttrList()
+            attrs.insert(Pango.attr_letter_spacing_new(spacing * Pango.SCALE))
+            lay.set_attributes(attrs)
+        lay.set_text(s, -1)
+        tw, th = lay.get_pixel_size()
+        cr.set_source_rgba(*colour)
+        cr.move_to(cx - tw / 2, y)
+        PangoCairo.show_layout(cr, lay)
+        return th
+
+    def draw(self, w, cr):
+        a = self.get_allocation()
+        W, H = a.width, a.height
+        if not self.clock:
+            cr.set_source_rgb(0, 0, 0)
+            cr.paint()
+            return False
+        if self.cache is None or self.cache.get_width() != W or self.cache.get_height() != H:
+            self.cache = self.background(W, H)
+        cr.set_source_surface(self.cache, 0, 0)
+        cr.paint()
+        big = max(96, min(220, W // 7))
+        y = H * 0.28
+        y += self.text(cr, time.strftime("%H:%M"), f"IBM Plex Mono Bold {big}px", self.c("tan"), W / 2, y, spacing=-3)
+        y += 6
+        y += self.text(cr, time.strftime("%A %-d %B %Y"), "IBM Plex Mono 22px", self.c("tan"), W / 2, y)
+        cap, charging = battery()
+        if cap is not None:
+            nl = self.lang_nl
+            s = (f"BATTERIJ {cap}%" if nl else f"BATTERY {cap}%") + ((" · LAADT" if nl else " · CHARGING") if charging else "")
+            y += 18
+            self.text(cr, s, "IBM Plex Mono 16px", self.c("dim"), W / 2, y, spacing=2)
+        hint = ("↑ veeg omhoog of druk A / B" if self.lang_nl else "↑ swipe up or press A / B")
+        self.text(cr, hint, "IBM Plex Mono 16px", self.c("dim"), W / 2, H - 90, spacing=1)
+        return False
+
+
+def main():
+    w = Cover()
+    w.connect("destroy", Gtk.main_quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda *a: (w.show_clock(), True)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda *a: (w.show_dark(), True)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *a: (Gtk.main_quit(), False)[1])
+    w.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()
