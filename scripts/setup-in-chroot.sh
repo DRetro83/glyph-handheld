@@ -41,12 +41,16 @@ ls -R /boot/efi/loader; cat /boot/efi/loader/entries/glyph.conf
 # while this script runs (it goes at the end): so they are asked for by name here,
 # else the image lacked what a normal install has (upower, cliphist, Steam's libraries)
 REC="-o APT::Install-Recommends=true"
+# but no mail server: a Recommends chain (cron, timeshift's Depends) brings bsd-mailx and
+# exim4, a daemon at every start that a handheld does not use; "pkg-" keeps them out,
+# and a package that truly needs one makes the build fail (visible) instead
+NOMAIL="exim4-daemon-light- exim4-base- exim4-config- bsd-mailx-"
 
 # 5. Glyph: labwc-glyph (arm64) and the desktop, kept on labwc-glyph like the ISO does
 apt-get install -y --no-install-recommends $G/debs/labwc-glyph.deb
-apt-get install -y $REC $G/debs/glyph-desktop.deb
+apt-get install -y $REC $G/debs/glyph-desktop.deb $NOMAIL
 # Glyph handheld's package: Arcade, the gamepad mouse, the login script, the updater
-apt-get install -y $REC $G/debs/glyph-handheld.deb
+apt-get install -y $REC $G/debs/glyph-handheld.deb $NOMAIL
 # the SD slot's speed (SD_FAST) into the devicetree: /boot/efi is not a mount here
 GLYPH_IMAGE_BUILD=1 glyph-sd-mode apply
 case "$(dpkg-query -W -f='${Version}' labwc)" in *glyph*) ;; *) echo "labwc is not labwc-glyph" >&2; exit 1 ;; esac
@@ -101,7 +105,7 @@ touch /usr/lib/clock-epoch
 # extra programs for this device (EXTRA_APPS in devices/DEVICE.conf); one Debian
 # does not have is skipped, not fatal
 for app in ${EXTRA_APPS:-}; do
-  apt-get install -y $REC "$app" && echo "extra: $app installed" || echo "extra: $app not available, skipped"
+  apt-get install -y $REC "$app" $NOMAIL && echo "extra: $app installed" || echo "extra: $app not available, skipped"
 done
 
 # Lutris, Wine with Mono and Gecko at the versions of assets.lock, from the files
