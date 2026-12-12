@@ -14,6 +14,9 @@
 #                               does not wake up on the RP6, see
 #                               /usr/lib/glyph-handheld/sleep-as-screen-off)
 #   glyph-handheld-power on     lit again, the desktop (the clock screen uses it)
+#   glyph-handheld-power clock  the clock screen now, the screen stays lit
+#                               (Super+L and Ctrl+Alt+L on a keyboard); with a
+#                               password or PIN: the real lock (glyph-lock)
 #
 # The screen is not switched off (wlr-randr --off): the RP6's panel stays black
 # after it is switched on again (9 December 2026). Instead the backlight goes to
@@ -102,12 +105,35 @@ go_on() {
   fi
 }
 
-# the lock screen (a password in Settings -> Power & lock) runs: it shows instead
-locked() { pgrep -u "$(id -u)" -x gtklock >/dev/null 2>&1; }
+# the lock screen (a password or PIN in Settings -> Power & lock) runs: it shows instead
+locked() { pgrep -u "$(id -u)" -x gtklock >/dev/null 2>&1 || pgrep -u "$(id -u)" -x swaylock >/dev/null 2>&1 ||
+           pgrep -u "$(id -u)" -f glyph-pin >/dev/null 2>&1; }
+
+# Settings -> Power & lock asks for a password or a PIN
+lock_wanted() {
+  g="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/glyph.conf"
+  grep -q '^lock_pin=.' "$g" 2>/dev/null && return 0
+  ! grep -q '^lock_password=no' "$g" 2>/dev/null
+}
+
+# the clock screen straight from the desktop: the cover starts in clock mode, the
+# gamepad mouse rests as while dark (the cover reads A and B)
+go_clock_now() {
+  if [ -e "$MARK" ] || [ -e "$CLOCK" ]; then return; fi
+  "$COVER" --clock >/dev/null 2>&1 &
+  : > "$CLOCK"
+  if [ ! -e "$PAUSE" ]; then
+    lw=$(pgrep -u "$(id -u)" -x labwc | head -1)
+    if [ -n "$lw" ]; then echo "$lw" > "$PAUSE"; echo "$lw" > "$MARK"; else echo - > "$MARK"; fi
+  else
+    echo - > "$MARK"
+  fi
+}
 
 case "${1:-toggle}" in
   off) if [ -e "$CLOCK" ]; then go_dark; elif [ ! -e "$MARK" ]; then go_off; fi ;;
   on)  go_on ;;
+  clock) if lock_wanted; then exec glyph-lock; else go_clock_now; fi ;;
   *)   if [ -e "$CLOCK" ]; then go_dark
        elif [ -e "$MARK" ]; then if locked; then go_on; else go_clock; fi
        else go_off; fi ;;

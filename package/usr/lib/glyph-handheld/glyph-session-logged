@@ -26,6 +26,9 @@ fi
 #   Glyph 1.0.6 brings its own power-button line (Settings -> Power & lock; it
 #   does nothing unless "ask" is chosen): the handheld's comes back in its place
 [ -f "$RC" ] && sed -i 's|<keybind key="XF86PowerOff">.*</keybind>|<keybind key="XF86PowerOff"><action name="Execute" command="glyph-handheld-power" /></keybind>|' "$RC"
+# Super+L and Ctrl+Alt+L: the clock screen (glyph-handheld-power clock; with a
+# password or PIN it is still the lock)
+[ -f "$RC" ] && sed -i -E 's#(<keybind key="(W-l|C-A-l)"><action name="Execute" command=)"glyph-lock"#\1"glyph-handheld-power clock"#' "$RC"
 if [ -f "$RC" ] && ! grep -q "XF86PowerOff" "$RC"; then
   sed -i 's|</keyboard>|  <!-- Glyph handheld: power button -->\n    <keybind key="XF86PowerOff"><action name="Execute" command="glyph-handheld-power" /></keybind>\n  </keyboard>|' "$RC"
 fi

@@ -11,6 +11,7 @@ Swipe up, or A or B on the gamepad (read here: the gamepad mouse rests), or Ente
 on a keyboard: the desktop (glyph-handheld-power on, which ends this cover).
 Nothing done for the time of Settings -> Power & lock "screen off" (screen_off in
 glyph.conf, minutes; 0 = never): dark again. SIGUSR2: dark again.
+screen-cover --clock: start with the clock screen (Super+L, glyph-handheld-power clock).
 """
 import signal
 # a press that comes while this still starts must not end it (the default for SIGUSR1/2)
@@ -18,6 +19,7 @@ signal.signal(signal.SIGUSR1, signal.SIG_IGN)
 signal.signal(signal.SIGUSR2, signal.SIG_IGN)
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -294,6 +296,8 @@ def main():
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda *a: (w.show_dark(), True)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *a: (Gtk.main_quit(), False)[1])
     w.show_all()
+    if "--clock" in sys.argv[1:]:
+        w.show_clock()
     Gtk.main()
 
 
