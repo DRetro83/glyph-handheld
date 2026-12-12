@@ -35,7 +35,12 @@ TEXT = {
            "cleared": "{a} heeft nu geen knop.", "std": "Standaard", "stddone": "Alles staat terug op de standaard.",
            "clear": "Geen knop", "close": "Sluiten",
            "hint": "Werkt meteen, zonder herstarten. Vastgezet? Houd <b>Select + Start 5 seconden</b> ingedrukt: alles terug op standaard.",
-           "fixed": "D-pad: pijltjes · sticks: muis en scrollen (vast)"},
+           "fixed": "D-pad: pijltjes · sticks: muis en scrollen (vast)",
+           "g3": "Eigen acties", "addkeys": "+ Toetsen", "addapp": "+ App", "keys": "Toetsen", "app": "App",
+           "keystitle": "Toetsen: druk de combinatie op een toetsenbord, of typ ze (bv. ctrl+c, alt+f4, f11)",
+           "badkey": "Onbekende toets: {k}", "ok": "Toevoegen", "cancel": "Annuleren", "search": "zoeken …",
+           "apptitle": "Welke app?", "del": "verwijderen", "added": "{a} toegevoegd: kies nu een knop op de tekening.",
+           "removed": "{a} verwijderd."},
     "en": {"title": "Gamepad buttons", "g1": "Mouse and keys", "g2": "Glyph",
            "click": "Click", "right": "Right click", "middle": "Middle click", "enter": "Enter",
            "esc": "Escape", "back": "Back (browser)", "fwd": "Forward (browser)", "mouse": "Mouse on/off",
@@ -48,7 +53,12 @@ TEXT = {
            "cleared": "{a} has no button now.", "std": "Standard", "stddone": "Everything is back to the standard.",
            "clear": "No button", "close": "Close",
            "hint": "Works at once, no restart. Stuck? Hold <b>Select + Start for 5 seconds</b>: everything back to the standard.",
-           "fixed": "D-pad: arrow keys · sticks: pointer and scrolling (fixed)"},
+           "fixed": "D-pad: arrow keys · sticks: pointer and scrolling (fixed)",
+           "g3": "Your own actions", "addkeys": "+ Keys", "addapp": "+ App", "keys": "Keys", "app": "App",
+           "keystitle": "Keys: press the combination on a keyboard, or type it (e.g. ctrl+c, alt+f4, f11)",
+           "badkey": "Unknown key: {k}", "ok": "Add", "cancel": "Cancel", "search": "search …",
+           "apptitle": "Which app?", "del": "remove", "added": "{a} added: now choose a button on the drawing.",
+           "removed": "{a} removed."},
 }
 PALETTE = dict(lo="#0c0b0a", panel="#1a1714", view="#221f1b", win="#2c2925", hov="#3a3631", hi="#57514a",
                dim="#a89c88", tan="#a8957c", text="#e6dac4", amber="#ffb340")
@@ -84,8 +94,8 @@ def load():
     try:
         for line in FILE.read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
-                k, v = (x.strip() for x in line.split("=", 1))
-                if k in m:
+                k, v = (x.strip() for x in line.rsplit("=", 1))
+                if k in m or k.startswith(("keys:", "app:")):
                     m[k] = v.replace(" ", "")
     except OSError:
         pass
@@ -97,14 +107,42 @@ def save(m):
     lines = ["# Glyph handheld: the gamepad buttons (glyph-gamepad writes this; glyph-padmouse reads it)",
              "# a button, Select+button, or empty for none; a missing line: the standard"]
     lines += [f"{k}={m.get(k, '')}" for k in DEFAULTS]
+    lines += [f"{k}={v}" for k, v in m.items() if k.startswith(("keys:", "app:"))]
     tmp = FILE.with_suffix(".tmp")
     tmp.write_text("\n".join(lines) + "\n")
     tmp.replace(FILE)
 
 
+def apps():
+    """[[desktop id without .desktop, name]] of the apps in Start."""
+    try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio
+        out = {}
+        for a in Gio.AppInfo.get_all():
+            if a.should_show() and a.get_id():
+                out[a.get_id().removesuffix(".desktop")] = a.get_display_name() or a.get_name()
+        return sorted(([k, v] for k, v in out.items()), key=lambda x: x[1].lower())
+    except Exception:
+        return []
+
+
+def keynames():
+    """The key names glyph-padmouse knows (evdev's KEY_… in lower case) and the modifiers."""
+    names = {"ctrl", "alt", "shift", "super", "altgr"}
+    try:
+        from evdev import ecodes as E
+        names |= {k[4:].lower() for k, v in E.ecodes.items()
+                  if k.startswith("KEY_") and isinstance(v, int) and E.KEY_ESC <= v <= E.KEY_MICMUTE}
+    except ImportError:
+        pass
+    return sorted(names)
+
+
 def page():
     lang = "nl" if glyph_conf("lang").startswith("nl") else "en"
-    data = {"t": TEXT[lang], "map": load(), "defaults": DEFAULTS,
+    data = {"t": TEXT[lang], "map": load(), "defaults": DEFAULTS, "apps": apps(), "keynames": keynames(),
             "groups": [["g1", ["click", "right", "middle", "enter", "esc", "back", "fwd", "mouse"]],
                        ["g2", ["start", "power", "quick", "osk", "modeswitch", "wsprev", "wsnext", "shot"]]]}
     css = "".join(f"--{k}:{v};" for k, v in palette().items())
@@ -125,7 +163,7 @@ button:hover{background:var(--hov)}
 main{display:grid;grid-template-columns:minmax(300px,34%) 1fr;gap:14px;padding:12px 14px;min-height:0}
 #list{overflow:auto;display:flex;flex-direction:column;gap:4px}
 h2{margin:8px 0 2px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
-.row{height:38px;display:flex;align-items:center;gap:10px;padding:0 10px;border:1px solid var(--hov);background:var(--view);cursor:pointer}
+.row{height:38px;flex:none;display:flex;align-items:center;gap:10px;padding:0 10px;border:1px solid var(--hov);background:var(--view);cursor:pointer}
 .row.on{border-color:var(--amber);background:var(--win)}
 .row span{flex:1}
 .key{padding:2px 6px;white-space:nowrap;font-size:12px;font-weight:600;border:1px solid var(--hi);color:var(--text)}
@@ -133,9 +171,9 @@ h2{margin:8px 0 2px;font-size:12px;letter-spacing:.12em;text-transform:uppercase
 .row.on .key{border-color:var(--amber);color:var(--amber)}
 #right{display:flex;flex-direction:column;gap:10px;min-height:0}
 #padbox{flex:1;position:relative;min-height:0}
-#pad{position:absolute;left:0;top:0;width:1240px;height:290px;transform-origin:0 0;
+#pad{position:absolute;left:0;top:0;width:900px;height:290px;transform-origin:0 0;
   border:2px solid var(--hi);border-radius:60px;background:var(--view)}
-#screen{position:absolute;left:300px;top:70px;width:640px;height:220px;border:1px solid var(--hov);background:var(--lo)}
+#screen{position:absolute;left:258px;top:70px;width:384px;height:220px;border:1px solid var(--hov);background:var(--lo)}
 .b{position:absolute;font:600 18px "IBM Plex Mono",monospace;color:var(--text);background:var(--win);
   border:2px solid var(--hi);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .b.mine{border-color:var(--tan)}
@@ -143,6 +181,19 @@ h2{margin:8px 0 2px;font-size:12px;letter-spacing:.12em;text-transform:uppercase
 .b.fixed{opacity:.45;cursor:default}
 #msg{min-height:44px;padding:8px 10px;border:1px solid var(--hov);background:var(--view)}
 #fixed{color:var(--dim);font-size:13px}
+.row .x{color:var(--dim);font-style:normal;padding:0 4px}
+.row .x:hover{color:var(--amber)}
+.adds{display:flex;gap:6px;margin-top:4px}
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center}
+#dlg>div{width:min(640px,90vw);max-height:80vh;display:flex;flex-direction:column;gap:8px;padding:14px;
+  background:var(--panel);border:1px solid var(--hi)}
+#dlg input{font:inherit;color:var(--text);background:var(--view);border:1px solid var(--hi);padding:6px 8px}
+#dlg .chips{display:flex;flex-wrap:wrap;gap:6px}
+#dlg .apps{overflow:auto;display:flex;flex-direction:column;gap:3px;min-height:0}
+#dlg .apps div{padding:6px 10px;border:1px solid var(--hov);background:var(--view);cursor:pointer}
+#dlg .apps div:hover{border-color:var(--amber)}
+#dlg .bar{display:flex;gap:8px;justify-content:flex-end}
+#dlg .err{color:var(--amber);min-height:1.2em}
 footer{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--lo);color:var(--dim);font-size:13px}
 footer span{flex:1}
 </style></head><body>
@@ -150,24 +201,31 @@ footer span{flex:1}
 <main><div id="list"></div><div id="right"><div id="padbox"><div id="pad"><div id="screen"></div></div></div>
 <div id="fixed"></div><div id="msg"></div></div></main>
 <footer><span id="hint"></span><button id="clear"></button></footer>
+<div id="dlg"><div id="dlgin"></div></div>
 <script>
 const D = /*DATA*/, T = D.t;
 let map = Object.assign({}, D.map), listen = null, sel = false;
 // x, y, w, h, shape (0 square, 1 face button, 2 stick), fixed
 const PAD = [
-  ['L2',40,2,130,32,0],['L1',40,38,130,32,0],['M1',190,38,64,32,0],['R2',1070,2,130,32,0],['R1',1070,38,130,32,0],['M2',986,38,64,32,0],
-  ['↑',112,86,56,44,0,1],['←',54,126,56,44,0,1],['→',170,126,56,44,0,1],['↓',112,166,56,44,0,1],
-  ['L3',200,206,72,72,2],
-  ['X',1072,86,56,44,1],['Y',1014,126,56,44,1],['A',1130,126,56,44,1],['B',1072,166,56,44,1],
-  ['R3',968,206,72,72,2],
-  ['Select',320,80,96,34,0],['Start',824,80,96,34,0],['Home',320,246,96,34,0],['Terug',824,246,96,34,0]];
+  ['L2',30,2,120,32,0],['L1',30,38,120,32,0],['M1',165,38,60,32,0],['R2',750,2,120,32,0],['R1',750,38,120,32,0],['M2',675,38,60,32,0],
+  ['↑',72,86,56,44,0,1],['←',14,126,56,44,0,1],['→',130,126,56,44,0,1],['↓',72,166,56,44,0,1],
+  ['L3',170,206,72,72,2],
+  ['X',772,86,56,44,1],['Y',714,126,56,44,1],['A',830,126,56,44,1],['B',772,166,56,44,1],
+  ['R3',658,206,72,72,2],
+  ['Select',272,80,96,34,0],['Start',532,80,96,34,0],['Home',272,246,96,34,0],['Terug',532,246,96,34,0]];
 const show = k => k ? k.replace('+', ' + ') : '';
 const say = h => document.getElementById('msg').innerHTML = h;
 function post(o){ try { window.webkit.messageHandlers.glyph.postMessage(JSON.stringify(o)); } catch(e) {} }
-function name(id){ return T[id]; }
+const APPNAME = Object.fromEntries(D.apps);
+function name(id){
+  if (id.startsWith('keys:')) return T.keys + ': ' + id.slice(5).split('+').map(k => k.length > 1 ? k[0].toUpperCase() + k.slice(1) : k.toUpperCase()).join('+');
+  if (id.startsWith('app:')) return T.app + ': ' + (APPNAME[id.slice(4)] || id.slice(4));
+  return T[id];
+}
+function customs(){ return Object.keys(map).filter(k => k.startsWith('keys:') || k.startsWith('app:')); }
 function draw(){
   const L = document.getElementById('list'); L.innerHTML = '';
-  D.groups.forEach(([g, ids]) => {
+  D.groups.concat([['g3', customs()]]).forEach(([g, ids]) => {
     const h = document.createElement('h2'); h.textContent = T[g]; L.appendChild(h);
     ids.forEach(id => {
       const r = document.createElement('div'), on = listen === id, k = map[id];
@@ -178,9 +236,19 @@ function draw(){
       key.textContent = on ? (sel ? T.sel : T.press) : (show(k) || '—');
       if (!k && !on) key.classList.add('none');
       r.onclick = () => { listen = on ? null : id; sel = false; say(''); draw(); };
+      if (!(id in D.defaults)) {
+        const x = document.createElement('i'); x.className = 'x'; x.textContent = '✕'; x.title = T.del;
+        x.onclick = ev => { ev.stopPropagation(); const n = name(id); delete map[id];
+          if (listen === id) listen = null; post({save: map}); say(T.removed.replace('{a}', n)); draw(); };
+        r.appendChild(x);
+      }
       L.appendChild(r);
     });
   });
+  const ad = document.createElement('div'); ad.className = 'adds';
+  [['addkeys', keysDialog], ['addapp', appDialog]].forEach(([t, f]) => {
+    const b = document.createElement('button'); b.textContent = T[t]; b.onclick = f; ad.appendChild(b); });
+  L.appendChild(ad);
   document.querySelectorAll('.b').forEach(b => {
     const n = b.dataset.n, used = Object.values(map).some(k => k === n || k.endsWith('+' + n));
     b.classList.toggle('mine', !listen && used);
@@ -197,11 +265,67 @@ function press(n){
   map[listen] = k; listen = null; sel = false;
   post({save: map}); say(msg); draw();
 }
+const dlg = document.getElementById('dlg'), dlgin = document.getElementById('dlgin');
+function closeDlg(){ dlg.style.display = 'none'; dlgin.innerHTML = ''; window.onkeydown = null; }
+function addCustom(id){
+  if (!(id in map)) map[id] = '';
+  listen = id; sel = false; closeDlg(); post({save: map}); say(T.added.replace('{a}', name(id))); draw();
+}
+const CODE = {Escape:'esc', Enter:'enter', Space:'space', Tab:'tab', Backspace:'backspace', Delete:'delete',
+  Insert:'insert', Home:'home', End:'end', PageUp:'pageup', PageDown:'pagedown', ArrowUp:'up', ArrowDown:'down',
+  ArrowLeft:'left', ArrowRight:'right', Minus:'minus', Equal:'equal', Comma:'comma', Period:'dot', Slash:'slash',
+  Semicolon:'semicolon', Quote:'apostrophe', BracketLeft:'leftbrace', BracketRight:'rightbrace', Backslash:'backslash',
+  Backquote:'grave', PrintScreen:'sysrq', CapsLock:'capslock', MediaPlayPause:'playpause', AudioVolumeUp:'volumeup',
+  AudioVolumeDown:'volumedown', AudioVolumeMute:'mute'};
+function keysDialog(){
+  dlgin.innerHTML = '<b></b><input id="kin" placeholder="ctrl+c"><div class="chips"></div><div class="err"></div><div class="bar"><button id="kc"></button><button id="ko"></button></div>';
+  dlgin.querySelector('b').textContent = T.keystitle;
+  const inp = dlgin.querySelector('#kin'), err = dlgin.querySelector('.err');
+  ['ctrl+c','ctrl+v','ctrl+z','ctrl+s','alt+tab','alt+f4','f11','esc','super','ctrl+w','ctrl+t','sysrq'].forEach(k => {
+    const c = document.createElement('button'); c.textContent = k; c.onclick = () => { inp.value = k; inp.focus(); };
+    dlgin.querySelector('.chips').appendChild(c); });
+  inp.onkeydown = e => {
+    if (['Control','Alt','Shift','Meta','AltGraph'].includes(e.key)) return;
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1) return;   // typing
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.altKey) return;
+    if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.shiftKey) { ok(); e.preventDefault(); return; }
+    e.preventDefault();
+    let k = CODE[e.code] || (/^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() :
+            /^Digit\d$/.test(e.code) ? e.code.slice(5) : /^F\d+$/.test(e.code) ? e.code.toLowerCase() : null);
+    if (!k) return;
+    const m = []; if (e.ctrlKey) m.push('ctrl'); if (e.altKey) m.push('alt'); if (e.shiftKey) m.push('shift'); if (e.metaKey) m.push('super');
+    inp.value = m.concat([k]).join('+');
+  };
+  function ok(){
+    const v = inp.value.toLowerCase().replace(/\s+/g, '');
+    if (!v) return;
+    const bad = v.split('+').find(k => !D.keynames.includes(k));
+    if (bad !== undefined) { err.textContent = T.badkey.replace('{k}', bad || '+'); return; }
+    addCustom('keys:' + v);
+  }
+  dlgin.querySelector('#kc').textContent = T.cancel; dlgin.querySelector('#kc').onclick = closeDlg;
+  dlgin.querySelector('#ko').textContent = T.ok; dlgin.querySelector('#ko').onclick = ok;
+  dlg.style.display = 'flex'; inp.focus();
+}
+function appDialog(){
+  dlgin.innerHTML = '<b></b><input id="as"><div class="apps"></div><div class="bar"><button id="ac"></button></div>';
+  dlgin.querySelector('b').textContent = T.apptitle;
+  const inp = dlgin.querySelector('#as'), list = dlgin.querySelector('.apps');
+  inp.placeholder = T.search;
+  function fill(){
+    const q = inp.value.toLowerCase(); list.innerHTML = '';
+    D.apps.filter(([id, n]) => !q || n.toLowerCase().includes(q) || id.toLowerCase().includes(q)).forEach(([id, n]) => {
+      const d = document.createElement('div'); d.textContent = n; d.onclick = () => addCustom('app:' + id); list.appendChild(d); });
+  }
+  inp.oninput = fill; fill();
+  dlgin.querySelector('#ac').textContent = T.cancel; dlgin.querySelector('#ac').onclick = closeDlg;
+  dlg.style.display = 'flex'; inp.focus();
+}
 function fit(){
   const box = document.getElementById('padbox'), p = document.getElementById('pad');
-  const s = Math.min(box.clientWidth / 1244, box.clientHeight / 294, 1.2);
+  const s = Math.min(box.clientWidth / 904, box.clientHeight / 294, 1.6);
   p.style.transform = 'scale(' + s + ')';
-  p.style.left = Math.max(0, (box.clientWidth - 1244 * s) / 2) + 'px';
+  p.style.left = Math.max(0, (box.clientWidth - 904 * s) / 2) + 'px';
   p.style.top = Math.max(0, (box.clientHeight - 294 * s) / 2) + 'px';
 }
 PAD.forEach(([n, x, y, w, h, shape, fixed]) => {
@@ -257,6 +381,10 @@ def main():
             return
         if "save" in o:
             m = {k: str(o["save"].get(k, "")).replace(" ", "") for k in DEFAULTS}
+            for k, v in o["save"].items():
+                k = str(k)
+                if k.startswith(("keys:", "app:")) and "=" not in k and "\n" not in k:
+                    m[k] = str(v).replace(" ", "")
             save(m)
         if o.get("close"):
             win.destroy()

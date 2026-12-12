@@ -108,6 +108,7 @@ while looking for the root partition.
   L1/R1 = back/forward (like the side buttons of a mouse)
 - [ ] Start → System → **Gamepad buttons** (glyph-gamepad): every action on another button or Select+button,
   also Terug, M1/M2 (the back), L2/R2, L3/R3; it works at once; **Select+Start held 5 s** puts everything back
+  own actions: **+ Keys** (a combination such as ctrl+c, alt+tab, f11) and **+ App** (an app from Start) on a button
 - [ ] Arcade: `glyph-games-check` all OK; Arcade opens in both modes; Start-up in handheld mode opens it at login; Super+G with a keyboard
 - [ ] the gamepad mouse rests while a game from Arcade (glyph-games) runs, and comes back when it is over
 - [ ] `wine --version` answers; a Windows game from Lutris starts (Wine "System")

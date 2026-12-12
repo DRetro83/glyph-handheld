@@ -135,8 +135,8 @@ def load_map():
             for line in fh:
                 line = line.strip()
                 if "=" in line and not line.startswith("#"):
-                    k, v = (x.strip() for x in line.split("=", 1))
-                    if k in m:
+                    k, v = (x.strip() for x in line.rsplit("=", 1))
+                    if k in m or k.startswith(("keys:", "app:")):
                         m[k] = v.replace(" ", "")
     except (OSError, TypeError):
         pass
@@ -196,7 +196,8 @@ ui = UInput({E.EV_KEY: [E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE, E.BTN_SIDE, E.BTN
                         E.REL_WHEEL_HI_RES, E.REL_HWHEEL_HI_RES]},
             name="Glyph gamepad mouse")
 # a small keyboard next to it: D-pad, Start
-kb = UInput({E.EV_KEY: [E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN, E.KEY_ESC]},
+# every key of a keyboard: the actions "keys:" press any combination
+kb = UInput({E.EV_KEY: list(range(E.KEY_ESC, E.KEY_MICMUTE + 1))},
             name="Glyph gamepad keys")
 keys = {E.BTN_DPAD_UP: E.KEY_UP, E.BTN_DPAD_DOWN: E.KEY_DOWN, E.BTN_DPAD_LEFT: E.KEY_LEFT,
         E.BTN_DPAD_RIGHT: E.KEY_RIGHT}
@@ -247,6 +248,26 @@ def ws_step(step):
         'if [ "$1" = right ]; then n=$((c % 4 + 1)); else n=$(((c + 2) % 4 + 1)); fi; exec glyph-ws "$n"',
         "glyph-ws", step])
 
+MODS = {"ctrl": E.KEY_LEFTCTRL, "alt": E.KEY_LEFTALT, "shift": E.KEY_LEFTSHIFT,
+        "super": E.KEY_LEFTMETA, "altgr": E.KEY_RIGHTALT}
+
+def combo(text):
+    """Press a key combination such as ctrl+alt+t, f11 or super: all down, then all up."""
+    codes = []
+    for n in text.lower().split("+"):
+        n = n.strip()
+        c = MODS.get(n, E.ecodes.get("KEY_" + n.upper()))
+        if not isinstance(c, int):
+            print("glyph-padmouse: unknown key:", n, flush=True)
+            return
+        codes.append(c)
+    for c in codes:
+        kb.write(E.EV_KEY, c, 1)
+    kb.syn()
+    for c in reversed(codes):
+        kb.write(E.EV_KEY, c, 0)
+    kb.syn()
+
 def do_press(act):
     """What the press of a button does; returns what its release must end."""
     global on, paused, active
@@ -276,6 +297,15 @@ def do_press(act):
         ui.write(E.EV_KEY, MOUSE[act], 1); ui.syn(); return act
     if act in KEYS:
         key(KEYS[act], 1); return act
+    if act.startswith("keys:"):
+        combo(act[5:]); return None
+    if act.startswith("app:"):
+        as_glyph("glyph-app", ["sh", "-c",
+            'gtk-launch "$1" 2>/dev/null && exit 0; '
+            'f=$(find "$HOME/.local/share/applications" /usr/share/applications /usr/local/share/applications '
+            '/var/lib/flatpak/exports/share/applications -name "$1.desktop" 2>/dev/null | head -n 1); '
+            '[ -n "$f" ] && exec gio launch "$f"', "glyph-app", act[4:]])
+        return None
     if act == "start":
         as_glyph("glyph-start", ["glyph-start"])
     elif act == "power":
