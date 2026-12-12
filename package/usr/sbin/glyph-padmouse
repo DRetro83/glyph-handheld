@@ -1,30 +1,36 @@
 #!/usr/bin/python3
 """The built-in gamepad as a mouse on the desktop.
 
+The standard buttons (each can be changed: Start -> System -> Gamepad buttons,
+glyph-gamepad; it writes ~glyph/.config/glyph/gamepad.conf and this reads it
+again within a second, no restart):
+
   left stick    move the pointer (faster the further you push)
   right stick   scroll
   B             click          A   right click        X   middle click
-                (after the D-pad: B = Enter, it chooses what the arrows selected;
-                move the left stick and B clicks again)
+                (after the D-pad: the click button = Enter, it chooses what the
+                arrows selected; move the left stick and it clicks again)
   Y             Start (the apps; again: closed)
-  the button under Start, left (BTN_MODE)   the power menu (lock, restart, off)
+  Home (the small button bottom left, BTN_MODE)   the power menu (lock, restart, off)
   Select+A      quick settings (Wi-Fi, sound, brightness …)
-  D-pad         arrow keys     Start   Enter
+  D-pad         arrow keys (always)     Start   Enter
   L1/R1         back / forward, like the side buttons of a mouse (browser, Files;
                 on the start screen of the handheld mode: the category above / below)
   Select+L1/R1  the workspace before / after (1 2 3 4, round)
   Select+X      desktop <-> handheld mode (glyph-mode toggle)
   Select+Y      on-screen keyboard show/hide
-  (in Start and the menus: D-pad to move, B or Start = Enter to choose)
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
+  free:         Terug (bottom right), M1 and M2 (the back), L2, R2, L3, R3
+  Select+Start held 5 seconds: every button back to the standard (a safety net
+  when a choice made the gamepad unusable)
 
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
 (UID: the user glyph) holds the number of a program that still runs. Arcade
 (glyph-games) writes it when it starts a Lutris game and takes it away afterwards.
-Select+Start takes it away too, and the mouse is on again.
+The mouse on/off button takes it away too, and the mouse is on again.
 
-It reads the gamepad without taking it away from games, and writes to a
-virtual mouse (uinput).
+It reads the gamepad (and gpio-keys for M1/M2) without taking them away from games,
+and writes to a virtual mouse and keyboard (uinput).
 """
 import os, pwd, select, subprocess, sys, time
 import evdev
@@ -100,6 +106,67 @@ def pause_clear():
     except OSError:
         pass
 
+# ---------- which button does what (glyph-gamepad writes the file) ----------
+# the names are those of the window and of the file; M1/M2 come from gpio-keys
+BUTTONS = {"B": E.BTN_SOUTH, "A": E.BTN_EAST, "X": E.BTN_NORTH, "Y": E.BTN_WEST,
+           "L1": E.BTN_TL, "R1": E.BTN_TR, "L2": E.BTN_TL2, "R2": E.BTN_TR2,
+           "L3": E.BTN_THUMBL, "R3": E.BTN_THUMBR, "Select": E.BTN_SELECT, "Start": E.BTN_START,
+           "Home": E.BTN_MODE, "Terug": E.BTN_BACK}
+EXTRA = {"M1": E.BTN_Z, "M2": E.BTN_C}
+PAD_NAME = {v: k for k, v in BUTTONS.items()}
+EXTRA_NAME = {v: k for k, v in EXTRA.items()}
+DEFAULTS = {"click": "B", "right": "A", "middle": "X", "enter": "Start", "esc": "",
+            "back": "L1", "fwd": "R1", "mouse": "Select+Start",
+            "start": "Y", "power": "Home", "quick": "Select+A", "osk": "Select+Y",
+            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": ""}
+
+def conf_file():
+    try:
+        return os.path.join(pwd.getpwnam("glyph").pw_dir, ".config", "glyph", "gamepad.conf")
+    except KeyError:
+        return None
+
+def load_map():
+    """{button or 'Select+button': action}: the standard, changed by gamepad.conf."""
+    m = dict(DEFAULTS)
+    f = conf_file()
+    try:
+        with open(f) as fh:
+            for line in fh:
+                line = line.strip()
+                if "=" in line and not line.startswith("#"):
+                    k, v = (x.strip() for x in line.split("=", 1))
+                    if k in m:
+                        m[k] = v.replace(" ", "")
+    except (OSError, TypeError):
+        pass
+    look = {}
+    for act, b in m.items():
+        if b and b not in look:
+            look[b] = act
+    return look
+
+def conf_mtime():
+    try:
+        return os.stat(conf_file()).st_mtime
+    except (OSError, TypeError):
+        return None
+
+def reset_conf():
+    f = conf_file()
+    try:
+        if f: os.unlink(f)
+    except OSError:
+        pass
+
+def find_extra():
+    """gpio-keys with M1/M2 (BTN_Z, BTN_C), or None."""
+    for path in evdev.list_devices():
+        d = evdev.InputDevice(path)
+        if set(EXTRA.values()) & set(d.capabilities().get(E.EV_KEY, [])) and "gamepad" not in d.name.lower():
+            return d
+    return None
+
 pad = None
 for _ in range(60):
     pad = find_pad()
@@ -108,6 +175,10 @@ for _ in range(60):
 if not pad:
     sys.exit("glyph-padmouse: no gamepad")
 print("glyph-padmouse:", pad.name, pad.path, flush=True)
+extra = find_extra()
+if extra:
+    print("glyph-padmouse: M1/M2:", extra.name, extra.path, flush=True)
+lookup = load_map(); lookup_mtime = conf_mtime()
 
 absinfo = {code: info for code, info in pad.capabilities(absinfo=True)[E.EV_ABS]}
 def norm(code, value):
@@ -125,25 +196,23 @@ ui = UInput({E.EV_KEY: [E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE, E.BTN_SIDE, E.BTN
                         E.REL_WHEEL_HI_RES, E.REL_HWHEEL_HI_RES]},
             name="Glyph gamepad mouse")
 # a small keyboard next to it: D-pad, Start
-kb = UInput({E.EV_KEY: [E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN]},
+kb = UInput({E.EV_KEY: [E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN, E.KEY_ESC]},
             name="Glyph gamepad keys")
 keys = {E.BTN_DPAD_UP: E.KEY_UP, E.BTN_DPAD_DOWN: E.KEY_DOWN, E.BTN_DPAD_LEFT: E.KEY_LEFT,
         E.BTN_DPAD_RIGHT: E.KEY_RIGHT}
 hat = {E.ABS_HAT0X: (E.KEY_LEFT, E.KEY_RIGHT), E.ABS_HAT0Y: (E.KEY_UP, E.KEY_DOWN)}
 hat_down = set()
-start_down = False
 # B follows what you used last: after the D-pad it is Enter (it chooses what the arrows
 # selected in Start, a menu or a list; the pointer is not there, so a click did nothing),
 # after the left stick it is a click again
 nav = False
-b_enter = False
 def key(code, value):
     kb.write(E.EV_KEY, code, value); kb.syn()
-# B clicks too: under the thumb it is easier than A
-# Retroid layout: B is the bottom button (BTN_SOUTH), A the right one (BTN_EAST),
-# X the top one (BTN_NORTH), Y the left one (BTN_WEST: Start, with Select the keyboard)
-buttons = {E.BTN_SOUTH: E.BTN_LEFT, E.BTN_EAST: E.BTN_RIGHT, E.BTN_NORTH: E.BTN_MIDDLE,
-           E.BTN_TL: E.BTN_SIDE, E.BTN_TR: E.BTN_EXTRA}
+# what a mouse-button action writes; what a key action writes
+MOUSE = {"click": E.BTN_LEFT, "right": E.BTN_RIGHT, "middle": E.BTN_MIDDLE, "back": E.BTN_SIDE, "fwd": E.BTN_EXTRA}
+KEYS = {"enter": E.KEY_ENTER, "esc": E.KEY_ESC}
+pressed = {}          # button name -> the action its press did (its release ends that)
+reset_at = None       # Select+Start held: the time it resets everything
 axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
 on = True
@@ -151,18 +220,110 @@ paused = False        # a game runs (the pause file); "on" is Select+Start
 next_check = 0.0
 def release_all():
     """Let go of every button and key we hold, so nothing stays pressed while a game runs."""
-    global start_down, b_enter
     for b in (E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE, E.BTN_SIDE, E.BTN_EXTRA):
         ui.write(E.EV_KEY, b, 0)
     ui.syn()
-    for k in (E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN):
+    for k in (E.KEY_UP, E.KEY_DOWN, E.KEY_LEFT, E.KEY_RIGHT, E.KEY_ENTER, E.KEY_PAGEUP, E.KEY_PAGEDOWN, E.KEY_ESC):
         kb.write(E.EV_KEY, k, 0)
     kb.syn()
     hat_down.clear()
-    start_down = False
-    b_enter = False
+    pressed.clear()
 fx = fy = sx = sy = 0.0
 SPEED, SCROLL, TICK = 1400.0, 18.0, 1 / 120.0   # pixels/s at full tilt, wheel steps/s
+
+def notify(nl, en):
+    lang = ""
+    try:
+        with open(os.path.join(pwd.getpwnam("glyph").pw_dir, ".config", "glyph", "glyph.conf")) as fh:
+            for line in fh:
+                if line.startswith("lang="): lang = line[5:].strip()
+    except (OSError, KeyError):
+        pass
+    as_glyph("notify-send", ["notify-send", "-a", "Glyph handheld", "Gamepad", nl if lang.startswith("nl") else en])
+
+def ws_step(step):
+    as_glyph("glyph-ws", ["sh", "-c",
+        'c=$(cat "$XDG_RUNTIME_DIR/glyph-ws" 2>/dev/null); case "$c" in 1|2|3|4) ;; *) c=1 ;; esac; '
+        'if [ "$1" = right ]; then n=$((c % 4 + 1)); else n=$(((c + 2) % 4 + 1)); fi; exec glyph-ws "$n"',
+        "glyph-ws", step])
+
+def do_press(act):
+    """What the press of a button does; returns what its release must end."""
+    global on, paused, active
+    if act == "mouse":
+        if paused:   # by hand while a game "runs": mouse back, the pause is over
+            pause_clear(); paused = False; on = True
+        else:
+            on = not on
+        active = on and not paused
+        if not active:
+            release_all()
+        print("glyph-padmouse:", "on" if on else "off", flush=True)
+        return None
+    # these work while a game runs, as before
+    if act == "quick":
+        as_glyph("glyph-panel", ["glyph-panel", "quick"]); return None
+    if act == "osk":
+        osk_toggle(); return None
+    if act == "modeswitch":
+        as_glyph("glyph-mode", ["glyph-mode", "toggle"]); return None
+    if not active:
+        return None
+    if act == "click" and nav:
+        # after the D-pad: Enter (also let go as Enter, even if the stick moved meanwhile)
+        key(E.KEY_ENTER, 1); return "enter"
+    if act in MOUSE:
+        ui.write(E.EV_KEY, MOUSE[act], 1); ui.syn(); return act
+    if act in KEYS:
+        key(KEYS[act], 1); return act
+    if act == "start":
+        as_glyph("glyph-start", ["glyph-start"])
+    elif act == "power":
+        as_glyph("glyph-panel", ["glyph-panel", "power"])
+    elif act in ("wsprev", "wsnext"):
+        ws_step("right" if act == "wsnext" else "left")
+    elif act == "shot":
+        as_glyph("glyph-shot", ["glyph-shot"])
+    return None
+
+def do_release(what):
+    if what in MOUSE:
+        ui.write(E.EV_KEY, MOUSE[what], 0); ui.syn()
+    elif what in KEYS:
+        key(KEYS[what], 0)
+
+def button(name, value):
+    """A button of the gamepad (or M1/M2) went down (1) or up (0)."""
+    global reset_at
+    if value == 1:
+        if name in held:
+            return                               # L2/R2 as a key and as an axis: once
+        held.add(name)
+    elif value == 0:
+        if name not in held:
+            return
+        held.discard(name)
+    else:
+        return                                   # auto-repeat
+    if {"Select", "Start"} <= held:
+        if reset_at is None: reset_at = time.monotonic() + 5
+    else:
+        reset_at = None
+    if value == 0:
+        do_release(pressed.pop(name, None))
+        return
+    act = None
+    if "Select" in held and name != "Select":
+        print("glyph-padmouse: Select +", name, flush=True)
+        act = lookup.get("Select+" + name)
+    if act is None:
+        act = lookup.get(name)
+    if act:
+        pressed[name] = do_press(act)
+
+# L2/R2 as an axis (analog triggers): down past the middle = pressed
+TRIG = {c: n for c, n in ((E.ABS_Z, "L2"), (E.ABS_RZ, "R2"), (E.ABS_HAT2Y, "L2"), (E.ABS_HAT2X, "R2")) if c in absinfo}
+trig_down = set()
 
 last = time.monotonic()
 while True:
@@ -175,9 +336,27 @@ while True:
             print("glyph-padmouse:", "resting: a game runs" if paused else "back: the game is over", flush=True)
             if paused:
                 release_all()
+        m = conf_mtime()
+        if m != lookup_mtime:
+            lookup_mtime = m; lookup = load_map()
+            print("glyph-padmouse: the buttons read again", flush=True)
+    if reset_at is not None and t >= reset_at:
+        reset_at = None
+        reset_conf(); lookup = load_map(); lookup_mtime = conf_mtime()
+        on = True; paused = False; pause_clear()
+        print("glyph-padmouse: every button back to the standard", flush=True)
+        notify("Alle knoppen staan terug op de standaard.", "Every button is back to the standard.")
     active = on and not paused
-    r, _, _ = select.select([pad.fd], [], [], TICK)
-    if r:
+    fds = [pad.fd] + ([extra.fd] if extra else [])
+    r, _, _ = select.select(fds, [], [], TICK)
+    if extra and extra.fd in r:
+        try:
+            for ev in extra.read():
+                if ev.type == E.EV_KEY and ev.code in EXTRA_NAME:
+                    button(EXTRA_NAME[ev.code], ev.value)
+        except OSError:
+            extra = None
+    if pad.fd in r:
         try:
             events = list(pad.read())
         except OSError:
@@ -193,75 +372,21 @@ while True:
                         hat_down.discard(k); key(k, 0)
                     elif k in want and k not in hat_down and active:
                         hat_down.add(k); key(k, 1); nav = True
+            elif ev.type == E.EV_ABS and ev.code in TRIG:
+                i = absinfo[ev.code]; n = TRIG[ev.code]
+                down = ev.value > (i.min + i.max) / 2
+                if down != (n in trig_down):
+                    (trig_down.add if down else trig_down.discard)(n)
+                    button(n, 1 if down else 0)
             elif ev.type == E.EV_KEY:
-                if ev.value: held.add(ev.code)
-                else: held.discard(ev.code)
-                if ev.value == 1 and E.BTN_SELECT in held and ev.code != E.BTN_SELECT:
-                    print("glyph-padmouse: Select +", E.BTN.get(ev.code) or E.KEY.get(ev.code) or ev.code, flush=True)
-                # Retroid layout: X is the top button (BTN_NORTH), Y the left one (BTN_WEST)
-                if ev.code == E.BTN_WEST and E.BTN_SELECT in held:
-                    if ev.value == 1:
-                        osk_toggle()
+                # the D-pad: always the arrow keys
+                if ev.code in keys:
+                    if active and ev.value in (0, 1):
+                        key(keys[ev.code], ev.value)
+                        if ev.value == 1: nav = True
                     continue
-                # Select+A: quick settings (instead of a right click)
-                if ev.code == E.BTN_EAST and E.BTN_SELECT in held:
-                    if ev.value == 1:
-                        as_glyph("glyph-panel", ["glyph-panel", "quick"])
-                    continue
-                # Select+L1 / Select+R1: the workspace before / after (round: 4 -> 1), as
-                # the taskbar's 1 2 3 4 do (glyph-ws: labwc's switch, the taskbar, the colour)
-                if ev.code in (E.BTN_TL, E.BTN_TR) and E.BTN_SELECT in held:
-                    if ev.value == 1 and active:
-                        step = "right" if ev.code == E.BTN_TR else "left"
-                        as_glyph("glyph-ws", ["sh", "-c",
-                            'c=$(cat "$XDG_RUNTIME_DIR/glyph-ws" 2>/dev/null); case "$c" in 1|2|3|4) ;; *) c=1 ;; esac; '
-                            'if [ "$1" = right ]; then n=$((c % 4 + 1)); else n=$(((c + 2) % 4 + 1)); fi; exec glyph-ws "$n"',
-                            "glyph-ws", step])
-                    continue
-                # Y: Start, the menu with the apps (a second press closes it)
-                if ev.code == E.BTN_WEST:
-                    if ev.value == 1 and active:
-                        as_glyph("glyph-start", ["glyph-start"])
-                    continue
-                # the button under Start on the left (BTN_MODE): the power menu
-                if ev.code == E.BTN_MODE:
-                    if ev.value == 1 and active:
-                        as_glyph("glyph-panel", ["glyph-panel", "power"])
-                    continue
-                if ev.code == E.BTN_NORTH and E.BTN_SELECT in held:
-                    if ev.value == 1:
-                        as_glyph("glyph-mode", ["glyph-mode", "toggle"])
-                    continue
-                if {E.BTN_SELECT, E.BTN_START} <= held and ev.value == 1:
-                    if paused:   # by hand while a game "runs": mouse back, the pause is over
-                        pause_clear(); paused = False; on = True
-                    else:
-                        on = not on
-                    active = on and not paused
-                    if not active:
-                        release_all()
-                    print("glyph-padmouse:", "on" if on else "off", flush=True)
-                    continue
-                if ev.code == E.BTN_START and ev.value in (0, 1):
-                    if ev.value == 1 and active and E.BTN_SELECT not in held:
-                        start_down = True; key(E.KEY_ENTER, 1)
-                    elif ev.value == 0 and start_down:
-                        start_down = False; key(E.KEY_ENTER, 0)
-                    continue
-                if active and ev.code in keys and ev.value in (0, 1):
-                    key(keys[ev.code], ev.value)
-                    if ev.value == 1: nav = True
-                    continue
-                # B after the D-pad: Enter (also let go as Enter, even if the stick moved meanwhile)
-                if ev.code == E.BTN_SOUTH and ev.value in (0, 1):
-                    if ev.value == 1 and active and nav:
-                        b_enter = True; key(E.KEY_ENTER, 1)
-                        continue
-                    if ev.value == 0 and b_enter:
-                        b_enter = False; key(E.KEY_ENTER, 0)
-                        continue
-                if active and ev.code in buttons and ev.value in (0, 1):
-                    ui.write(E.EV_KEY, buttons[ev.code], ev.value); ui.syn()
+                if ev.code in PAD_NAME:
+                    button(PAD_NAME[ev.code], ev.value)
     now = time.monotonic(); dt = now - last; last = now
     if not active: continue
     # a curve: small pushes for precision, full tilt for speed
