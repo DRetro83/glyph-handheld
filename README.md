@@ -39,7 +39,11 @@ No initramfs: the SD card, ext4 and the display are built into the kernel.
 **Wi-Fi without a keyboard**: before starting, put a file `wifi.txt` on the
 boot partition (GLYPH-BOOT) with the lines `SSID=…` and `PASSWORD=…`. The
 RP6 connects, removes the file and writes its address to `wifi-result.txt`.
-Then `ssh glyph@ADDRESS` works (password glyph).
+Then `ssh glyph@ADDRESS` works (password glyph): using `wifi.txt` turns SSH on.
+
+**Remote access (SSH) is off** on a new handheld, because everyone has the same user and
+password. Start → System → **Remote access** (`glyph-remote`) turns it on, shows the
+`ssh glyph@…` line to type on your pc, and changes your password.
 
 Glyph starts by itself as the user **glyph**, password **glyph** (for `sudo` and
 the lock screen). Change it: `passwd`.
