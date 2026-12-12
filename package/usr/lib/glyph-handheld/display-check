@@ -15,14 +15,38 @@
 #                            category glyph.quiet, Glyph 1.0.7)
 # It also counts errors of the SD card (mmc0 / mmcblk0): in the fast mode
 # (glyph-sd-mode) a card that cannot keep up gives them; then a message too.
+# And of the sound: "Failed to set media format -110", then no sound until a restart
+# ("qcom-apm … CMD timeout for [1001021]" comes at every start, also with sound: not
+# counted; seen on the RP6, 12 December). For any of the three it keeps this start's log in
+# /var/log/glyph-handheld/ (the last 10), to look at after the restart.
 set -u
 D=/run/glyph-handheld
+LOGS=/var/log/glyph-handheld
 LIMIT=20
+
+# keep this start's log: $1 what went wrong (screen, sd, sound)
+keep_log() {
+  mkdir -p "$LOGS"
+  f="$LOGS/start-$(date +%Y%m%d-%H%M)-$1.log"
+  { echo "# glyph-handheld display-check: $1 ($(uname -r), $(date))"
+    journalctl -b -o short-monotonic --no-pager 2>/dev/null; } > "$f"
+  echo "display-check: the log of this start is in $f"
+  ls -1t "$LOGS"/start-*.log 2>/dev/null | tail -n +11 | while read -r old; do rm -f "$old"; done
+}
 
 if [ "${1:-}" = --notify ]; then
   i=0
   while [ ! -e "$D/display-checked" ] && [ $i -lt 30 ]; do sleep 5; i=$((i + 1)); done
   lang=$(sed -n 's/^lang=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/glyph/glyph.conf" 2>/dev/null | tail -n1)
+  if [ -e "$D/sound-bad" ]; then
+    case "$lang" in
+      nl*) t="Het geluid startte niet goed op"
+           b="Herstart de handheld. Het log van deze start is bewaard in /var/log/glyph-handheld." ;;
+      *)   t="The sound did not start right"
+           b="Restart the handheld. The log of this start is kept in /var/log/glyph-handheld." ;;
+    esac
+    command -v notify-send >/dev/null && notify-send -u critical -c glyph.quiet -a "Glyph handheld" "$t" "$b"
+  fi
   if [ -e "$D/sd-bad" ]; then
     case "$lang" in
       nl*) t="De SD-kaart gaf fouten"
@@ -35,9 +59,9 @@ if [ "${1:-}" = --notify ]; then
   [ -e "$D/display-bad" ] || exit 0
   case "$lang" in
     nl*) t="Scherm niet goed opgestart"
-         b="Alles loopt nu traag (ook games). Herstart de handheld." ;;
+         b="Alles loopt nu traag (ook games). Herstart de handheld. Het log van deze start is bewaard in /var/log/glyph-handheld." ;;
     *)   t="The screen did not start right"
-         b="Everything is slow now (games too). Restart the handheld." ;;
+         b="Everything is slow now (games too). Restart the handheld. The log of this start is kept in /var/log/glyph-handheld." ;;
   esac
   command -v notify-send >/dev/null && notify-send -u critical -c glyph.quiet -a "Glyph handheld" "$t" "$b"
   exit 0
@@ -48,6 +72,7 @@ n=$(journalctl -k -b -o cat --no-pager 2>/dev/null | grep -cE 'dpu_kms_wait_for_
 if [ "${n:-0}" -ge "$LIMIT" ]; then
   echo "$n" > "$D/display-bad"
   echo "display-check: the screen did not start right ($n display errors): restart to fix it"
+  keep_log screen
 else
   rm -f "$D/display-bad"
   echo "display-check: screen ok (${n:-0} display errors)"
@@ -56,7 +81,16 @@ s=$(journalctl -k -b -o cat --no-pager 2>/dev/null | grep -ciE 'I/O error, dev m
 if [ "${s:-0}" -gt 0 ]; then
   echo "$s" > "$D/sd-bad"
   echo "display-check: the SD card gave $s errors (glyph-sd-mode: $(glyph-sd-mode 2>/dev/null | head -n1))"
+  keep_log sd
 else
   rm -f "$D/sd-bad"
+fi
+a=$(journalctl -k -b -o cat --no-pager 2>/dev/null | grep -ciE 'Failed to set media format|adsp.*(fatal|crash|watchdog)')
+if [ "${a:-0}" -gt 0 ]; then
+  echo "$a" > "$D/sound-bad"
+  echo "display-check: the sound did not start right ($a audio errors)"
+  keep_log sound
+else
+  rm -f "$D/sound-bad"
 fi
 touch "$D/display-checked"
