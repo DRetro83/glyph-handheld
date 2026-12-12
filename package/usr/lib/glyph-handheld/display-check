@@ -17,7 +17,9 @@
 # (glyph-sd-mode) a card that cannot keep up gives them; then a message too.
 # And of the sound: "Failed to set media format -110", then no sound until a restart
 # ("qcom-apm … CMD timeout for [1001021]" comes at every start, also with sound: not
-# counted; seen on the RP6, 12 December). For any of the three it keeps this start's log in
+# counted; seen on the RP6, 12 December). Only -110 (the ADSP did not answer):
+# "Failed to set media format -22" on DISPLAY_PORT_RX_0 comes with a monitor on
+# USB-C and is the monitor's sound, not the handheld's (seen the same evening). For any of the three it keeps this start's log in
 # /var/log/glyph-handheld/ (the last 10), to look at after the restart.
 set -u
 D=/run/glyph-handheld
@@ -85,7 +87,7 @@ if [ "${s:-0}" -gt 0 ]; then
 else
   rm -f "$D/sd-bad"
 fi
-a=$(journalctl -k -b -o cat --no-pager 2>/dev/null | grep -ciE 'Failed to set media format|adsp.*(fatal|crash|watchdog)')
+a=$(journalctl -k -b -o cat --no-pager 2>/dev/null | grep -ciE 'Failed to set media format -110|adsp.*(fatal|crash|watchdog)')
 if [ "${a:-0}" -gt 0 ]; then
   echo "$a" > "$D/sound-bad"
   echo "display-check: the sound did not start right ($a audio errors)"
