@@ -20,7 +20,7 @@ FILE = CONF / "gamepad.conf"
 DEFAULTS = {"click": "B", "right": "A", "middle": "X", "enter": "Start", "esc": "",
             "back": "L1", "fwd": "R1", "mouse": "Select+Start",
             "start": "Y", "power": "Home", "quick": "Select+A", "osk": "Select+Y",
-            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": ""}
+            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": ""}
 
 TEXT = {
     "nl": {"title": "Gamepad-knoppen", "g1": "Muis en toetsen", "g2": "Glyph",
@@ -28,7 +28,7 @@ TEXT = {
            "esc": "Escape", "back": "Terug (browser)", "fwd": "Vooruit (browser)", "mouse": "Muis aan/uit",
            "start": "Startmenu", "power": "Aan/uit-menu", "quick": "Snelmenu", "osk": "Schermtoetsenbord",
            "modeswitch": "Desktop / handheld", "wsprev": "Vorige werkruimte", "wsnext": "Volgende werkruimte",
-           "shot": "Schermafbeelding",
+           "shot": "Schermafbeelding", "closewin": "Venster sluiten",
            "none": "geen knop", "press": "druk een knop", "sel": "Select + …",
            "first": "Kies eerst links een actie, en druk dan op een knop op de tekening.",
            "now": "{a} is nu {k}.", "took": " {k} was van {a}: dat heeft nu geen knop.",
@@ -46,7 +46,7 @@ TEXT = {
            "esc": "Escape", "back": "Back (browser)", "fwd": "Forward (browser)", "mouse": "Mouse on/off",
            "start": "Start menu", "power": "Power menu", "quick": "Quick settings", "osk": "On-screen keyboard",
            "modeswitch": "Desktop / handheld", "wsprev": "Previous workspace", "wsnext": "Next workspace",
-           "shot": "Screenshot",
+           "shot": "Screenshot", "closewin": "Close window",
            "none": "no button", "press": "press a button", "sel": "Select + …",
            "first": "First choose an action on the left, then a button on the drawing.",
            "now": "{a} is now {k}.", "took": " {k} was {a}'s: that has no button now.",
@@ -113,6 +113,18 @@ def save(m):
     tmp.replace(FILE)
 
 
+SHUT = CONF / "gamepad-window.json"
+
+
+def shut_load():
+    """Which groups of the list are folded (remembered between openings)."""
+    try:
+        v = json.loads(SHUT.read_text())
+        return {str(k): bool(x) for k, x in v.items()} if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def apps():
     """[[desktop id without .desktop, name]] of the apps in Start."""
     try:
@@ -142,9 +154,9 @@ def keynames():
 
 def page():
     lang = "nl" if glyph_conf("lang").startswith("nl") else "en"
-    data = {"t": TEXT[lang], "map": load(), "defaults": DEFAULTS, "apps": apps(), "keynames": keynames(),
+    data = {"t": TEXT[lang], "map": load(), "defaults": DEFAULTS, "apps": apps(), "keynames": keynames(), "shut": shut_load(),
             "groups": [["g1", ["click", "right", "middle", "enter", "esc", "back", "fwd", "mouse"]],
-                       ["g2", ["start", "power", "quick", "osk", "modeswitch", "wsprev", "wsnext", "shot"]]]}
+                       ["g2", ["start", "power", "quick", "osk", "modeswitch", "wsprev", "wsnext", "shot", "close"]]]}
     css = "".join(f"--{k}:{v};" for k, v in palette().items())
     return HTML.replace("/*VARS*/", css).replace("/*DATA*/", json.dumps(data)).replace("@TITLE@", TEXT[lang]["title"])
 
@@ -162,7 +174,7 @@ button{font:inherit;color:var(--text);background:var(--win);border:1px solid var
 button:hover{background:var(--hov)}
 main{display:grid;grid-template-columns:minmax(300px,34%) 1fr;gap:14px;padding:12px 14px;min-height:0}
 #list{overflow:auto;display:flex;flex-direction:column;gap:4px}
-h2{margin:8px 0 2px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+h2{cursor:pointer;user-select:none;margin:8px 0 2px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
 .row{height:38px;flex:none;display:flex;align-items:center;gap:10px;padding:0 10px;border:1px solid var(--hov);background:var(--view);cursor:pointer}
 .row.on{border-color:var(--amber);background:var(--win)}
 .row span{flex:1}
@@ -204,7 +216,8 @@ footer span{flex:1}
 <div id="dlg"><div id="dlgin"></div></div>
 <script>
 const D = /*DATA*/, T = D.t;
-let map = Object.assign({}, D.map), listen = null, sel = false;
+let map = Object.assign({}, D.map), listen = null, sel = false, shut = {};
+shut = D.shut || {};
 // x, y, w, h, shape (0 square, 1 face button, 2 stick), fixed
 const PAD = [
   ['L2',30,2,120,32,0],['L1',30,38,120,32,0],['M1',165,38,60,32,0],['R2',750,2,120,32,0],['R1',750,38,120,32,0],['M2',675,38,60,32,0],
@@ -220,13 +233,17 @@ const APPNAME = Object.fromEntries(D.apps);
 function name(id){
   if (id.startsWith('keys:')) return T.keys + ': ' + id.slice(5).split('+').map(k => k.length > 1 ? k[0].toUpperCase() + k.slice(1) : k.toUpperCase()).join('+');
   if (id.startsWith('app:')) return T.app + ': ' + (APPNAME[id.slice(4)] || id.slice(4));
-  return T[id];
+  return id === 'close' ? T.closewin : T[id];
 }
 function customs(){ return Object.keys(map).filter(k => k.startsWith('keys:') || k.startsWith('app:')); }
 function draw(){
   const L = document.getElementById('list'); L.innerHTML = '';
   D.groups.concat([['g3', customs()]]).forEach(([g, ids]) => {
-    const h = document.createElement('h2'); h.textContent = T[g]; L.appendChild(h);
+    const h = document.createElement('h2'), open = !shut[g] || ids.includes(listen);
+    h.textContent = (open ? '▾ ' : '▸ ') + T[g];
+    h.onclick = () => { shut[g] = open; post({shut: shut}); draw(); };
+    L.appendChild(h);
+    if (!open) return;
     ids.forEach(id => {
       const r = document.createElement('div'), on = listen === id, k = map[id];
       r.className = 'row' + (on ? ' on' : '');
@@ -244,11 +261,13 @@ function draw(){
       }
       L.appendChild(r);
     });
+    if (g === 'g3') {
+      const ad = document.createElement('div'); ad.className = 'adds';
+      [['addkeys', keysDialog], ['addapp', appDialog]].forEach(([t, f]) => {
+        const b = document.createElement('button'); b.textContent = T[t]; b.onclick = f; ad.appendChild(b); });
+      L.appendChild(ad);
+    }
   });
-  const ad = document.createElement('div'); ad.className = 'adds';
-  [['addkeys', keysDialog], ['addapp', appDialog]].forEach(([t, f]) => {
-    const b = document.createElement('button'); b.textContent = T[t]; b.onclick = f; ad.appendChild(b); });
-  L.appendChild(ad);
   document.querySelectorAll('.b').forEach(b => {
     const n = b.dataset.n, used = Object.values(map).some(k => k === n || k.endsWith('+' + n));
     b.classList.toggle('mine', !listen && used);
@@ -386,6 +405,12 @@ def main():
                 if k.startswith(("keys:", "app:")) and "=" not in k and "\n" not in k:
                     m[k] = str(v).replace(" ", "")
             save(m)
+        if isinstance(o.get("shut"), dict):
+            try:
+                CONF.mkdir(parents=True, exist_ok=True)
+                SHUT.write_text(json.dumps({str(k): bool(v) for k, v in o["shut"].items()}))
+            except OSError:
+                pass
         if o.get("close"):
             win.destroy()
     ucm.connect("script-message-received::glyph", got)
