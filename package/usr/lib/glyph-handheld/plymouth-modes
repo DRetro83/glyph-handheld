@@ -3,6 +3,9 @@
 
 1. It says Shutting down … or Restarting … when the handheld shuts down or
    restarts (it said Starting …). Glyph's own template has this now too.
+   Those two are pictures too, like starting.png, in its colour and size: as
+   text Plymouth drew them black on the dark screen (the image build filled in
+   no colours), so nothing showed (seen on the RP6, 12 December).
 2. While starting, the bar fills with time and is full just before Glyph shows.
    The start-up screen now stays until Glyph draws (/usr/lib/glyph-handheld/splash),
    and Plymouth's own progress stood full from the start on the handheld. The
@@ -81,6 +84,72 @@ if (mode == "boot") {
         print("glyph-handheld: the bar of the start-up screen fills while starting")
     else:
         print("glyph-handheld: the start-up screen looks different; the filling bar left out")
+
+# 3. Restarting … / Shutting down … as pictures, made like starting.png
+D = os.path.dirname(F)
+
+
+def text_pictures():
+    """restarting.png and shutting.png in the colour and size of starting.png."""
+    try:
+        import gi
+        gi.require_version("Pango", "1.0")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Pango, PangoCairo
+        import cairo
+    except Exception as e:
+        print("glyph-handheld: no Pango for the start-up screen's texts:", e)
+        return False
+    ref = cairo.ImageSurface.create_from_png(os.path.join(D, "starting.png"))
+    rw, rh = ref.get_width(), ref.get_height()
+    # the colour: the most opaque pixel of starting.png (cairo: BGRA, premultiplied)
+    data, stride = ref.get_data(), ref.get_stride()
+    best, colour = -1, (0.8, 0.7, 0.6)
+    for y in range(rh):
+        for x in range(rw):
+            i = y * stride + x * 4
+            b, g, r, a = data[i], data[i + 1], data[i + 2], data[i + 3]
+            if a > best:
+                best, colour = a, (r / max(a, 1), g / max(a, 1), b / max(a, 1))
+                if a == 255:
+                    break
+        if best == 255:
+            break
+
+    def layout(cr, text, px):
+        lay = PangoCairo.create_layout(cr)
+        lay.set_font_description(Pango.FontDescription.from_string(f"IBM Plex Mono {px}px"))
+        lay.set_text(text, -1)
+        return lay
+    probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
+    # the font size whose "Starting …" is as wide as starting.png
+    px = 20
+    for n in range(8, 120):
+        if layout(probe, "Starting …", n).get_pixel_size()[0] >= rw:
+            px = n
+            break
+    for name, text in (("restarting.png", "Restarting …"), ("shutting.png", "Shutting down …")):
+        w, h = layout(probe, text, px).get_pixel_size()
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(w, 1), max(h, 1))
+        cr = cairo.Context(surf)
+        cr.set_source_rgba(*colour, 1)
+        PangoCairo.show_layout(cr, layout(cr, text, px))
+        surf.write_to_png(os.path.join(D, name))
+    return True
+
+
+PIC_MARK = 'Image("restarting.png")'
+if PIC_MARK not in s and os.path.exists(os.path.join(D, "starting.png")):
+    a = re.search(r'^if \(mode == "shutdown"\) status\.image = Image\.Text\("Shutting down …", (.*)\);\n'
+                  r'else if \(mode == "reboot"\) status\.image = Image\.Text\("Restarting …", .*\);\n', s, re.M)
+    if a and text_pictures():
+        args = a.group(1)
+        new = (f'if (mode == "shutdown" && pics) status.image = Image("shutting.png");\n'
+               f'else if (mode == "shutdown") status.image = Image.Text("Shutting down …", {args});\n'
+               f'else if (mode == "reboot" && pics) status.image = Image("restarting.png");\n'
+               f'else if (mode == "reboot") status.image = Image.Text("Restarting …", {args});\n')
+        s = s[:a.start()] + new + s[a.end():]
+        print("glyph-handheld: the start-up screen shows Restarting … / Shutting down … as pictures")
 
 if s != old:
     open(F + ".new", "w", encoding="utf-8").write(s)
