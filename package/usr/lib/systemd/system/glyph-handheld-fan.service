@@ -1,0 +1,13 @@
+[Unit]
+Description=Glyph handheld: the fan follows the temperature
+After=systemd-modules-load.service
+
+[Service]
+ExecStart=/usr/lib/glyph-handheld/fan-control
+Restart=on-failure
+RestartSec=3
+# stopped by an error: the fan at full speed, to be safe
+ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || for d in /sys/class/hwmon/hwmon*; do grep -qx pwmfan $$d/name 2>/dev/null && echo 255 > $$d/pwm1; done; true'
+
+[Install]
+WantedBy=multi-user.target
