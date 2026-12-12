@@ -118,7 +118,7 @@ EXTRA_NAME = {v: k for k, v in EXTRA.items()}
 DEFAULTS = {"click": "B", "right": "A", "middle": "X", "enter": "Start", "esc": "",
             "back": "L1", "fwd": "R1", "mouse": "Select+Start",
             "start": "Y", "power": "Home", "quick": "Select+A", "osk": "Select+Y",
-            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": ""}
+            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": ""}
 
 def conf_file():
     try:
@@ -314,6 +314,8 @@ def do_press(act):
         ws_step("right" if act == "wsnext" else "left")
     elif act == "shot":
         as_glyph("glyph-shot", ["glyph-shot"])
+    elif act == "close":
+        combo("alt+f4")            # labwc in Glyph: Alt+F4 closes the active window
     return None
 
 def do_release(what):
