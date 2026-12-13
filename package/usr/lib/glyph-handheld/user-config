@@ -29,6 +29,14 @@ if [ -f "$RC" ] && ! grep -q "XF86PowerOff" "$RC"; then
   sed -i 's|</keyboard>|  <!-- Glyph handheld: power button -->\n    <keybind key="XF86PowerOff"><action name="Execute" command="glyph-handheld-power" /></keybind>\n  </keyboard>|' "$RC"
 fi
 
+# the mouse pointer drawn with the rest of the picture (no hardware cursor plane): with a
+# monitor in, the first mouse move made both screens blink a few times and left a stray
+# pointer on the built-in screen (RP6, 13 December). labwc reads this at login.
+ENV="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/environment"
+if [ -f "$ENV" ] && ! grep -q '^WLR_NO_HARDWARE_CURSORS=' "$ENV"; then
+  printf '# Glyph handheld: software mouse pointer (no blinking when docked)\nWLR_NO_HARDWARE_CURSORS=1\n' >> "$ENV"
+fi
+
 # the on-screen keyboard (wvkbd): started hidden, Select+Y on the gamepad
 # (glyph-padmouse) shows and hides it; squeekboard did not appear on labwc
 AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
