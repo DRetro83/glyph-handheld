@@ -69,3 +69,10 @@ fi
 if [ -f "$RC" ] && command -v glyph-games >/dev/null && ! grep -q 'command="glyph-games"' "$RC"; then
   sed -i 's|</keyboard>|  <!-- Glyph handheld: Games -->\n    <keybind key="W-g"><action name="Execute" command="glyph-games" /></keybind>\n  </keyboard>|' "$RC"
 fi
+# the system sounds soft and quiet on the handheld's own speakers (once: a choice of your own
+# in Settings -> Sound stays; the battery warnings and messages use them)
+GC="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/glyph.conf"
+if [ -f "$GC" ]; then
+  grep -q '^sound_style=' "$GC" || echo "sound_style=soft" >> "$GC"
+  grep -q '^sound_volume=' "$GC" || echo "sound_volume=quiet" >> "$GC"
+fi
