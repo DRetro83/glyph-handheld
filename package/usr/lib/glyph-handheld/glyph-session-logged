@@ -62,6 +62,8 @@ if [ -f "$AS" ]; then
   grep -q "glyph-handheld/splash end" "$AS" || printf '\n# Glyph handheld: the start-up screen stops once Glyph runs\n(sleep 3; sudo -n /usr/lib/glyph-handheld/splash end) >/dev/null 2>&1 &\n' >> "$AS"
   # the brightness once more to the panel (it forgets it when labwc takes the screen)
   grep -q "glyph-handheld/brightness-again" "$AS" || printf '\n# Glyph handheld: the brightness once more to the panel\n/usr/lib/glyph-handheld/brightness-again >/dev/null 2>&1 &\n' >> "$AS"
+  # the sound after a start with a monitor plugged in (PipeWire drops the speaker profile)
+  grep -q "glyph-handheld/audio-check" "$AS" || printf '\n# Glyph handheld: the sound after a start with a monitor plugged in\n/usr/lib/glyph-handheld/audio-check 2>&1 | systemd-cat -t glyph-audio &\n' >> "$AS"
 fi
 # once a day: a message when there is a newer Glyph handheld package (Arcade, padmouse)
 if [ -f "$AS" ] && command -v glyph-handheld-update >/dev/null && ! grep -q "glyph-handheld-update --notify" "$AS"; then

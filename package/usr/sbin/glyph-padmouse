@@ -32,7 +32,7 @@ The mouse on/off button takes it away too, and the mouse is on again.
 It reads the gamepad (and gpio-keys for M1/M2) without taking them away from games,
 and writes to a virtual mouse and keyboard (uinput).
 """
-import os, pwd, select, subprocess, sys, time
+import os, pwd, select, signal, subprocess, sys, time
 import evdev
 from evdev import ecodes as E, UInput
 
@@ -67,7 +67,18 @@ def as_glyph(tag, cmd):
 
 def osk_toggle():
     """Show or hide the on-screen keyboard: wvkbd toggles on SIGRTMIN. When it
-    is not running, start it (shown) in the session of the user glyph."""
+    is not running, start it (shown) in the session of the user glyph.
+    Docked (a monitor, the touchpad on this screen: glyph-dock writes
+    $XDG_RUNTIME_DIR/glyph-docked with its number), glyph-dock shows it instead,
+    above its touchpad (SIGUSR1, Glyph 1.0.20)."""
+    try:
+        uid = pwd.getpwnam("glyph").pw_uid
+        with open(f"/run/user/{uid}/glyph-docked") as fh:
+            os.kill(int(fh.read().strip()), signal.SIGUSR1)
+        print("glyph-padmouse: keyboard via glyph-dock", flush=True)
+        return
+    except (OSError, ValueError, KeyError):
+        pass
     r = subprocess.run(["pkill", "--signal", "RTMIN", "-x", "wvkbd-mobintl"], capture_output=True)
     if r.returncode == 0:
         print("glyph-padmouse: keyboard toggled", flush=True)
