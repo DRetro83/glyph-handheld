@@ -39,6 +39,10 @@ chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/games/"* "$PKG/usr/lib/gl
 # sudo ignores a sudoers file that others can write or read
 chmod 755 "$PKG/etc" "$PKG/etc/sudoers.d"
 chmod 440 "$PKG/etc/sudoers.d/"*
+# Firefox: its own title bar (browser.tabs.inTitlebar 0), so the window gets Glyph's frame;
+# a default only, a choice in Firefox's settings stays
+chmod 755 "$PKG/etc/firefox" "$PKG/etc/firefox/policies"
+chmod 644 "$PKG/etc/firefox/policies/policies.json"
 mkdir -p "$PKG/DEBIAN"
 
 cat > "$PKG/DEBIAN/control" <<EOF
