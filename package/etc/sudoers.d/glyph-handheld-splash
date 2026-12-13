@@ -1,3 +1,6 @@
 # Glyph handheld: the session hands the start-up screen over to Glyph
 # (/usr/lib/glyph-handheld/splash; Plymouth only takes this from root)
 glyph ALL=(root) NOPASSWD: /usr/lib/glyph-handheld/splash handover, /usr/lib/glyph-handheld/splash end
+# glyph-steam fex: the link Steam's FEX tool looks for (native Linux games;
+# /usr/lib/glyph-handheld/fex-link only takes an unpacked RootFS in ~/.local/share/fex-emu)
+glyph ALL=(root) NOPASSWD: /usr/lib/glyph-handheld/fex-link

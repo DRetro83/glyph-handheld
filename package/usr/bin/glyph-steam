@@ -12,10 +12,17 @@ folder (~/.local/share/Steam), without a password. After that Steam keeps itself
                             channel that has it), checked against the sha256 in Valve's list,
                             and the newest Proton-GE for ARM64 (checked against its sha512)
   glyph-steam proton        install the newest Proton-GE for ARM64 (an older one goes)
+  glyph-steam fex           install or update the x86 system for native Linux games (FEX's
+                            Ubuntu 24.04 RootFS, checked against its XXH3), linked where Steam's
+                            FEX tool looks for it (/usr/share/guestos/fex-mesa)
   glyph-steam check         the libraries the client misses on this system (exit 1: some)
   glyph-steam status        installed or not, and which Proton-GE
   glyph-steam remove        take the client and Proton-GE away; your games (steamapps) and
                             saves (userdata) stay
+
+Native Linux games are built for x86 PCs: Steam runs them with its FEX tool, which needs an x86
+system (FEX's RootFS, ~1.4 GB). Without it such a game stops at once. glyph-steam install brings
+it along; glyph-steam fex updates it.
 
 Windows games run with Proton for ARM64 (Proton-GE, or Valve's "Proton Experimental (ARM64)"):
 Proton brings FEX itself. glyph-steam makes Proton-GE (ARM64) Steam's default for all games
@@ -65,6 +72,11 @@ PAUSE = RUN / "glyph-padmouse.pause"
 CONFIG_VDF = STEAM / "config" / "config.vdf"
 DEFAULT_MARK = OWN_LIB / "default-proton"   # the default glyph-steam set last
 UA = "glyph-steam (Glyph handheld)"
+FEX_LINKS = "https://rootfs.fex-emu.gg/RootFS_links.json"
+FEX_PICK = "Ubuntu 24.04 (SquashFS)"
+FEX_DIR = HOME / ".local/share/fex-emu/RootFS"
+FEX_GUEST = Path("/usr/share/guestos/fex-mesa")      # where Steam's FEX tool looks
+FEX_LINK = "/usr/lib/glyph-handheld/fex-link"         # root (sudoers): makes that link
 
 
 def dutch():
@@ -140,6 +152,80 @@ def verify(path, algo, want, label):
             f" ! {label} is niet wat het moet zijn ({algo} klopt niet): niet gebruikt", err=True)
         raise Fail(f"checksum {label}")
     say(f"   {label}: {algo} correct", f"   {label}: {algo} klopt")
+
+
+# ---------- FEX: the x86 system for native Linux games ----------
+def fex_entry():
+    """URL and XXH3 of FEX_PICK in FEX's list (searched wherever it sits in the JSON)."""
+    data = json.loads(fetch(FEX_LINKS).decode("utf-8", "replace"))
+    todo = [data]
+    while todo:
+        d = todo.pop()
+        if isinstance(d, dict):
+            e = d.get(FEX_PICK)
+            if isinstance(e, dict) and e.get("URL") and e.get("Hash"):
+                return e["URL"], e["Hash"].lower()
+            todo += list(d.values())
+        elif isinstance(d, list):
+            todo += d
+    raise Fail("FEX RootFS list")
+
+
+def fex_current():
+    try:
+        return FEX_GUEST.resolve(strict=True) if FEX_GUEST.is_symlink() else None
+    except OSError:
+        return None
+
+
+def install_fex():
+    if not (shutil.which("unsquashfs") and shutil.which("xxhsum")):
+        raise Fail("unsquashfs / xxhsum missing (squashfs-tools, xxhash)")
+    say(":: The x86 system for native Linux games (FEX RootFS)", ":: Het x86-systeem voor native Linux-games (FEX RootFS)")
+    try:
+        url, want = fex_entry()
+    except (OSError, ValueError) as e:
+        raise Fail(f"FEX list: {e}")
+    parts = url.rstrip("/").split("/")
+    if not re.fullmatch(r"[\w.-]+\.sqsh", parts[-1]) or not re.fullmatch(r"[\w.-]+", parts[-2]):
+        raise Fail("FEX list: odd URL")
+    target = FEX_DIR / f"{parts[-1][:-5]}-{parts[-2]}"          # Ubuntu_24_04-2026-08-11
+    if target.is_dir() and fex_current() == target.resolve():
+        say(f"   up to date ({target.name})", f"   al bijgewerkt ({target.name})")
+        return
+    FEX_DIR.mkdir(parents=True, exist_ok=True)
+    if not target.is_dir():
+        sq = FEX_DIR / parts[-1]
+        download(url, sq, "FEX RootFS")
+        got = subprocess.run(["xxhsum", "-H3", str(sq)], capture_output=True, text=True).stdout
+        if want not in got.lower():
+            sq.unlink(missing_ok=True)
+            raise Fail("checksum FEX RootFS (XXH3 differs)")
+        say("   FEX RootFS: XXH3 correct", "   FEX RootFS: XXH3 klopt")
+        say("   unpacking (a few minutes)", "   uitpakken (enkele minuten)")
+        part = target.with_name(target.name + ".part")
+        shutil.rmtree(part, ignore_errors=True)
+        rc = subprocess.run(["unsquashfs", "-n", "-q", "-d", str(part), str(sq)]).returncode
+        if rc not in (0, 2):        # 2: device nodes a user cannot make; FEX does not need them
+            shutil.rmtree(part, ignore_errors=True)
+            raise Fail(f"unsquashfs {rc}")
+        part.rename(target)
+        sq.unlink(missing_ok=True)
+    if subprocess.run(["sudo", "-n", FEX_LINK, str(target)]).returncode != 0:
+        raise Fail(f"link: sudo {FEX_LINK} {target}")
+    for old in FEX_DIR.iterdir():       # older ones (and the hand-made one of 13 December) go
+        if old.is_dir() and old != target and not old.name.endswith(".part"):
+            shutil.rmtree(old, ignore_errors=True)
+    say(f" ✓ Native Linux games: {target.name}", f" ✓ Native Linux-games: {target.name}")
+
+
+def fex():
+    try:
+        install_fex()
+        return 0
+    except Fail as e:
+        say(f" ! FEX RootFS: {e}", f" ! FEX RootFS: {e}", err=True)
+        return 1
 
 
 # ---------- the client ----------
@@ -629,6 +715,11 @@ def install(then_start=False, gamepad=False):
         say(f" ! Proton-GE did not come ({e}); later: glyph-steam proton. Valve's Proton (ARM64) is in Steam too.",
             f" ! Proton-GE is niet gelukt ({e}); later: glyph-steam proton. Valve's Proton (ARM64) zit ook in Steam.",
             err=True)
+    try:
+        install_fex()
+    except Fail as e:   # Windows games work without it; native Linux games later: glyph-steam fex
+        say(f" ! The x86 system for native Linux games did not come ({e}); later: glyph-steam fex",
+            f" ! Het x86-systeem voor native Linux-games is niet gelukt ({e}); later: glyph-steam fex", err=True)
     if check() != 0:
         return 1
     say(" ✓ Done. The first start of Steam updates itself for a while, then sign in.",
@@ -657,6 +748,8 @@ def status():
         say("Steam: not installed", "Steam: niet geïnstalleerd")
     ge = proton_dirs()
     print("Proton-GE: " + (", ".join(p.name for p in ge) if ge else "-"))
+    cur = fex_current()
+    print("FEX RootFS: " + (cur.name if cur else "-"))
     try:
         tree = vdf_parse(CONFIG_VDF.read_text(errors="replace"))
         m = vdf_child(vdf_child(vdf_child(vdf_child(vdf_child(tree, "InstallConfigStore", False) or [],
@@ -692,6 +785,8 @@ def main(argv):
         return install(then_start="--then-start" in argv, gamepad="--gamepad" in argv)
     if cmd == "proton":
         return proton()
+    if cmd == "fex":
+        return fex()
     if cmd == "check":
         return check()
     if cmd == "status":

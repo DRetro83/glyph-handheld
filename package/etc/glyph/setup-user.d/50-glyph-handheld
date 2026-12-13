@@ -1,0 +1,10 @@
+#!/bin/sh
+# Glyph handheld: after glyph-setup-user (glyph-update) put Glyph's fresh settings in place,
+# the handheld's own lines go back in (touch on the built-in screen, power button, Super+L ...)
+# and a running labwc reads them at once: no new login needed.
+/usr/lib/glyph-handheld/user-config || true
+if [ -n "${LABWC_PID:-}" ]; then
+  kill -HUP "$LABWC_PID" 2>/dev/null || true
+else
+  pkill -HUP -u "$(id -u)" -x labwc 2>/dev/null || true
+fi
