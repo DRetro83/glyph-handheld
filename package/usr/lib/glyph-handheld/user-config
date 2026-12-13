@@ -1,0 +1,71 @@
+#!/bin/sh
+# user-config - the handheld's own lines in the user's Glyph settings (labwc rc.xml and
+# autostart): touch on the built-in screen, the power button, Super+L, the on-screen keyboard,
+# glyph-dock, Arcade ... Run as the user, by:
+#   - glyph-session-logged, at every login
+#   - glyph-setup-user (Glyph 1.0.23+, /etc/glyph/setup-user.d/50-glyph-handheld), right after
+#     an update put Glyph's fresh settings in place: before this, the touch screen landed on
+#     the monitor's power button until the next login (RP6, 13 December)
+# Every step is safe to run again.
+. /etc/glyph-handheld.conf
+RC="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/rc.xml"
+AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
+#   real touch for the apps (drag to scroll); labwc still turns touches on its
+#   own parts (title bars, menus) into clicks
+if [ -f "$RC" ] && ! grep -q "<touch " "$RC"; then
+  sed -i "s|</labwc_config>|  <!-- Glyph handheld: touch on the built-in screen -->\n  <touch mapToOutput=\"$SCREEN\" mouseEmulation=\"no\" />\n</labwc_config>|" "$RC"
+fi
+[ -f "$RC" ] && sed -i 's|<touch mapToOutput="\([^"]*\)" mouseEmulation="yes" />|<touch mapToOutput="\1" mouseEmulation="no" />|' "$RC"
+#   the power button: a short press turns the screen off and on, like a phone
+#   (glyph-handheld-power); Glyph's menu (Start) has Sleep, Restart and Off
+[ -f "$RC" ] && sed -i 's|command="glyph-power" /></keybind>|command="glyph-handheld-power" /></keybind>|' "$RC"
+#   Glyph 1.0.6 brings its own power-button line (Settings -> Power & lock; it
+#   does nothing unless "ask" is chosen): the handheld's comes back in its place
+[ -f "$RC" ] && sed -i 's|<keybind key="XF86PowerOff">.*</keybind>|<keybind key="XF86PowerOff"><action name="Execute" command="glyph-handheld-power" /></keybind>|' "$RC"
+# Super+L and Ctrl+Alt+L: the clock screen (glyph-handheld-power clock; with a
+# password or PIN it is still the lock)
+[ -f "$RC" ] && sed -i -E 's#(<keybind key="(W-l|C-A-l)"><action name="Execute" command=)"glyph-lock"#\1"glyph-handheld-power clock"#' "$RC"
+if [ -f "$RC" ] && ! grep -q "XF86PowerOff" "$RC"; then
+  sed -i 's|</keyboard>|  <!-- Glyph handheld: power button -->\n    <keybind key="XF86PowerOff"><action name="Execute" command="glyph-handheld-power" /></keybind>\n  </keyboard>|' "$RC"
+fi
+
+# the on-screen keyboard (wvkbd): started hidden, Select+Y on the gamepad
+# (glyph-padmouse) shows and hides it; squeekboard did not appear on labwc
+AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
+if [ -f "$AS" ]; then
+  sed -i '/Glyph handheld: on-screen keyboard/d; /screen-keyboard-enabled/d; /squeekboard/d' "$AS"
+  sed -i '/wvkbd-mobintl --hidden -L 360/d' "$AS"
+  grep -q wvkbd "$AS" || printf '\n# Glyph handheld: on-screen keyboard (Select+Y shows and hides it)\nwvkbd-mobintl --hidden -L 240 2>&1 | systemd-cat -t wvkbd &\n' >> "$AS"
+fi
+# older autostart files start waybar themselves: let glyph-mode choose (taskbar or handheld)
+if [ -f "$AS" ] && ! grep -q "glyph-mode start" "$AS"; then
+  sed -i '/^waybar -c /d' "$AS"
+  printf '\n# Glyph handheld: taskbar or handheld mode (glyph-mode, Select+X)\nglyph-mode start >/dev/null 2>&1\n' >> "$AS"
+fi
+# older autostart files: also glyph-dock (second screen -> touchpad)
+if [ -f "$AS" ] && ! grep -q "glyph-dock" "$AS"; then
+  printf 'glyph-dock >/dev/null 2>&1 &\n' >> "$AS"
+fi
+# Arcade (glyph-games): opens by itself when its menu says so (Start-up: off, in handheld mode,
+# always); glyph-games --autostart decides, a few seconds after the start screen
+if [ -f "$AS" ] && command -v glyph-games >/dev/null && ! grep -q "glyph-games --autostart" "$AS"; then
+  printf '\n# Glyph handheld: Games at login when Start-up in its menu says so\n(sleep 3; glyph-games --autostart) >/dev/null 2>&1 &\n' >> "$AS"
+fi
+# the start-up screen stops once Glyph runs (splash end; the handover is below);
+# the lines of the hand-made test of 9 December go
+if [ -f "$AS" ]; then
+  sed -i '/# PLYMOUTH-TEST/d' "$AS"
+  grep -q "glyph-handheld/splash end" "$AS" || printf '\n# Glyph handheld: the start-up screen stops once Glyph runs\n(sleep 3; sudo -n /usr/lib/glyph-handheld/splash end) >/dev/null 2>&1 &\n' >> "$AS"
+  # the brightness once more to the panel (it forgets it when labwc takes the screen)
+  grep -q "glyph-handheld/brightness-again" "$AS" || printf '\n# Glyph handheld: the brightness once more to the panel\n/usr/lib/glyph-handheld/brightness-again >/dev/null 2>&1 &\n' >> "$AS"
+  # the sound after a start with a monitor plugged in (PipeWire drops the speaker profile)
+  grep -q "glyph-handheld/audio-check" "$AS" || printf '\n# Glyph handheld: the sound after a start with a monitor plugged in\n/usr/lib/glyph-handheld/audio-check 2>&1 | systemd-cat -t glyph-audio &\n' >> "$AS"
+fi
+# once a day: a message when there is a newer Glyph handheld package (Arcade, padmouse)
+if [ -f "$AS" ] && command -v glyph-handheld-update >/dev/null && ! grep -q "glyph-handheld-update --notify" "$AS"; then
+  printf '\n# Glyph handheld: a message when a newer package is on GitHub (once a day)\n(sleep 30; glyph-handheld-update --notify) >/dev/null 2>&1 &\n' >> "$AS"
+fi
+# Super+G: Arcade (with a keyboard on USB or a dock)
+if [ -f "$RC" ] && command -v glyph-games >/dev/null && ! grep -q 'command="glyph-games"' "$RC"; then
+  sed -i 's|</keyboard>|  <!-- Glyph handheld: Games -->\n    <keybind key="W-g"><action name="Execute" command="glyph-games" /></keybind>\n  </keyboard>|' "$RC"
+fi

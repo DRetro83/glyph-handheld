@@ -1,0 +1,16 @@
+#!/bin/sh
+# fex-link DIR - (root, via sudo without a password; glyph-steam fex) the link Steam's FEX tool
+# looks for: /usr/share/guestos/fex-mesa -> DIR, the x86 system (FEX RootFS) for native Linux
+# games. DIR must be an unpacked RootFS in someone's ~/.local/share/fex-emu/RootFS.
+set -eu
+[ $# -eq 1 ] || { echo "usage: fex-link DIR" >&2; exit 2; }
+dir=$(realpath -e -- "$1" 2>/dev/null) || { echo "fex-link: $1 does not exist" >&2; exit 1; }
+case "$dir" in
+  /home/*/.local/share/fex-emu/RootFS/*) ;;
+  *) echo "fex-link: $dir is not in ~/.local/share/fex-emu/RootFS" >&2; exit 1 ;;
+esac
+case "$dir" in */*/.local/share/fex-emu/RootFS/*/*) echo "fex-link: $dir is too deep" >&2; exit 1 ;; esac
+[ -d "$dir/usr/lib" ] || { echo "fex-link: $dir is not a RootFS (no usr/lib)" >&2; exit 1; }
+mkdir -p /usr/share/guestos
+ln -sfn -- "$dir" /usr/share/guestos/fex-mesa
+echo "fex-link: /usr/share/guestos/fex-mesa -> $dir"

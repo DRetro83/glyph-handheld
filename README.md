@@ -74,8 +74,16 @@ gamepad mouse rests then, and while any Steam game runs. Lutris finds Steam and 
 through `steam` (`/usr/games/steam` starts glyph-steam), so they come in Arcade too.
 `glyph-steam check` says whether the client finds all its libraries (they are Recommends of
 the package), `glyph-steam proton` brings a newer Proton-GE, `glyph-steam remove` takes Steam
-away and keeps your games and saves. Space: the client about 325 MB, Proton-GE about 2.1 GB. Linux games for x86 PCs are not set up yet (they need
-FEX's Arch root file system, about 1 GB more); choose Proton for those too.
+away and keeps your games and saves. Space: the client about 325 MB, Proton-GE about 2.1 GB. Native Linux games (built
+for x86 PCs) run with Steam's FEX tool, which needs an x86 system: the install also brings FEX's
+Ubuntu 24.04 RootFS (about 500 MB download, 1.4 GB unpacked, checked against its XXH3) to
+`~/.local/share/fex-emu/RootFS` and links it where Steam looks (`/usr/share/guestos/fex-mesa`,
+through `fex-link` with sudo, no password). `glyph-steam fex` brings a newer one. Docked, Glyph
+makes the monitor the main screen for X11 programs, so games size themselves to it.
+
+After a Glyph update (`glyph-update`), Glyph's fresh settings get the handheld's own lines back
+at once (`/etc/glyph/setup-user.d/50-glyph-handheld` runs `user-config`, Glyph 1.0.23+): touch on
+the built-in screen, the power button, Super+L. No new login needed.
 
 **Updates without a new image**: Start → System → **Update handheld** (`glyph-handheld-update`,
 also in Arcade's menu) brings everything up to date in one go, with one password:
