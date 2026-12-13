@@ -1,0 +1,26 @@
+#!/bin/sh
+# audio-check - the sound of the handheld after a start with a monitor plugged in.
+#
+# Started at a start with a monitor on USB-C, PipeWire probes the DisplayPort
+# output too; on the RP6 that fails ("Failed to set media format -22" on
+# DISPLAY_PORT_RX_0) and the whole HiFi profile of the built-in card is dropped:
+# the card is "off" and the only output is "Dummy Output" (no sound). Restarting
+# PipeWire then finds HiFi (Headphones, Speaker) again (tested 13 December).
+# This waits until PipeWire runs, and does that restart once when it sees it.
+set -u
+CARD=alsa_card.platform-sound
+command -v pactl >/dev/null || exit 0
+for i in $(seq 1 30); do pactl info >/dev/null 2>&1 && break; sleep 1; done
+sleep 5
+broken() {
+  pactl list cards short 2>/dev/null | grep -q "$CARD" || return 1      # no built-in card: not ours
+  prof=$(pactl list cards 2>/dev/null | awk -v c="$CARD" '$1=="Name:"{n=($2==c)} n&&/Active Profile:/{sub(/.*Active Profile: /,""); print; exit}')
+  sink=$(pactl get-default-sink 2>/dev/null)
+  [ "$prof" = off ] || [ "$prof" = pro-audio ] || [ "$sink" = auto_null ]
+}
+if broken; then
+  echo "audio-check: the built-in card has no sound profile (a monitor at the start?): PipeWire again"
+  systemctl --user restart wireplumber pipewire pipewire-pulse
+  sleep 5
+  if broken; then echo "audio-check: still no sound profile"; else echo "audio-check: sound is back"; fi
+fi
