@@ -4,13 +4,15 @@
 On the RP6 Linux knows the fan (hwmon "pwmfan", pwm1 0..255) but no thermal zone
 drives it: it stayed at 70 (27 %, ~2400 rpm) while the CPU went to 73 °C
 (tested 12 December). This reads the hottest CPU/GPU zone every 2 seconds and
-sets the fan by a curve: up at once, down only after 10 seconds cooler and a
-step at a time, so it does not go up and down all the time.
+sets the fan by a curve, calm: the average of the last 10 seconds (a short peak,
+such as an app opening, does not count), up at most 15 (6 %) per reading, down
+only after 10 seconds cooler and a step at a time. The chip slows itself down
+only near 95 °C, so it may get warm before the fan is loud.
 
-  45 °C and less  27 %  (as quiet as before)
-  55 °C           45 %
-  65 °C           65 %
-  75 °C and more 100 %
+  55 °C and less  27 %  (as quiet as before)
+  65 °C           40 %
+  75 °C           65 %
+  85 °C and more 100 %
 
 Run by glyph-handheld-fan.service; when it stops by an error, the service puts
 the fan at full speed (ExecStopPost).
@@ -21,9 +23,11 @@ import signal
 import sys
 import time
 
-CURVE = [(45, 70), (55, 115), (65, 166), (75, 255)]
+CURVE = [(55, 70), (65, 102), (75, 166), (85, 255)]
 STEP = 2          # seconds between readings
 DOWN_AFTER = 5    # readings cooler before it slows down
+AVERAGE = 5       # readings in the average (10 seconds)
+UP_STEP = 15      # at most this much faster per reading
 ZONES = ("cpu", "gpu", "cpuss")
 
 
@@ -98,11 +102,18 @@ def main():
     print(f"fan-control: {d} with {len(paths)} temperatures, curve {CURVE}", flush=True)
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
     now, cooler, last_log = None, 0, 0
+    seen = []
     while True:
-        t = hottest(paths)
+        h = hottest(paths)
+        if h is not None:
+            seen = (seen + [h])[-AVERAGE:]
+        t = sum(seen) / len(seen) if seen and h is not None else None
         want = CURVE[-1][1] if t is None else target(t)   # no reading: full, to be safe
-        if now is None or want > now:
+        if now is None:
             now, cooler = want, 0
+            write(d, "pwm1", now)
+        elif want > now:
+            now, cooler = (want if t is None else min(want, now + UP_STEP)), 0
             write(d, "pwm1", now)
         elif want < now:
             cooler += 1
