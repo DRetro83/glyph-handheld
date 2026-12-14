@@ -28,10 +28,9 @@ again within a second, no restart):
   Select+Start held 5 seconds: every button back to the standard (a safety net
   when a choice made the gamepad unusable)
 
-When it rests (a game, or Select+Start) the mouse pointer goes away too (labwc's
-HideCursor on Ctrl+Alt+Shift+H (not Super: letting go of
-Super opens Glyph's Start menu), user-config puts that keybind in rc.xml); it comes
-back as soon as a mouse, the touch pad or the stick moves it again.
+When it rests (a game, or Select+Start) the mouse pointer goes to the top right
+corner of the screen, out of sight (labwc's HideCursor did nothing on the RP6);
+the stick, a mouse or the touch pad brings it back.
 
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
 (UID: the user glyph) holds the number of a program that still runs. Arcade
@@ -290,9 +289,12 @@ def combo(text):
     kb.syn()
 
 def hide_pointer():
-    """The mouse pointer away until something moves it (labwc HideCursor, a keybind
-    of the handheld in rc.xml: /usr/lib/glyph-handheld/user-config)."""
-    combo("ctrl+alt+shift+h")
+    """The mouse pointer to the top right corner, out of sight: the arrow is drawn
+    right of and under its tip, so only the tip could show. 3000 px (even with
+    pointer acceleration) is past the
+    right edge of the screen (docked: of the monitor; the built-in screen lies
+    20000 px further, glyph-dock), so it stops at the edge."""
+    ui.write(E.EV_REL, E.REL_X, 3000); ui.write(E.EV_REL, E.REL_Y, -3000); ui.syn()
 
 def do_press(act):
     """What the press of a button does; returns what its release must end."""
