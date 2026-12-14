@@ -27,6 +27,10 @@ again within a second, no restart):
   Select+Start held 5 seconds: every button back to the standard (a safety net
   when a choice made the gamepad unusable)
 
+When it rests (a game, or Select+Start) the mouse pointer goes away too (labwc's
+HideCursor on Super+Alt+Shift+H, user-config puts that keybind in rc.xml); it comes
+back as soon as a mouse, the touch pad or the stick moves it again.
+
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
 (UID: the user glyph) holds the number of a program that still runs. Arcade
 (glyph-games) writes it when it starts a Lutris game and takes it away afterwards.
@@ -283,6 +287,11 @@ def combo(text):
         kb.write(E.EV_KEY, c, 0)
     kb.syn()
 
+def hide_pointer():
+    """The mouse pointer away until something moves it (labwc HideCursor, a keybind
+    of the handheld in rc.xml: /usr/lib/glyph-handheld/user-config)."""
+    combo("super+alt+shift+h")
+
 def do_press(act):
     """What the press of a button does; returns what its release must end."""
     global on, paused, active, desk
@@ -295,6 +304,7 @@ def do_press(act):
             active = on and (not paused or desk)
             if not active:
                 release_all()
+                hide_pointer()
             print("glyph-padmouse:", "desktop: the mouse works" if desk else "back to the game: resting", flush=True)
         return None
     if act == "mouse":
@@ -305,6 +315,7 @@ def do_press(act):
         active = on and (not paused or desk)
         if not active:
             release_all()
+            hide_pointer()
         print("glyph-padmouse:", "on" if on else "off", flush=True)
         return None
     # these work while a game runs, as before
@@ -395,6 +406,7 @@ while True:
             print("glyph-padmouse:", "resting: a game runs" if paused else "back: the game is over", flush=True)
             if paused:
                 release_all()
+                hide_pointer()
         m = conf_mtime()
         if m != lookup_mtime:
             lookup_mtime = m; lookup = load_map()
