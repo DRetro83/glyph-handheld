@@ -20,7 +20,7 @@ FILE = CONF / "gamepad.conf"
 DEFAULTS = {"click": "B", "right": "A", "middle": "X", "enter": "Start", "esc": "",
             "back": "L1", "fwd": "R1", "mouse": "Select+Start",
             "start": "Y", "power": "Home", "quick": "Select+A", "osk": "Select+Y",
-            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": "", "desktop": "Select+Home"}
+            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": "Select+Terug", "desktop": "Select+Home"}
 
 TEXT = {
     "nl": {"title": "Gamepad-knoppen", "g1": "Muis en toetsen", "g2": "Glyph",
