@@ -30,7 +30,9 @@ again within a second, no restart):
 
 When it rests (a game, or Select+Start) the mouse pointer goes to the top right
 corner of the screen, out of sight (labwc's HideCursor did nothing on the RP6);
-the stick, a mouse or the touch pad brings it back.
+the stick, a mouse or the touch pad brings it back. When the mouse comes back on
+(Select+Start, or Select+Home away from a game) the pointer jumps to the middle of
+the screen: Ctrl+Alt+J, labwc's WarpCursor (user-config puts that keybind in rc.xml).
 
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
 (UID: the user glyph) holds the number of a program that still runs. Arcade
@@ -296,6 +298,11 @@ def hide_pointer():
     20000 px further, glyph-dock), so it stops at the edge."""
     ui.write(E.EV_REL, E.REL_X, 3000); ui.write(E.EV_REL, E.REL_Y, -3000); ui.syn()
 
+def center_pointer():
+    """The mouse pointer to the middle of the screen it is on (labwc WarpCursor on
+    Ctrl+Alt+J, a keybind of the handheld: /usr/lib/glyph-handheld/user-config)."""
+    combo("ctrl+alt+j")
+
 def do_press(act):
     """What the press of a button does; returns what its release must end."""
     global on, paused, active, desk
@@ -309,6 +316,8 @@ def do_press(act):
             if not active:
                 release_all()
                 hide_pointer()
+            else:
+                center_pointer()
             print("glyph-padmouse:", "desktop: the mouse works" if desk else "back to the game: resting", flush=True)
         return None
     if act == "close":
@@ -324,6 +333,8 @@ def do_press(act):
         if not active:
             release_all()
             hide_pointer()
+        else:
+            center_pointer()
         print("glyph-padmouse:", "on" if on else "off", flush=True)
         return None
     # these work while a game runs, as before
