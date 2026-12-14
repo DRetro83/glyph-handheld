@@ -1,0 +1,52 @@
+#!/usr/bin/python3
+"""desktop-toggle - the gamepad's "To desktop" (Select+Home; glyph-padmouse runs it as
+the user glyph): the window in front (a game, also borderless or full screen) goes
+to the background (minimized) and the desktop or Arcade shows; the next press
+brings that window back. The game keeps running meanwhile.
+
+The window it sent away is kept in $XDG_RUNTIME_DIR/glyph-desktop-last (app_id
+and title, for glyph-toplevel).
+"""
+import json
+import os
+import subprocess
+import sys
+
+RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+LAST = os.path.join(RUN, "glyph-desktop-last")
+
+
+def toplevel(*args):
+    return subprocess.run(["glyph-toplevel", *args], capture_output=True, text=True, timeout=10)
+
+
+def main():
+    try:
+        tops = json.loads(toplevel("list").stdout or "[]")
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        sys.exit(f"desktop-toggle: glyph-toplevel: {e}")
+    # back: the window sent away before, if it is still there
+    if os.path.exists(LAST):
+        try:
+            with open(LAST) as fh:
+                app, title = json.load(fh)
+        except (OSError, ValueError):
+            app = title = None
+        os.remove(LAST)
+        if any(t["app_id"] == app and t["title"] == title for t in tops):
+            toplevel("focus", app, title)
+            print(f"desktop-toggle: back: {app} {title}")
+            return
+    front = [t for t in tops if t["state"] == "on screen"]
+    if not front:
+        print("desktop-toggle: no window in front")
+        return
+    t = front[0]
+    toplevel("minimize", t["app_id"], t["title"])
+    with open(LAST, "w") as fh:
+        json.dump([t["app_id"], t["title"]], fh)
+    print(f"desktop-toggle: to the background: {t['app_id']} {t['title']}")
+
+
+if __name__ == "__main__":
+    main()
