@@ -40,6 +40,11 @@ fi
 # the HideCursor keybind of 14 December goes again (it did nothing on the RP6; the
 # gamepad mouse now puts the pointer in the corner)
 [ -f "$RC" ] && sed -i '/the pointer away while the gamepad mouse rests/d; /name="HideCursor"/d' "$RC"
+# the pointer to the middle when the gamepad mouse comes back on: glyph-padmouse
+# presses Ctrl+Alt+J (labwc WarpCursor)
+if [ -f "$RC" ] && ! grep -q 'name="WarpCursor"' "$RC"; then
+  sed -i 's|</keyboard>|  <!-- Glyph handheld: the pointer to the middle when the gamepad mouse comes back -->\n    <keybind key="C-A-j"><action name="WarpCursor" to="output" x="center" y="center" /></keybind>\n  </keyboard>|' "$RC"
+fi
 
 # the on-screen keyboard (wvkbd): started hidden, Select+Y on the gamepad
 # (glyph-padmouse) shows and hides it; squeekboard did not appear on labwc
