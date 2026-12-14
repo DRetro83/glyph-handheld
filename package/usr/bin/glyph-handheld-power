@@ -30,12 +30,20 @@ SAVED="$RUN/glyph-backlight"          # the brightness before, per backlight
 CLOCK="$RUN/glyph-screen-clock"       # there: the clock screen shows (lit)
 COVER=/usr/lib/glyph-handheld/screen-cover
 
-# lowest or full speed for every processor group (scaling_max_freq is
-# writable for the user glyph: /usr/lib/tmpfiles.d/glyph-handheld.conf)
+# lowest speed for every processor group, or back to the top speed of the power
+# mode (glyph-powerd writes it to /run/glyph-powerd/cpu-max: Saver stays Saver
+# after the screen; without it, full speed). scaling_max_freq is writable for the
+# user glyph: /usr/lib/tmpfiles.d/glyph-handheld.conf
+CPU_MAX=/run/glyph-powerd/cpu-max
 cpu_speed() {
   for p in /sys/devices/system/cpu/cpufreq/policy*; do
     [ -w "$p/scaling_max_freq" ] || continue
-    if [ "$1" = low ]; then cat "$p/cpuinfo_min_freq"; else cat "$p/cpuinfo_max_freq"; fi > "$p/scaling_max_freq" 2>/dev/null
+    if [ "$1" = low ]; then
+      cat "$p/cpuinfo_min_freq"
+    else
+      v=$(awk -v n="${p##*/}" '$1 == n {print $2}' "$CPU_MAX" 2>/dev/null)
+      if [ -n "$v" ]; then echo "$v"; else cat "$p/cpuinfo_max_freq"; fi
+    fi > "$p/scaling_max_freq" 2>/dev/null
   done
 }
 
