@@ -29,7 +29,8 @@ again within a second, no restart):
   when a choice made the gamepad unusable)
 
 When it rests (a game, or Select+Start) the mouse pointer goes away too (labwc's
-HideCursor on Super+Alt+Shift+H, user-config puts that keybind in rc.xml); it comes
+HideCursor on Ctrl+Alt+Shift+H (not Super: letting go of
+Super opens Glyph's Start menu), user-config puts that keybind in rc.xml); it comes
 back as soon as a mouse, the touch pad or the stick moves it again.
 
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
@@ -291,7 +292,7 @@ def combo(text):
 def hide_pointer():
     """The mouse pointer away until something moves it (labwc HideCursor, a keybind
     of the handheld in rc.xml: /usr/lib/glyph-handheld/user-config)."""
-    combo("super+alt+shift+h")
+    combo("ctrl+alt+shift+h")
 
 def do_press(act):
     """What the press of a button does; returns what its release must end."""
