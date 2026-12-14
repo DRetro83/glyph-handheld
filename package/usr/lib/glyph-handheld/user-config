@@ -37,6 +37,12 @@ if [ -f "$ENV" ] && ! grep -q '^WLR_NO_HARDWARE_CURSORS=' "$ENV"; then
   printf '# Glyph handheld: software mouse pointer (no blinking when docked)\nWLR_NO_HARDWARE_CURSORS=1\n' >> "$ENV"
 fi
 
+# the mouse pointer away while the gamepad mouse rests (a game, Select+Start):
+# glyph-padmouse presses Super+Alt+Shift+H, labwc hides the pointer until it moves
+if [ -f "$RC" ] && ! grep -q 'name="HideCursor"' "$RC"; then
+  sed -i 's|</keyboard>|  <!-- Glyph handheld: the pointer away while the gamepad mouse rests -->\n    <keybind key="W-A-S-h"><action name="HideCursor" /></keybind>\n  </keyboard>|' "$RC"
+fi
+
 # the on-screen keyboard (wvkbd): started hidden, Select+Y on the gamepad
 # (glyph-padmouse) shows and hides it; squeekboard did not appear on labwc
 AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
