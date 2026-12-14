@@ -20,7 +20,7 @@ FILE = CONF / "gamepad.conf"
 DEFAULTS = {"click": "B", "right": "A", "middle": "X", "enter": "Start", "esc": "",
             "back": "L1", "fwd": "R1", "mouse": "Select+Start",
             "start": "Y", "power": "Home", "quick": "Select+A", "osk": "Select+Y",
-            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": ""}
+            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": "", "desktop": "Select+Home"}
 
 TEXT = {
     "nl": {"title": "Gamepad-knoppen", "g1": "Muis en toetsen", "g2": "Glyph",
@@ -28,7 +28,7 @@ TEXT = {
            "esc": "Escape", "back": "Terug (browser)", "fwd": "Vooruit (browser)", "mouse": "Muis aan/uit",
            "start": "Startmenu", "power": "Aan/uit-menu", "quick": "Snelmenu", "osk": "Schermtoetsenbord",
            "modeswitch": "Desktop / handheld", "wsprev": "Vorige werkruimte", "wsnext": "Volgende werkruimte",
-           "shot": "Schermafbeelding", "closewin": "Venster sluiten",
+           "shot": "Schermafbeelding", "closewin": "Venster sluiten", "desktop": "Naar bureaublad (en terug)",
            "none": "geen knop", "press": "druk een knop", "sel": "Select + …",
            "first": "Kies eerst links een actie, en druk dan op een knop op de tekening.",
            "now": "{a} is nu {k}.", "took": " {k} was van {a}: dat heeft nu geen knop.",
@@ -46,7 +46,7 @@ TEXT = {
            "esc": "Escape", "back": "Back (browser)", "fwd": "Forward (browser)", "mouse": "Mouse on/off",
            "start": "Start menu", "power": "Power menu", "quick": "Quick settings", "osk": "On-screen keyboard",
            "modeswitch": "Desktop / handheld", "wsprev": "Previous workspace", "wsnext": "Next workspace",
-           "shot": "Screenshot", "closewin": "Close window",
+           "shot": "Screenshot", "closewin": "Close window", "desktop": "To desktop (and back)",
            "none": "no button", "press": "press a button", "sel": "Select + …",
            "first": "First choose an action on the left, then a button on the drawing.",
            "now": "{a} is now {k}.", "took": " {k} was {a}'s: that has no button now.",
@@ -156,7 +156,7 @@ def page():
     lang = "nl" if glyph_conf("lang").startswith("nl") else "en"
     data = {"t": TEXT[lang], "map": load(), "defaults": DEFAULTS, "apps": apps(), "keynames": keynames(), "shut": shut_load(),
             "groups": [["g1", ["click", "right", "middle", "enter", "esc", "back", "fwd", "mouse"]],
-                       ["g2", ["start", "power", "quick", "osk", "modeswitch", "wsprev", "wsnext", "shot", "close"]]]}
+                       ["g2", ["start", "power", "quick", "osk", "modeswitch", "wsprev", "wsnext", "shot", "close", "desktop"]]]}
     css = "".join(f"--{k}:{v};" for k, v in palette().items())
     return HTML.replace("/*VARS*/", css).replace("/*DATA*/", json.dumps(data)).replace("@TITLE@", TEXT[lang]["title"])
 

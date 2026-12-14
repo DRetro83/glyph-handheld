@@ -20,6 +20,9 @@ again within a second, no restart):
   Select+X      desktop <-> handheld mode (glyph-mode toggle)
   Select+Y      on-screen keyboard show/hide
   Select+Start  mouse on/off (off while you play: the gamepad is left alone)
+  Select+Home   to the desktop: the window in front (a game) to the background, the
+                next press brings it back; works while a game runs too, and the mouse
+                works on the desktop meanwhile
   free:         Terug (bottom right), M1 and M2 (the back), L2, R2, L3, R3
   Select+Start held 5 seconds: every button back to the standard (a safety net
   when a choice made the gamepad unusable)
@@ -129,7 +132,7 @@ EXTRA_NAME = {v: k for k, v in EXTRA.items()}
 DEFAULTS = {"click": "B", "right": "A", "middle": "X", "enter": "Start", "esc": "",
             "back": "L1", "fwd": "R1", "mouse": "Select+Start",
             "start": "Y", "power": "Home", "quick": "Select+A", "osk": "Select+Y",
-            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": ""}
+            "modeswitch": "Select+X", "wsprev": "Select+L1", "wsnext": "Select+R1", "shot": "", "close": "", "desktop": "Select+Home"}
 
 def conf_file():
     try:
@@ -229,6 +232,7 @@ axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
 on = True
 paused = False        # a game runs (the pause file); "on" is Select+Start
+desk = False          # a game runs, but "to the desktop" sent it away: the mouse works
 next_check = 0.0
 def release_all():
     """Let go of every button and key we hold, so nothing stays pressed while a game runs."""
@@ -281,13 +285,24 @@ def combo(text):
 
 def do_press(act):
     """What the press of a button does; returns what its release must end."""
-    global on, paused, active
+    global on, paused, active, desk
+    if act == "desktop":
+        # also while a game runs: the game to the background (and back); meanwhile
+        # the mouse works on the desktop
+        as_glyph("glyph-desktop", ["/usr/lib/glyph-handheld/desktop-toggle"])
+        if paused:
+            desk = not desk
+            active = on and (not paused or desk)
+            if not active:
+                release_all()
+            print("glyph-padmouse:", "desktop: the mouse works" if desk else "back to the game: resting", flush=True)
+        return None
     if act == "mouse":
         if paused:   # by hand while a game "runs": mouse back, the pause is over
             pause_clear(); paused = False; on = True
         else:
             on = not on
-        active = on and not paused
+        active = on and (not paused or desk)
         if not active:
             release_all()
         print("glyph-padmouse:", "on" if on else "off", flush=True)
@@ -376,6 +391,7 @@ while True:
         p = pause_active()
         if p != paused:
             paused = p
+            desk = False
             print("glyph-padmouse:", "resting: a game runs" if paused else "back: the game is over", flush=True)
             if paused:
                 release_all()
@@ -389,7 +405,7 @@ while True:
         on = True; paused = False; pause_clear()
         print("glyph-padmouse: every button back to the standard", flush=True)
         notify("Alle knoppen staan terug op de standaard.", "Every button is back to the standard.")
-    active = on and not paused
+    active = on and (not paused or desk)
     fds = [pad.fd] + ([extra.fd] if extra else [])
     r, _, _ = select.select(fds, [], [], TICK)
     if extra and extra.fd in r:
