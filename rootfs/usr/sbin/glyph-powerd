@@ -12,6 +12,15 @@ CPU and GPU itself:
   performance   CPU and GPU at full speed all the time (games)
 
 The mode is kept in /var/lib/glyph-powerd/profile and set again at boot.
+
+On the charger, power-saver works as balanced (full speed when a game needs it,
+no fan at full all the time); off the charger it is power-saver again.
+performance stays what it is: you choose it yourself.
+
+While the screen is off (glyph-handheld-power: /run/user/*/glyph-screen-off) the
+processor stays at its lowest speed: the top speed of the mode goes to
+/run/glyph-powerd/cpu-max and glyph-handheld-power puts it back when the screen
+comes on.
 """
 import os
 import sys
@@ -20,6 +29,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 STATE = Path("/var/lib/glyph-powerd/profile")
+CPU_MAX = Path("/run/glyph-powerd/cpu-max")   # "policyN speed" per line, for glyph-handheld-power
 PROFILES = ["power-saver", "balanced", "performance"]
 XML = """
 <node>
@@ -85,17 +95,40 @@ def cap(values, part):
     return max(ok) if ok else min(values)
 
 
+def charging():
+    """A charger is in: a power supply that is not the battery is online."""
+    for ps in Path("/sys/class/power_supply").glob("*"):
+        if read(ps / "type") not in ("", "Battery") and read(ps / "online") == "1":
+            return True
+    return False
+
+
+def screen_off():
+    return any(Path("/run/user").glob("*/glyph-screen-off"))
+
+
 def apply(profile):
+    tops = []
+    dark = screen_off()
     for policy in sorted(Path("/sys/devices/system/cpu/cpufreq").glob("policy*")):
         govs = read(policy / "scaling_available_governors").split()
         fs = freqs(policy)
         gov = "performance" if profile == "performance" else "schedutil"
         if gov not in govs:
             gov = govs[0] if govs else ""
-        # first the top speed (so it never sits under the lowest), then the governor
-        write(policy / "scaling_max_freq", cap(fs, 0.6) if profile == "power-saver" else max(fs))
+        top = cap(fs, 0.6) if profile == "power-saver" else max(fs)
+        tops.append(f"{policy.name} {top}")
+        # first the top speed (so it never sits under the lowest), then the governor;
+        # the screen off keeps its lowest speed (glyph-handheld-power puts this back)
+        if not dark:
+            write(policy / "scaling_max_freq", top)
         if gov:
             write(policy / "scaling_governor", gov)
+    try:
+        CPU_MAX.parent.mkdir(parents=True, exist_ok=True)
+        CPU_MAX.write_text("\n".join(tops) + "\n")
+    except OSError as e:
+        log(f"{CPU_MAX}: {e}")
     for dev in Path("/sys/class/devfreq").glob("*"):
         if "gpu" not in dev.name and "kgsl" not in dev.name:
             continue
@@ -107,20 +140,40 @@ def apply(profile):
         want = "performance" if profile == "performance" else "simple_ondemand"
         if want in govs:
             write(dev / "governor", want)
-    log(f"mode: {profile}")
+    log(f"mode: {profile}" + (" (screen off: processor stays low)" if dark else ""))
 
 
 class Daemon:
     def __init__(self):
         p = read(STATE, "balanced")
         self.profile = p if p in PROFILES else "balanced"
-        apply(self.profile)
+        self.charger = charging()
+        self.applied = self.effective()
+        apply(self.applied)
+        GLib.timeout_add_seconds(5, self.watch)
         self.conns = []
         for name, path in PLACES:
             node = Gio.DBusNodeInfo.new_for_xml(XML.format(name=name))
             Gio.bus_own_name(Gio.BusType.SYSTEM, name, Gio.BusNameOwnerFlags.NONE,
                              lambda c, n, node=node, path=path, name=name: self.export(c, node, path, name),
                              None, lambda c, n: log(f"could not take {n} (power-profiles-daemon still on?)"))
+
+    def effective(self):
+        """What the CPU and GPU get: power-saver works as balanced on the charger."""
+        if self.profile == "power-saver" and self.charger:
+            return "balanced"
+        return self.profile
+
+    def watch(self):
+        """Every 5 s: the charger in or out."""
+        now = charging()
+        if now != self.charger:
+            self.charger = now
+            log("charger in" if now else "charger out")
+            if self.effective() != self.applied:
+                self.applied = self.effective()
+                apply(self.applied)
+        return True
 
     def export(self, conn, node, path, name):
         conn.register_object(path, node.interfaces[0], self.call, self.get, self.set)
@@ -158,7 +211,8 @@ class Daemon:
         if profile == self.profile:
             return
         self.profile = profile
-        apply(profile)
+        self.applied = self.effective()
+        apply(self.applied)
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(profile)
         for conn, path, name in self.conns:

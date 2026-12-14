@@ -28,6 +28,9 @@ cp -a package/. "$PKG/"
 # before this package): with the package too, so handhelds get its fixes (kernel
 # updates: the reserve kernel and the trial start)
 install -D -m 755 rootfs/usr/sbin/glyph-boot-update "$PKG/usr/sbin/glyph-boot-update"
+# the power modes (kept in rootfs/ for the image too): with the package, so handhelds
+# get its fixes (Saver on the charger, the screen off)
+install -D -m 755 rootfs/usr/sbin/glyph-powerd "$PKG/usr/sbin/glyph-powerd"
 # the device settings and the fixed versions (Lutris, Wine ...): an update brings them,
 # apply-device and components use them
 mkdir -p "$PKG/usr/share/glyph-handheld/devices"
@@ -145,6 +148,7 @@ if [ "$1" = configure ]; then
     systemctl enable --now glyph-display-check.timer >/dev/null 2>&1 || true
     systemctl enable glyph-handheld-fan.service >/dev/null 2>&1 || true
     systemctl restart glyph-handheld-fan.service || true
+    systemctl try-restart glyph-powerd.service || true
   else
     # building an image (no systemd running): only switch it on
     systemctl enable glyph-padmouse.service >/dev/null 2>&1 || true
