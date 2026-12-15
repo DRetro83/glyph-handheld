@@ -113,3 +113,7 @@ start again = opnieuw opstarten
 shut down = helemaal uit
 Arcade to the background = Arcade naar de achtergrond
 Again to confirm = Nog eens om te bevestigen
+Covers = Covers
+Running = Speelt
+WIFI OFF = WIFI UIT
+BT OFF = BT UIT

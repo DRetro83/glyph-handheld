@@ -238,6 +238,46 @@ body.compact .mfoot{gap:6px;padding:10px 12px}
 body.compact .mbtn{height:36px}
 body.compact .detail{padding:8px 14px;gap:12px}
 body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * var(--fs))}
+/* ---- the console look (view "Covers", as the design): a row of big covers that slides, tabs above, the info bar below ---- */
+#shelf,#ctabs,.tbox.qs{display:none}
+body.shelf #grid,body.shelf #ptitle,body.shelf #count{display:none}
+body.shelf #shelf{display:block}
+body.shelf #ctabs{display:flex}
+body.shelf .tbox.qs{display:flex}
+body.shelf #app{grid-template-rows:auto 1fr auto auto;background-color:var(--view);
+  background-image:repeating-linear-gradient(to bottom,var(--scan) 0,var(--scan) 1px,transparent 1px,transparent 3px)}
+body.compact.shelf #app{grid-template-rows:auto 1fr auto}
+body.compact.shelf #app>.titlebar{display:flex}
+body.shelf .pane{background:none}
+body.shelf .phead{padding:14px 20px 0 52px}
+body.shelf .search{max-width:240px;height:28px}
+#ctabs{gap:6px;flex-wrap:nowrap;overflow:hidden;min-width:0}
+.ctab{flex:none;padding:4px 10px;background:none;border:1px solid transparent;color:var(--label);cursor:pointer;
+  font-weight:600;font-size:calc(13px * var(--fs));letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.ctab.on{background:var(--tan);color:var(--tink);box-shadow:3px 3px 0 var(--lo)}
+.ctab.r1{cursor:default;padding:0 2px}
+.ctab.r1 b{display:inline-grid;place-items:center;height:22px;padding:0 5px;background:var(--lo);border:1px solid var(--hi);color:var(--text);font-size:calc(12px * var(--fs))}
+#shelf{position:relative;min-height:0;overflow:hidden;touch-action:pan-y}
+#shelf::before{content:"";position:absolute;left:50%;top:4px;transform:translateX(-50%);border:8px solid transparent;border-top:9px solid var(--amber);z-index:20}
+#glow{position:absolute;inset:0;opacity:.32;transition:background-color .45s;pointer-events:none;
+  -webkit-mask-image:radial-gradient(55% 50% at 50% 50%,#000,transparent);mask-image:radial-gradient(55% 50% at 50% 50%,#000,transparent)}
+.g{position:absolute;left:50%;top:var(--ctop,40px);width:var(--cw,170px);height:var(--ch,228px);margin-left:calc(var(--cw,170px) / -2);
+  overflow:hidden;border:1px solid var(--hi);background:var(--win);box-shadow:4px 4px 0 var(--lo);cursor:pointer;
+  transition:transform .32s cubic-bezier(.2,.8,.25,1),opacity .32s,filter .32s}
+.g.jump{transition:none}
+.g.sel{outline:2px solid var(--amber);outline-offset:3px;box-shadow:6px 6px 0 var(--lo)}
+.g img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.g .gl{position:absolute;inset:0 0 23% 0;display:grid;place-items:center;background:var(--tan);color:var(--tink);font-weight:700;font-size:calc(var(--cw,170px) * .38)}
+.g .gn{position:absolute;left:0;right:0;bottom:0;min-height:23%;display:flex;align-items:center;padding:4px 9px;
+  background:rgba(26,23,20,.88);border-top:1px solid var(--hi);color:var(--text);font-weight:600;font-size:calc(13px * var(--fs));line-height:1.2;
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding-top:8px}
+.g.pic .gn{display:none}
+.g small{position:absolute;top:7px;right:7px;padding:2px 6px;background:var(--tan);color:var(--tink);font-weight:600;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.g .run{position:absolute;top:7px;left:7px;padding:2px 6px;background:var(--amber);color:var(--tink);font-style:normal;font-weight:600;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.g .upd{position:absolute;right:8px;bottom:9px;width:12px;height:12px;background:var(--amber);border:1px solid var(--lo)}
+#shelf .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+body.shelf .detail{margin:0 48px 14px;padding:12px 14px;background:var(--win);border:1px solid var(--hi)}
+body.shelf #dletter{display:none}
 /* the buttons, all of them, in the menu */
 .kline{display:flex;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
 .kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
@@ -249,6 +289,9 @@ body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * va
     <span class="tlabel">Arcade</span>
     <span class="tfill"></span>
     <span class="tbox" id="count"></span>
+    <span class="tbox qs" id="twifi">WIFI</span>
+    <span class="tbox qs" id="tbt">BT</span>
+    <span class="tbox qs" id="tperf"></span>
     <span class="tbox" id="bat" hidden></span>
     <span class="tbox clock" id="clock">--:--</span>
   </div>
@@ -267,9 +310,11 @@ body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * va
     <section class="pane">
       <div class="phead">
         <span class="ptitle" id="ptitle"></span>
+        <div id="ctabs"></div>
         <input class="search" id="q" type="search" autocomplete="off" spellcheck="false" data-tp="search games…" placeholder="search games…">
       </div>
       <div class="grid" id="grid"></div>
+      <div id="shelf"><div id="glow"></div></div>
     </section>
   </main>
 
@@ -390,7 +435,7 @@ const DEMO_GAMES = [
 /* ---------- state ---------- */
 let games = [], cats = [], cat = 0, view = [], sel = 0, zone = "grid", sideSel = 0;
 let demo = false, lutris = true, modal = null, query = "";
-let viewMode = "letters", sortMode = "name", picKind = "banner", autoMode = "off";   // letters (as before) or lutris; banner or cover follows Lutris
+let viewMode = "shelf", sortMode = "name", picKind = "banner", autoMode = "off";   // letters (as before) or lutris; banner or cover follows Lutris
 let sideRows = [], shut = {keys:true};
 let VERS = {}, detailSel = 0, RUNNING = [], PKG = "";   // PKG: the version of the Glyph handheld package   // RUNNING: ids of the games that run now   // GOG versions by game id: {version, latest, newer}; the button in the info bar                    // the rows in the library you can move to; groups folded in
 let TR = {};
@@ -425,7 +470,7 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Sleep","Restart","Switch off","To the desktop","Cancel","screen off, wake with a key","start again",
+const STRINGS = ["Covers","Running","WIFI OFF","BT OFF","Sleep","Restart","Switch off","To the desktop","Cancel","screen off, wake with a key","start again",
   "shut down","Arcade to the background","Again to confirm","Quick menu","Sound and screen","Volume","Brightness","Connections","Wifi","Bluetooth","Battery","System",
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
@@ -450,7 +495,7 @@ async function load(keepId) {
     applyMode(info.mode);
     PKG = info.package || "";
     games = info.games; lutris = info.lutris; demo = false;
-    viewMode = info.view === "lutris" ? "lutris" : "letters";
+    viewMode = VIEW_ROWS.some(r => r[0] === info.look) ? info.look : "shelf";
     sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
     autoMode = AUTO_ROWS.some(r => r[0] === info.autostart) ? info.autostart : "off";
     picKind = info.picture === "cover" ? "cover" : "banner";
@@ -504,7 +549,7 @@ function buildCats() {
   renderSide();
 }
 
-const VIEW_ROWS = [["letters","Letters"],["lutris","Lutris pictures"]];
+const VIEW_ROWS = [["shelf","Covers"],["letters","Letters"],["lutris","Lutris pictures"]];
 const KEY_LINES = [["A · Start","Play game"],["B","Back"],["X","Install a game"],["Y","Search"],["L1","Menu"],["R1","Category"],
   ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
   ["R3 (press the right stick)","Quick menu"],["Select + A","Quick settings"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
@@ -585,7 +630,7 @@ async function setView(v) {
   renderSide();
   applyFilter(keep);
   toast(t("View") + ": " + t(VIEW_ROWS.find(x => x[0] === v)[1]));
-  if (!demo) { try { await api("setting", {name:"view", value:v}); } catch (e) {} }
+  if (!demo) { try { await api("setting", {name:"look", value:v}); } catch (e) {} }
 }
 
 async function setAuto(v) {
@@ -654,7 +699,9 @@ function ago(ts) {
 }
 
 function renderGrid() {
+  document.body.classList.toggle("shelf", viewMode === "shelf");
   $("#detail").hidden = false;
+  if (viewMode === "shelf") return renderShelf();
   const grid = $("#grid");
   if (!view.length) {
     grid.innerHTML = !lutris
@@ -686,6 +733,7 @@ function renderGrid() {
 
 function select(i, instant) {
   if (!view.length) return;
+  if (viewMode === "shelf") { sel = (i + view.length) % view.length; drawShelf(); showDetail(view[sel]); return; }
   sel = Math.max(0, Math.min(view.length - 1, i));
   document.querySelectorAll(".tile.cur").forEach(e => e.classList.remove("cur"));
   const el = $("#grid").children[sel];
@@ -735,6 +783,113 @@ function markFocus() {
   if (zone === "side") { const e = document.querySelector(`.srow[data-row="${sideSel}"]`); e && e.scrollIntoView({block:"nearest"}); }
 }
 
+/* ---------- the covers (view "Covers"): the chosen one big in the middle, the others smaller to the sides ---------- */
+const TAB_GROUPS = ["lib", "run"];
+function renderTabs() {
+  const list = cats.map((c, i) => [c, i]).filter(([c, i]) => TAB_GROUPS.includes(c.g) || i === cat);
+  $("#ctabs").innerHTML = list.map(([c, i]) => `<button class="ctab${i === cat ? " on" : ""}" data-cat="${i}">${esc(c.name)}</button>`).join("") +
+    `<span class="ctab r1"><b>R1</b></span>`;
+  const on = $("#ctabs .on"); on && on.scrollIntoView({inline:"nearest", block:"nearest"});
+}
+const COLORS = {};
+function coverColor(g, img) {   /* the colour of the cover, for the glow behind it */
+  try {
+    const c = document.createElement("canvas"); c.width = c.height = 6;
+    const x = c.getContext("2d"); x.drawImage(img, 0, 0, 6, 6);
+    const d = x.getImageData(0, 0, 6, 6).data; let r = 0, gg = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4; COLORS[g.id] = `rgb(${r / n | 0},${gg / n | 0},${b / n | 0})`;
+    if (view[sel] === g) $("#glow").style.backgroundColor = COLORS[g.id];
+  } catch (e) {}
+}
+function renderShelf() {
+  renderTabs();
+  const sh = $("#shelf");
+  sh.querySelectorAll(".g,.empty").forEach(e => e.remove());
+  if (!view.length) {
+    sh.insertAdjacentHTML("beforeend", !lutris
+      ? `<div class="empty"><b>${esc(t("Lutris is not installed."))}</b>${esc(t("Install it in Software (Games), or in a terminal:"))}<br><code>sudo apt install lutris</code></div>`
+      : `<div class="empty"><b>${esc(t("No games here."))}</b>${esc(t("Press X to install one, or open Lutris."))}</div>`);
+    $("#glow").style.backgroundColor = "transparent";
+    showDetail(null); $("#detail").hidden = true;
+    return;
+  }
+  sh.insertAdjacentHTML("beforeend", view.map((g, i) =>
+    `<div class="g" data-i="${i}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
+    `<small>${esc(srcShort(g) || runnerName(g.runner))}</small>` +
+    (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + `</div>`).join(""));
+  sizeShelf();
+  select(sel, true);
+}
+function sizeShelf() {
+  const sh = $("#shelf"), H = sh.clientHeight || 300;
+  const ch = Math.max(120, Math.round(H * .74)), cw = Math.round(ch * .75);
+  sh.style.setProperty("--ch", ch + "px"); sh.style.setProperty("--cw", cw + "px");
+  sh.style.setProperty("--ctop", Math.round((H - ch) / 2 + 8) + "px");
+}
+function drawShelf() {
+  const sh = $("#shelf"), els = sh.querySelectorAll(".g"), n = els.length;
+  if (!n) return;
+  const cw = parseFloat(sh.style.getPropertyValue("--cw")) || 170, step = cw * 1.15;
+  const far = Math.max(2, Math.min(6, Math.ceil(sh.clientWidth / 2 / step)));
+  els.forEach((e, i) => {
+    let d = ((i - sel) % n + n) % n; if (d > n / 2) d -= n;
+    const a = Math.abs(d), old = e.dataset.d === undefined ? d : +e.dataset.d;
+    e.classList.toggle("jump", Math.abs(old - d) > 2); e.dataset.d = d;
+    const x = d * step - Math.sign(d) * (a > 1 ? (a - 1) * cw * .12 : 0), sc = a ? Math.max(.7, 1 - a * .1) : 1.15;
+    e.style.transform = `translateX(${x}px) scale(${sc})`;
+    e.style.opacity = a > far ? 0 : a === far ? .45 : 1;
+    e.style.zIndex = 10 - Math.min(a, 9);
+    e.style.filter = a ? `brightness(${1 - Math.min(a, 4) * .16})` : "none";
+    e.style.visibility = a > far + 1 ? "hidden" : "";
+    e.classList.toggle("sel", !a);
+    const g = view[i];
+    if (a <= far + 1 && !e.dataset.img && g.pics && (g.pics.cover || g.pics.banner)) {   /* load the picture only when it comes near */
+      e.dataset.img = 1;
+      const im = new Image(), kind = g.pics.cover ? "cover" : "banner";
+      im.alt = ""; im.onload = () => { e.classList.add("pic"); e.prepend(im); coverColor(g, im); }; im.src = picUrl(kind, g);
+    }
+  });
+  const g = view[sel];
+  $("#glow").style.backgroundColor = (g && COLORS[g.id]) || "var(--tan)";
+}
+addEventListener("resize", () => { if (viewMode === "shelf") { sizeShelf(); drawShelf(); } });
+$("#ctabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-cat]"); if (!b || performance.now() < padUntil) return;
+  zone = "grid"; setCat(+b.dataset.cat);
+});
+$("#shelf").addEventListener("click", e => {
+  if (performance.now() < padUntil || performance.now() < swipedAt + 500) return;
+  const c = e.target.closest(".g"); if (!c) return;
+  const i = +c.dataset.i; zone = "grid"; markFocus();
+  if (i === sel) launch(); else select(i);
+});
+/* swipe the row with a finger: one cover per swipe, more when the swipe is long */
+let shX = null, shLast = 0, swipedAt = 0;
+$("#shelf").addEventListener("touchstart", e => { shX = shLast = e.touches[0].clientX; }, {passive:true});
+$("#shelf").addEventListener("touchmove", e => { shLast = e.touches[0].clientX; }, {passive:true});
+const shEnd = e => {
+  if (shX === null) return;
+  const x = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : shLast, d = x - shX; shX = null;
+  if (Math.abs(d) < 35 || !view.length) return;
+  swipedAt = performance.now();
+  const cw = parseFloat($("#shelf").style.getPropertyValue("--cw")) || 170;
+  zone = "grid"; markFocus();
+  select(sel - Math.sign(d) * Math.max(1, Math.round(Math.abs(d) / (cw * 1.15))));
+};
+$("#shelf").addEventListener("touchend", shEnd, {passive:true});
+$("#shelf").addEventListener("touchcancel", shEnd, {passive:true});
+
+/* the bar at the top: wifi, Bluetooth, power mode (from the quick menu's state) */
+function topBar() {
+  const w = QS.wifi, b = QS.bt;
+  $("#twifi").hidden = !w; $("#twifi").textContent = w && w.on ? "WIFI" : t("WIFI OFF");
+  $("#tbt").hidden = !b; $("#tbt").textContent = b && b.on ? "BT" : t("BT OFF");
+  $("#tperf").hidden = !QS.power;
+  if (QS.power) $("#tperf").textContent = t(MODE_NAMES[QS.power] || QS.power).toUpperCase() +
+    (QS.bat && QS.bat.charging && QS.power === "power-saver" ? " ⚡" : "");
+}
+
 /* ---------- L2/R2: to the next or previous letter (sorted by name), or a screen further ---------- */
 const letterOf = g => { const c = initial(g.name); return /[0-9]/.test(c) ? "#" : c; };
 let jumpT;
@@ -759,6 +914,7 @@ function jump(dir) {
     }
     select(i, true); markFocus(); showJump(L(i));
   } else {
+    if (viewMode === "shelf") { select(sel + dir * 5); markFocus(); showJump(`${sel + 1} / ${view.length}`, true); return; }
     const tiles = $("#grid").children, cols = columns();
     const rowH = tiles.length > cols ? tiles[cols].offsetTop - tiles[0].offsetTop : (tiles[0] ? tiles[0].offsetHeight : 1);
     const page = cols * Math.max(1, Math.floor($("#grid").clientHeight / Math.max(1, rowH)));
@@ -989,7 +1145,7 @@ function act(k) {
     case "QUICK": if (zone === "quick") zone = "grid"; else { zone = "quick"; qSel = 0; loadQuick(); } markFocus(); return;
     case "L2": jump(-1); return;
     case "R2": jump(1); return;
-    case "VIEW": setView(viewMode === "lutris" ? "letters" : "lutris"); return;
+    case "VIEW": setView(nextOf(VIEW_ROWS, viewMode)); return;
     case "R1": setCat(cat + 1); break;
     case "X": openInstall(); break;
     case "Y": focusSearch(); break;
@@ -1021,6 +1177,15 @@ function act(k) {
       else { zone = "grid"; markFocus(); runAction(r.id); }
     }
     markFocus();
+    return;
+  }
+  if (viewMode === "shelf") {
+    if (k === "LEFT") select(sel - 1);
+    else if (k === "RIGHT") select(sel + 1);
+    else if (k === "UP") focusSearch();
+    else if (k === "DOWN") { if (view.length && detailButtons().length) { zone = "detail"; detailSel = detailButtons().length - 1; markFocus(); } }
+    else if (k === "A") launch();
+    else if (k === "B" && query) { $("#q").value = ""; query = ""; applyFilter(); }
     return;
   }
   switch (k) {
@@ -1117,6 +1282,7 @@ function renderQuick() {
        row(7, "Power", `<span class="c">${esc(t("open"))} ›</span>`) + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
   $("#qside").innerHTML = h;
+  topBar();
 }
 function quickKey(k) {
   const it = QROWS[qSel];
@@ -1261,6 +1427,7 @@ function toast(s) { const e = $("#toast"); e.textContent = s; e.classList.add("s
 function clock() { $("#clock").textContent = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"}); }
 async function status() {
   if (demo || !KEY) return;
+  if (viewMode === "shelf" && zone !== "quick") api("quick").then(q => { QS = q; topBar(); }).catch(() => {});
   try {
     const s = await api("status");
     const b = $("#bat");
