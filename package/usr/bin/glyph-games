@@ -912,6 +912,16 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 return self.reply(400, {"error": "quick"})
             return self.reply(200, quick_state())
+        if path == "/api/power":   # Arcade's own power menu
+            what = data.get("what")
+            gs = which("glyph-shutdown")
+            cmds = {"sleep": ["systemctl", "suspend"],
+                    "restart": [gs, "restart"] if gs else ["systemctl", "reboot"],
+                    "off": [gs, "off"] if gs else ["systemctl", "poweroff"],
+                    "desktop": ["/usr/lib/glyph-handheld/desktop-toggle"]}
+            if what not in cmds:
+                return self.reply(400, {"error": "power"})
+            return self.reply(200, {"ok": run_detached(cmds[what])})
         if path == "/api/panel":   # the tabs on the right: Glyph's own quick menu or power menu
             what = data.get("which")
             if what not in ("quick", "power"):
