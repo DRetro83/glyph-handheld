@@ -279,7 +279,8 @@ def games():
 
 
 # ---------- glyph-games' own settings, in ~/.config/glyph/glyph.conf ----------
-SETTINGS = {"view": ("letters", "lutris"),                      # games_view=
+SETTINGS = {"view": ("letters", "lutris"),                      # games_view= (old: Letters or Lutris pictures)
+            "look": ("shelf", "letters", "lutris"),             # games_look=: Covers (the console look), Letters, Lutris pictures
             "sort": ("name", "last", "playtime", "year"),       # games_sort=
             "autostart": ("off", "handheld", "always")}         # games_autostart=: open at login
 
@@ -835,7 +836,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, quick_state())
         if path == "/api/info":
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
-                                    "view": get_setting("view"), "sort": get_setting("sort"),
+                                    "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"),
                                     "autostart": get_setting("autostart"),
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
                                     "package": package_version(), **look()})
