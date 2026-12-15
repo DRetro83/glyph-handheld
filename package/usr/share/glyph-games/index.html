@@ -67,6 +67,22 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 .handle.nudge>span{animation:nudge .45s}
 .handle{touch-action:none;user-select:none;-webkit-user-select:none}
 @keyframes nudge{30%{filter:brightness(1.7)}}
+/* Arcade's own quick menu: a drawer from the right, its tab moves with it (Glyph's quick settings stay on Select+A) */
+.drawer.right{left:auto;right:0;transform:translateX(360px)}
+.drawer.right.open{transform:none}
+.drawer.right .side{width:360px;border-right:0;border-left:1px solid var(--lo)}
+.drawer.right.open .side{box-shadow:-6px 0 0 rgba(0,0,0,.55)}
+.handle.rq{border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
+.handle.rq::after{left:auto;right:100%}
+.handle.rq>span{transform:none}
+.qbar{flex:1;max-width:130px;height:10px;background:var(--win);border:1px solid var(--hi);cursor:pointer}
+.qbar i{display:block;height:100%;background:var(--amber)}
+.brow.cur .qbar{background:var(--lo);border-color:var(--lo)}
+.qrow .c{white-space:nowrap}
+.qrow.on .c::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;background:var(--amber);vertical-align:-1px}
+.qhelp{padding:8px 14px 10px;border-top:1px solid var(--hov);color:var(--label);font-size:calc(12px * var(--fs))}
+#qside .bhead::after{content:none}
+.qfoot{color:var(--label);font-size:calc(12px * var(--fs));letter-spacing:.06em;text-transform:uppercase;padding:0 2px}
 .scrim{position:absolute;inset:0;z-index:15;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
 .scrim.show{opacity:1;pointer-events:auto}
 
@@ -240,7 +256,10 @@ body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * va
       <button class="handle" id="handle"><span><span data-t="Menu">Menu</span></span></button>
     </div>
     <div class="scrim" id="scrim"></div>
-    <button class="handle rt" id="hquick"><span><span data-t="Settings">Settings</span></span></button>
+    <div class="drawer right" id="qdrawer">
+      <button class="handle rq" id="hquick"><span><span data-t="Quick menu">Quick menu</span></span></button>
+      <nav class="side" id="qside"></nav>
+    </div>
     <button class="handle rt pw" id="hpower" aria-label="Power" title="Power"><span>&#x23FB;</span></button>
     <section class="pane">
       <div class="phead">
@@ -396,7 +415,10 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
+const STRINGS = ["Quick menu","Sound and screen","Volume","Brightness","Connections","Wifi","Bluetooth","Battery","System",
+  "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
+  "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
+  "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
   "game","games","never","today","yesterday","days ago","Starting","Started","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
   "Press X to install one, or open Lutris.","Lutris is not installed.",
@@ -474,7 +496,7 @@ function buildCats() {
 const VIEW_ROWS = [["letters","Letters"],["lutris","Lutris pictures"]];
 const KEY_LINES = [["A · Start","Play game"],["B","Back"],["X","Install a game"],["Y","Search"],["L1","Menu"],["R1","Category"],
   ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
-  ["Select + A","Quick settings"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
+  ["R3 (press the right stick)","Quick menu"],["Select + A","Quick settings"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
 const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"]];
 const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time"],["year","Year"]];
 
@@ -692,7 +714,8 @@ function columns() {
 function markFocus() {
   const open = zone === "side";
   $("#drawer").classList.toggle("open", open);
-  $("#scrim").classList.toggle("show", open);
+  $("#scrim").classList.toggle("show", open || zone === "quick");
+  $("#qdrawer").classList.toggle("open", zone === "quick");
   $("#grid").classList.toggle("focus", zone === "grid");
   const db = detailButtons();
   if (detailSel >= db.length) detailSel = Math.max(0, db.length - 1);
@@ -915,6 +938,7 @@ function act(k) {
   const cols = columns();
   switch (k) {
     case "L1": if (zone === "side") zone = "grid"; else { zone = "side"; sideSel = rowOfCat(); } markFocus(); return;
+    case "QUICK": if (zone === "quick") zone = "grid"; else { zone = "quick"; qSel = 0; loadQuick(); } markFocus(); return;
     case "L2": jump(-1); return;
     case "R2": jump(1); return;
     case "VIEW": setView(viewMode === "lutris" ? "letters" : "lutris"); return;
@@ -931,6 +955,7 @@ function act(k) {
     markFocus();
     return;
   }
+  if (zone === "quick") { quickKey(k); return; }
   if (zone === "side") {
     const n = sideRows.length, r = sideRows[sideSel];
     const same = d => sideRows[sideSel + d] && r && r.line && sideRows[sideSel + d].line === r.line;
@@ -966,7 +991,7 @@ function act(k) {
 /* keyboard, and the keys glyph-padmouse makes from the D-pad and Start */
 let padUntil = 0;  // right after a Gamepad API button, ignore the same press arriving as key or click
 const KEYS = {ArrowLeft:"LEFT",ArrowRight:"RIGHT",ArrowUp:"UP",ArrowDown:"DOWN",Enter:"A",Escape:"B",
-  PageUp:"L1",PageDown:"R1","[":"L2","]":"R2",Home:"L2",End:"R2",x:"X",X:"X",y:"Y",Y:"Y","/":"Y",v:"VIEW",V:"VIEW",F5:"RELOAD"};
+  PageUp:"L1",PageDown:"R1","[":"L2","]":"R2",Home:"L2",End:"R2",x:"X",X:"X",y:"Y",Y:"Y",q:"QUICK",Q:"QUICK","/":"Y",v:"VIEW",V:"VIEW",F5:"RELOAD"};
 addEventListener("keydown", e => {
   if (modal === "test") {
     e.preventDefault();
@@ -1008,6 +1033,75 @@ $("#grid").addEventListener("click", e => {
   const i = +tl.dataset.i; zone = "grid"; markFocus();
   if (i === sel) launch(); else select(i);
 });
+/* ---------- the quick menu (right): sound, screen, connections, power mode, update, power ---------- */
+let QS = {}, qSel = 0;
+const MODES = ["power-saver", "balanced", "performance"], MODE_NAMES = {"power-saver": "Saver", balanced: "Balanced", performance: "Performance"};
+const MODE_HELP = {"power-saver": "Cool and quiet; on the charger it may still speed up.", balanced: "Speeds up by itself when a game needs it.",
+  performance: "Always full speed, also on battery. The fan runs harder."};
+const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off"];
+async function loadQuick() {
+  renderQuick();
+  try { QS = await api("quick"); } catch (e) { QS = {}; }
+  renderQuick();
+}
+async function setQuick(what, value) {
+  try { QS = await api("quick", {what, value}); } catch (e) {}
+  renderQuick();
+}
+function renderQuick() {
+  const bar = (k, v) => v == null ? `<span class="c">–</span>` :
+    `<span class="qbar" data-bar="${k}"><i style="width:${v}%"></i></span><span class="c">${v}</span>`;
+  const row = (i, label, right, cls = "") =>
+    `<button class="brow qrow${cls}${zone === "quick" && qSel === i ? " cur" : ""}" data-q="${i}"><span>${esc(t(label))}</span>${right}</button>`;
+  const w = QS.wifi || {}, b = QS.bt || {}, bat = QS.bat, mode = QS.power;
+  let h = `<div class="titlebar mtitle"><span class="tlabel">${esc(t("Quick menu"))}</span><span class="tfill"></span>` +
+          `<button class="mclose" id="qclose" aria-label="${esc(t("close"))}">×</button></div><div class="mbody">`;
+  h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("Sound and screen"))}</div>` +
+       row(0, "Volume", bar("vol", QS.vol)) + row(1, "Brightness", bar("bright", QS.bright)) + `</div>`;
+  h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("Connections"))}</div>` +
+       row(2, "Wifi", `<span class="c">${esc(!QS.wifi ? "–" : w.on ? (w.name || t("not connected")) : t("off"))}</span>`, w.on ? " on" : "") +
+       row(3, "Bluetooth", `<span class="c">${esc(!QS.bt ? "–" : b.on ? (b.name || t("on")) : t("off"))}</span>`, b.on ? " on" : "") +
+       row(4, "Battery", `<span class="c">${bat ? esc(bat.pct + "%" + (bat.charging ? " · " + t("charging") + " ⚡" : "")) : esc(t("No battery"))}</span>`) + `</div>`;
+  h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("System"))}</div>` +
+       row(5, "Power mode", `<span class="c">${mode ? "◀ " + esc(t(MODE_NAMES[mode] || mode)) + " ▶" : "–"}</span>`) +
+       (zone === "quick" && qSel === 5 && mode ? `<div class="qhelp">${esc(t(MODE_HELP[mode] || ""))}</div>` : "") +
+       row(6, "Update", `<span class="c">${esc(t("Update handheld"))} ›</span>`) +
+       row(7, "Power", `<span class="c">${esc(t("open"))} ›</span>`) + `</div>`;
+  h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
+  $("#qside").innerHTML = h;
+}
+function quickKey(k) {
+  const it = QROWS[qSel];
+  if (k === "UP") qSel = Math.max(0, qSel - 1);
+  else if (k === "DOWN") qSel = Math.min(QROWS.length - 1, qSel + 1);
+  else if (k === "B" || k === "QUICK") { zone = "grid"; markFocus(); return; }
+  else if (k === "LEFT" || k === "RIGHT" || k === "A") {
+    const d = k === "LEFT" ? -1 : 1;
+    if (it === "vol" && QS.vol != null && k !== "A") return setQuick("vol", Math.max(0, Math.min(100, QS.vol + 5 * d)));
+    if (it === "bright" && QS.bright != null && k !== "A") return setQuick("bright", Math.max(5, Math.min(100, QS.bright + 10 * d)));
+    if (it === "wifi" && QS.wifi) return setQuick("wifi", !QS.wifi.on);
+    if (it === "bt" && QS.bt) return setQuick("bt", !QS.bt.on);
+    if (it === "power" && QS.power) { const i = MODES.indexOf(QS.power); return setQuick("power", MODES[(i + d + 3) % 3]); }
+    if (k === "A" && it === "update") { zone = "grid"; markFocus(); return updateHandheld(); }
+    if (k === "A" && it === "off") { zone = "grid"; markFocus(); return api("panel", {which: "power"}).catch(() => {}); }
+  }
+  renderQuick();
+}
+$("#qside").addEventListener("click", e => {
+  e.stopPropagation();
+  if (performance.now() < padUntil) return;
+  if (e.target.closest("#qclose")) { zone = "grid"; markFocus(); return; }
+  const r = e.target.closest("[data-q]"); if (!r) return;
+  qSel = +r.dataset.q;
+  const bar = e.target.closest("[data-bar]");
+  if (bar) {
+    const rc = bar.getBoundingClientRect(), v = Math.round(Math.max(0, Math.min(1, (e.clientX - rc.left) / rc.width)) * 20) * 5;
+    return setQuick(bar.dataset.bar, bar.dataset.bar === "bright" ? Math.max(5, v) : v);
+  }
+  quickKey("A");
+});
+renderQuick();
+
 /* tabs at the edges: swipe in from the edge, or tap twice, to open (a stray touch opens nothing);
    one tap closes the Menu. The quick menu and the power menu are Glyph's own (glyph-panel): they close themselves */
 function tabGesture(el, dir, isOpen, open, close) {
@@ -1056,7 +1150,7 @@ const touchEnd = e => {
 document.addEventListener("touchend", touchEnd, {capture: true, passive: false});
 document.addEventListener("touchcancel", touchEnd, {capture: true});
 tabGesture($("#handle"), 1, () => zone === "side", () => act("L1"), () => { zone = "grid"; markFocus(); });
-tabGesture($("#hquick"), -1, () => false, () => api("panel", {which: "quick"}).catch(() => {}), () => {});
+tabGesture($("#hquick"), -1, () => zone === "quick", () => act("QUICK"), () => { zone = "grid"; markFocus(); });
 tabGesture($("#hpower"), -1, () => false, () => api("panel", {which: "power"}).catch(() => {}), () => {});
 $("#scrim").addEventListener("click", () => { zone = "grid"; markFocus(); });
 $("#side").addEventListener("click", e => {
@@ -1085,7 +1179,7 @@ function poll(now) {
     const b = i => !!(p.buttons[i] && p.buttons[i].pressed);
     const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
     const s = {LEFT:b(LEFT) || ax < -.6, RIGHT:b(RIGHT) || ax > .6, UP:b(UP) || ay < -.6, DOWN:b(DOWN) || ay > .6,
-      A:b(PAD.A) || b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1), L2:b(L2), R2:b(R2)};
+      A:b(PAD.A) || b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1), L2:b(L2), R2:b(R2), QUICK:b(11)};
     if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; requestAnimationFrame(poll); return; }
     /* Select alone: the other view. Select + a button belongs to glyph-padmouse (Select+X: handheld mode,
        Select+Y: keyboard, Select+Start: mouse), so while Select is down nothing else happens here. */
