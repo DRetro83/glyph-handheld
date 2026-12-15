@@ -56,6 +56,16 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
   padding:10px 2px;background:var(--panel);border:1px solid var(--lo);color:var(--text);
   font-size:calc(14px * var(--fs));line-height:1.2;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
 .handle.focus>span,.handle:active>span{border-color:var(--amber)}
+/* the tabs on the right, like the Menu tab: Glyph's quick menu, and a small one for the power menu
+   (all three: swipe in from the edge, or tap twice, to open; one tap closes the Menu) */
+.handle.rt{position:absolute;right:0;top:var(--handle-top,200px);margin:0;z-index:12;
+  border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
+.handle.rt::after{left:auto;right:100%}
+.handle.rt>span{transform:none}
+.handle.pw{top:auto;bottom:12px;height:36px}
+.handle.pw>span{writing-mode:horizontal-tb;padding:3px 4px;letter-spacing:0;font-size:calc(16px * var(--fs))}
+.handle.nudge>span{animation:nudge .45s}
+@keyframes nudge{30%{filter:brightness(1.7)}}
 .scrim{position:absolute;inset:0;z-index:15;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
 .scrim.show{opacity:1;pointer-events:auto}
 
@@ -229,6 +239,8 @@ body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * va
       <button class="handle" id="handle"><span><span data-t="Menu">Menu</span></span></button>
     </div>
     <div class="scrim" id="scrim"></div>
+    <button class="handle rt" id="hquick"><span><span data-t="Quick menu">Quick menu</span></span></button>
+    <button class="handle rt pw" id="hpower" aria-label="Power" title="Power"><span>&#x23FB;</span></button>
     <section class="pane">
       <div class="phead">
         <span class="ptitle" id="ptitle"></span>
@@ -460,7 +472,8 @@ function buildCats() {
 
 const VIEW_ROWS = [["letters","Letters"],["lutris","Lutris pictures"]];
 const KEY_LINES = [["A · Start","Play game"],["B","Back"],["X","Install a game"],["Y","Search"],["L1","Menu"],["R1","Category"],
-  ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"]];
+  ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
+  ["Select + A","Quick menu"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
 const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"]];
 const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time"],["year","Year"]];
 
@@ -994,7 +1007,28 @@ $("#grid").addEventListener("click", e => {
   const i = +tl.dataset.i; zone = "grid"; markFocus();
   if (i === sel) launch(); else select(i);
 });
-$("#handle").addEventListener("click", e => { e.stopPropagation(); if (performance.now() >= padUntil) act("L1"); });
+/* tabs at the edges: swipe in from the edge, or tap twice, to open (a stray touch opens nothing);
+   one tap closes the Menu. The quick menu and the power menu are Glyph's own (glyph-panel): they close themselves */
+function tabGesture(el, dir, isOpen, open, close) {
+  let x0 = null, last = 0;
+  el.addEventListener("pointerdown", e => { x0 = e.clientX; try { el.setPointerCapture(e.pointerId); } catch (_) {} });
+  el.addEventListener("pointercancel", () => { x0 = null; });
+  el.addEventListener("pointerup", e => {
+    if (x0 === null) return;
+    const d = (e.clientX - x0) * dir; x0 = null;
+    if (performance.now() < padUntil) return;
+    if (d > 25) { if (!isOpen()) open(); return; }
+    if (d < -25) { if (isOpen()) close(); return; }
+    if (isOpen()) { close(); return; }
+    const now = performance.now();
+    if (now - last < 450) { last = 0; open(); return; }
+    last = now; el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge");
+  });
+  el.addEventListener("click", e => e.stopPropagation());
+}
+tabGesture($("#handle"), 1, () => zone === "side", () => act("L1"), () => { zone = "grid"; markFocus(); });
+tabGesture($("#hquick"), -1, () => false, () => api("panel", {which: "quick"}).catch(() => {}), () => {});
+tabGesture($("#hpower"), -1, () => false, () => api("panel", {which: "power"}).catch(() => {}), () => {});
 $("#scrim").addEventListener("click", () => { zone = "grid"; markFocus(); });
 $("#side").addEventListener("click", e => {
   if (performance.now() < padUntil) return;
