@@ -35,7 +35,11 @@ While a game runs, the gamepad mouse of a Glyph handheld (glyph-padmouse) rests:
 glyph-games writes $XDG_RUNTIME_DIR/glyph-padmouse.pause until the game's
 processes (LUTRIS_GAME_UUID) are gone.
   POST /api/tr           {"strings": [...]}  the words in your language (glyph_lang)
-  POST /api/launch       {"id": N}           lutris lutris:rungameid/N
+  POST /api/launch       {"id": N}           lutris lutris:rungameid/N (its output in ~/.cache/glyph-games/logs/N.log;
+                                             the game's own power mode, if it has one, while it runs)
+  GET  /api/log?id=N     the end of that log
+  POST /api/game         {"id": N, "perf": mode|null} or {"id": N, "fav": bool}: Arcade's own
+                         settings per game, in ~/.config/glyph/arcade-games.json (never in Lutris)
   POST /api/install      {"slug": "..."}     lutris lutris:install/SLUG (Lutris shows its installers)
   POST /api/lutris       {}                  open Lutris itself
   POST /api/steam        {}                  Steam's Big Picture (glyph-steam --gamepad); the first
@@ -374,6 +378,97 @@ def running_games():
                 found.add(gid)
                 break
     return sorted(found)
+
+
+# ---------- per game: Arcade's own settings (never in Lutris), the log, and how the start went ----------
+LOGS = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "glyph-games" / "logs"
+GAMESET = CONF / "arcade-games.json"
+LAST = {}   # the last start: {"id", "failed", "secs"} once it is known
+
+
+def game_settings():
+    try:
+        d = json.loads(GAMESET.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_game(gid, key, value):
+    d = game_settings()
+    g = d.setdefault(str(gid), {})
+    if value is None or value is False:
+        g.pop(key, None)
+    else:
+        g[key] = value
+    if not g:
+        d.pop(str(gid), None)
+    try:
+        CONF.mkdir(parents=True, exist_ok=True)
+        tmp = GAMESET.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, indent=1))
+        tmp.replace(GAMESET)
+        return True
+    except OSError:
+        return False
+
+
+def launch_game(gid):
+    cmd = lutris_cmd()
+    if not cmd:
+        return False
+    try:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        log = open(LOGS / f"{gid}.log", "wb")
+    except OSError:
+        log = subprocess.DEVNULL
+    try:
+        subprocess.Popen(cmd + [f"lutris:rungameid/{gid}"], stdin=subprocess.DEVNULL, stdout=log,
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError:
+        return False
+    finally:
+        if log is not subprocess.DEVNULL:
+            log.close()
+    threading.Thread(target=track_game, args=(gid,), daemon=True).start()
+    return True
+
+
+def track_game(gid):
+    """The game's own power mode while it runs (yours back afterwards), and whether it stopped right away."""
+    LAST.clear()
+    perf = game_settings().get(str(gid), {}).get("perf")
+    old = None
+    if perf in MODES:
+        old = _out(["powerprofilesctl", "get"]).strip() or None
+        _ok(["powerprofilesctl", "set", perf])
+    t0 = time.monotonic()
+    seen = None
+    try:
+        while True:
+            time.sleep(1.5)
+            now = gid in running_games() or game_running()
+            if now and seen is None:
+                seen = time.monotonic()
+            if seen is not None and not now:
+                break
+            if seen is None and time.monotonic() - t0 > 60:   # Lutris asked something, or nothing started
+                break
+    finally:
+        if old in MODES and old != perf:
+            _ok(["powerprofilesctl", "set", old])
+    secs = round(time.monotonic() - t0)
+    LAST.update({"id": gid, "secs": secs, "failed": seen is None or secs < 20})
+
+
+def game_log(gid):
+    try:
+        with open(LOGS / f"{gid}.log", "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 12000))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
 
 
 def watch_game():
@@ -836,12 +931,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, quick_state())
         if path == "/api/info":
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
-                                    "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"),
+                                    "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(),
                                     "autostart": get_setting("autostart"),
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
                                     "package": package_version(), **look()})
         if path == "/api/running":   # every 10 s: the games that run, and the mode (Select+X can change it)
-            return self.reply(200, {"running": running_games(), "mode": glyph_mode()})
+            last = dict(LAST)
+            LAST.clear()
+            return self.reply(200, {"running": running_games(), "mode": glyph_mode(), "last": last or None})
+        if path == "/api/log":
+            m = re.search(r"(?:^|&)id=(\d+)", qs)
+            return self.reply(200, {"log": game_log(int(m.group(1))) if m else ""})
         if path == "/api/versions":
             if not GAMES:
                 games()
@@ -873,7 +973,7 @@ class Handler(BaseHTTPRequestHandler):
             gid = data.get("id")
             if type(gid) is not int:
                 return self.reply(400, {"error": "id"})
-            ok = run_lutris(f"lutris:rungameid/{gid}")
+            ok = launch_game(gid)
             if ok:
                 threading.Thread(target=watch_game, daemon=True).start()
             return self.reply(200, {"ok": ok})
@@ -888,6 +988,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "setting"})
             set_setting(name, v)
             return self.reply(200, {"ok": True})
+        if path == "/api/game":   # Arcade's own setting for one game: its power mode, or a favourite
+            gid = data.get("id")
+            if type(gid) is not int:
+                return self.reply(400, {"error": "id"})
+            if "perf" in data and (data["perf"] is None or data["perf"] in MODES):
+                return self.reply(200, {"ok": set_game(gid, "perf", data["perf"])})
+            if "fav" in data and type(data["fav"]) is bool:
+                return self.reply(200, {"ok": set_game(gid, "fav", data["fav"])})
+            return self.reply(400, {"error": "what"})
         if path == "/api/back":  # the page is in front again: the mouse may come back
             _back.set()
             return self.reply(200, {"ok": True})

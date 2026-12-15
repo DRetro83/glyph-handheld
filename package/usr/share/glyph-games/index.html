@@ -278,6 +278,78 @@ body.shelf .search{max-width:240px;height:28px}
 #shelf .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
 body.shelf .detail{margin:0 48px 14px;padding:12px 14px;background:var(--win);border:1px solid var(--hi)}
 body.shelf #dletter{display:none}
+/* ---- scrollbars in the Arcade look ---- */
+*{scrollbar-width:thin;scrollbar-color:var(--tan) var(--lo)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--lo);border-left:1px solid var(--hov)}
+::-webkit-scrollbar-thumb{background:repeating-linear-gradient(to right,var(--tan) 0 3px,var(--tanlo) 3px 4px);border:1px solid var(--lo)}
+::-webkit-scrollbar-thumb:hover{background:var(--amber)}
+::-webkit-scrollbar-corner{background:var(--lo)}
+.g .fav{position:absolute;right:7px;bottom:calc(23% + 6px);color:var(--amber);font-weight:700;font-size:16px;line-height:1;text-shadow:1px 1px 0 #000}
+.g.pic .fav{bottom:8px}
+body.shelf .search{cursor:pointer}
+
+/* ---- the large cover (Y, or tap the middle cover): INFO on the left (L1), OPTIONS on the right (R1) ---- */
+.veil.zoomv{background:rgba(12,11,10,.9);align-content:center;gap:10px}
+.zbig{position:relative;height:min(68vh,506px);aspect-ratio:3/4;overflow:hidden;border:1px solid var(--hi);background:var(--win);
+  outline:2px solid var(--amber);outline-offset:4px;box-shadow:10px 10px 0 var(--lo);animation:zgrow .25s cubic-bezier(.2,.8,.25,1)}
+.zbig.sr{animation:zinr .22s ease-out}.zbig.sl{animation:zinl .22s ease-out}
+@keyframes zgrow{from{transform:scale(.6);opacity:0}}
+@keyframes zinr{from{transform:translateX(40px);opacity:.3}}
+@keyframes zinl{from{transform:translateX(-40px);opacity:.3}}
+.zbig img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.zbig .gl{position:absolute;inset:0;display:grid;place-items:center;background:var(--tan);color:var(--tink);font-weight:700;font-size:calc(120px * var(--fs))}
+.zname{font-weight:600;font-size:calc(17px * var(--fs));text-align:center;max-width:80vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zhints{display:flex;gap:8px;justify-content:center}
+.znav{position:absolute;top:50%;margin-top:-30px;width:44px;height:60px;display:grid;place-items:center;font-size:20px;
+  background:var(--panel);border:1px solid var(--hi);box-shadow:3px 3px 0 var(--lo);cursor:pointer;z-index:3}
+.znav.l{left:calc(50% - min(34vh,253px) - 80px)}.znav.r{right:calc(50% - min(34vh,253px) - 80px)}
+.zoomv .handle{position:absolute;top:50%;margin:0;transform:translateY(-50%);height:150px;z-index:6}
+.zoomv .handle.zl{left:0}
+.zoomv .handle.zr{right:0;left:auto}
+.zoomv .handle>span{height:132px;justify-content:center;white-space:nowrap}
+.zoomv[data-zp=info] .handle.zl{left:300px;transition:left .16s ease-out}
+.zoomv[data-zp=opts] .handle.zr{right:360px;transition:right .16s ease-out}
+.zback{position:absolute;right:0;bottom:12px;display:grid;place-items:center;width:34px;height:36px;cursor:pointer;z-index:6;
+  background:repeating-linear-gradient(to right,var(--title) 0 4px,var(--tanlo) 4px 6px);border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
+.zback span{padding:2px 4px;background:var(--panel);border:1px solid var(--lo);font-size:calc(16px * var(--fs))}
+.zoomv[data-zp=opts] .zback{right:360px}
+.zpan .mbody{grid-template-columns:minmax(0,1fr)}
+.zpan .brow .c{flex:none;white-space:nowrap}
+.zpan{position:absolute;top:0;bottom:0;z-index:5;display:none;flex-direction:column;background:var(--panel)}
+.zpan.left{left:0;width:300px;border-right:1px solid var(--lo);box-shadow:6px 0 0 rgba(0,0,0,.55);animation:zslideL .16s ease-out}
+.zpan.right{right:0;width:360px;border-left:1px solid var(--lo);box-shadow:-6px 0 0 rgba(0,0,0,.55);animation:zslideR .16s ease-out}
+.zpan.still{animation:none}
+.zoomv[data-zp=info] .zpan.left,.zoomv[data-zp=opts] .zpan.right{display:flex}
+@keyframes zslideL{from{transform:translateX(-100%)}}
+@keyframes zslideR{from{transform:translateX(100%)}}
+.krow2{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;min-height:34px;padding:4px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
+.krow2 .k1{color:var(--label);font-size:calc(12px * var(--fs));letter-spacing:.06em;text-transform:uppercase}
+.zfoot{color:var(--label);font-size:calc(12px * var(--fs));letter-spacing:.06em;text-transform:uppercase;padding:0 2px}
+.ohelp{padding:10px 14px 12px;border-top:1px solid var(--hov);color:var(--label);font-size:calc(12px * var(--fs))}
+pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);color:var(--label);white-space:pre-wrap;word-break:break-all;
+  max-height:min(60vh,420px);overflow:auto;-webkit-user-select:text;user-select:text}
+/* a game that stopped right away: a notice top right */
+.veil.fail{background:none;place-items:start end;padding:50px 20px}
+.ftoast{width:min(360px,90vw);background:var(--panel);border:1px solid var(--lo);box-shadow:6px 6px 0 rgba(0,0,0,.6)}
+.ftoast .titlebar{background:repeating-linear-gradient(to bottom,var(--rose) 0 4px,#7a2a3d 4px 6px)}
+.ftoast p{padding:12px 14px;font-size:calc(14px * var(--fs))}
+.ftoast .btns{padding:0 14px 14px}
+/* the on-screen keyboard (Select, or tap the search field): with @ and ~ */
+.veil.kbv{background:rgba(0,0,0,.5);place-items:end stretch}
+.kbp{background:var(--panel);border-top:1px solid var(--lo);box-shadow:0 -6px 0 rgba(0,0,0,.55);animation:kbup .22s}
+.kbp::before{content:"";display:block;height:6px;background:repeating-linear-gradient(to bottom,var(--title) 0 2px,var(--tanlo) 2px 3px);border-bottom:1px solid var(--lo)}
+@keyframes kbup{from{transform:translateY(40px);opacity:0}}
+.kbin{padding:10px 24px 14px;max-width:760px;margin:0 auto}
+.klab{margin:0 0 4px;font-size:calc(12px * var(--fs));font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--label)}
+.kfield{margin:0 0 12px;background:var(--lo);border:1px solid var(--amber);padding:9px 12px;font-size:calc(17px * var(--fs));min-height:44px}
+.kfield i{display:inline-block;width:9px;height:18px;background:var(--amber);vertical-align:middle;animation:kblink 1s steps(1) infinite}
+@keyframes kblink{50%{opacity:0}}
+.kr{display:flex;gap:6px;justify-content:center;margin-bottom:6px}
+.k{width:62px;height:40px;background:var(--win);border:1px solid var(--hi);display:grid;place-items:center;font-size:calc(17px * var(--fs));cursor:pointer}
+.k.w{width:130px;font-size:calc(13px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.k.cur{background:var(--tan);color:var(--tink);font-weight:700;border-color:var(--tan);outline:2px solid var(--amber);outline-offset:1px}
+@media (max-width:760px){.k{width:44px}.k.w{width:96px}}
 /* the buttons, all of them, in the menu */
 .kline{display:flex;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
 .kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
@@ -311,7 +383,7 @@ body.shelf #dletter{display:none}
       <div class="phead">
         <span class="ptitle" id="ptitle"></span>
         <div id="ctabs"></div>
-        <input class="search" id="q" type="search" autocomplete="off" spellcheck="false" data-tp="search games…" placeholder="search games…">
+        <input class="search" id="q" type="search" readonly autocomplete="off" spellcheck="false" data-tp="search games…" placeholder="search games…">
       </div>
       <div class="grid" id="grid"></div>
       <div id="shelf"><div id="glow"></div></div>
@@ -331,7 +403,8 @@ body.shelf #dletter{display:none}
     <div class="dhints">
       <button class="hint go" data-k="A"><i>A</i><span data-t="Play game">Play game</span></button>
       <button class="hint" data-k="X"><i>X</i></button>
-      <button class="hint" data-k="Y"><i>Y</i></button>
+      <button class="hint" data-k="Y"><i>Y</i><span data-t="Large cover">Large cover</span></button>
+      <button class="hint" data-k="OPTS"><i>START</i><span data-t="Options">Options</span></button>
       <button class="hint" data-k="L1"><i>L1</i><span data-t="Menu">Menu</span></button>
     </div>
   </div>
@@ -340,10 +413,11 @@ body.shelf #dletter{display:none}
     <button class="hint go" data-k="A"><i>A</i><span data-t="Play game">Play game</span></button>
     <button class="hint" data-k="B"><i>B</i><span data-t="Back">Back</span></button>
     <button class="hint" data-k="X"><i>X</i><span data-t="Install">Install</span></button>
-    <button class="hint" data-k="Y"><i>Y</i><span data-t="Search">Search</span></button>
+    <button class="hint" data-k="Y"><i>Y</i><span data-t="Large cover">Large cover</span></button>
+    <button class="hint" data-k="OPTS"><i>START</i><span data-t="Options">Options</span></button>
     <button class="hint" data-k="L1"><i>L1</i><span data-t="Menu">Menu</span></button>
     <button class="hint" data-k="R1"><i>R1</i><span data-t="Category">Category</span></button>
-    <button class="hint" data-k="VIEW"><i>SELECT</i><span data-t="View">View</span></button>
+    <button class="hint" data-k="SEARCH"><i>SELECT</i><span data-t="Search">Search</span></button>
     <button class="hint" data-k="R2"><i>L2 R2</i><span>A–Z</span></button>
   </div>
 </div>
@@ -398,6 +472,48 @@ body.shelf #dletter{display:none}
   </div>
 </div>
 
+<!-- the large cover -->
+<div class="veil zoomv" id="vzoom">
+  <div class="znav l" data-zn="LEFT">&#9664;</div>
+  <div class="zbig" id="zbig"></div>
+  <div class="znav r" data-zn="RIGHT">&#9654;</div>
+  <div class="zname" id="zname"></div>
+  <div class="zhints">
+    <button class="hint go" data-zk="A"><i>A</i><span data-t="Play">Play</span></button>
+    <button class="hint" data-zk="L1"><i>L1</i><span data-t="Info">Info</span></button>
+    <button class="hint" data-zk="R1"><i>R1</i><span data-t="Options">Options</span></button>
+    <button class="hint" data-zk="B"><i>B</i><span data-t="Back">Back</span></button>
+  </div>
+  <button class="handle zl" id="hinfo"><span><span data-t="INFO">INFO</span></span></button>
+  <button class="handle rt zr" id="hopts"><span><span data-t="OPTIONS">OPTIONS</span></span></button>
+  <div class="zback" id="zback" title="Back" aria-label="Back"><span>&#8617;</span></div>
+  <div class="zpan left" id="zinfo"></div>
+  <div class="zpan right" id="zopts"></div>
+</div>
+
+<!-- options for this game (Start) -->
+<div class="veil" id="vopts">
+  <div class="win" style="width:min(460px,90vw)">
+    <div class="titlebar"><span class="tlabel" id="otitle"></span><span class="tfill"></span></div>
+    <div class="mbody" id="obody"></div>
+  </div>
+</div>
+
+<!-- a game that stopped right away -->
+<div class="veil fail" id="vfail">
+  <div class="ftoast">
+    <div class="titlebar"><span class="tlabel" data-t="Game stopped">Game stopped</span><span class="tfill"></span></div>
+    <p id="ftext"></p>
+    <div class="btns">
+      <button class="hint" data-fk="B"><i>B</i><span data-t="Close">Close</span></button>
+      <button class="hint go" data-fk="A"><i>A</i><span data-t="View log">View log</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- the on-screen keyboard -->
+<div class="veil kbv" id="vkb"><div class="kbp"><div class="kbin" id="kbin"></div></div></div>
+
 <div class="veil" id="vtest">
   <div class="win" style="width:min(640px,94vw)">
     <div class="titlebar"><span class="tlabel" data-t="Test buttons">Test buttons</span><span class="tfill"></span></div>
@@ -406,6 +522,16 @@ body.shelf #dletter{display:none}
       <div class="tgrid" id="tbtn"></div>
       <div class="wtext" data-t="Press every button. Enter, Start or Escape closes, or tap Close.">Press every button. Enter, Start or Escape closes, or tap Close.</div>
       <div class="btns"><button class="hint go" id="tclose"><span data-t="Close">Close</span></button></div>
+    </div>
+  </div>
+</div>
+<!-- the log of a game (Lutris' output when Arcade started it) -->
+<div class="veil" id="vlog">
+  <div class="win" style="width:min(720px,94vw)">
+    <div class="titlebar"><span class="tlabel" id="logtitle"></span><span class="tfill"></span></div>
+    <pre class="log" id="logtext"></pre>
+    <div class="btns" style="padding:10px 14px 14px">
+      <button class="hint" data-lk="B"><i>B</i><span data-t="Back">Back</span></button>
     </div>
   </div>
 </div>
@@ -439,6 +565,9 @@ let viewMode = "shelf", sortMode = "name", picKind = "banner", autoMode = "off";
 let sideRows = [], shut = {keys:true};
 let VERS = {}, detailSel = 0, RUNNING = [], PKG = "";   // PKG: the version of the Glyph handheld package   // RUNNING: ids of the games that run now   // GOG versions by game id: {version, latest, newer}; the button in the info bar                    // the rows in the library you can move to; groups folded in
 let TR = {};
+let OWN = {};   // Arcade's own settings per game (never in Lutris): {id: {perf, fav}}
+const own = g => (g && OWN[g.id]) || {};
+const isFav = g => !!(g && (g.favorite || own(g).fav));
 const $ = s => document.querySelector(s);
 const t = s => TR[s] || s;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -470,7 +599,13 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Covers","Running","WIFI OFF","BT OFF","Sleep","Restart","Switch off","To the desktop","Cancel","screen off, wake with a key","start again",
+const STRINGS = ["Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
+  "View log","Add to favourites","Remove from favourites","Automatic","Could not save","This one is a favourite in Lutris itself",
+  "Lutris opens. Select+Home takes you back to Arcade.","Automatic = your own mode from the quick menu. Arcade sets this game's mode when it starts and puts yours back when it stops.",
+  "Opens Lutris, for the Wine version, DXVK and the rest.","Arcade itself writes nothing to Lutris.","Source","Runner","Year","Platform","Steam keeps it up to date",
+  "ready via Steam","ready","up to date","Power mode","change","Log","Loading…","No log yet: Arcade keeps the log of the games it starts itself.",
+  "Game stopped","%s stopped after %d seconds.","%s did not start.","space","Boot into","Desktop","Arcade","Arcade in handheld mode",
+  "What opens when the handheld starts: Arcade, or the Glyph desktop.","L1 · R1 (large cover)","Info · options","Covers","Running","WIFI OFF","BT OFF","Sleep","Restart","Switch off","To the desktop","Cancel","screen off, wake with a key","start again",
   "shut down","Arcade to the background","Again to confirm","Quick menu","Sound and screen","Volume","Brightness","Connections","Wifi","Bluetooth","Battery","System",
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
@@ -494,7 +629,7 @@ async function load(keepId) {
     applyLook(info);
     applyMode(info.mode);
     PKG = info.package || "";
-    games = info.games; lutris = info.lutris; demo = false;
+    games = info.games; lutris = info.lutris; demo = false; OWN = info.own || {};
     viewMode = VIEW_ROWS.some(r => r[0] === info.look) ? info.look : "shelf";
     sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
     autoMode = AUTO_ROWS.some(r => r[0] === info.autostart) ? info.autostart : "off";
@@ -528,7 +663,7 @@ function buildCats() {
   const count = f => { const m = {}; games.forEach(g => [].concat(f(g)).forEach(k => { if (k) m[k] = (m[k] || 0) + 1; })); return m; };
   const prevId = cats[cat] && cats[cat].id;
   const recent = games.filter(g => g.lastplayed > 0).length;
-  const fav = games.filter(g => g.favorite).length;
+  const fav = games.filter(isFav).length;
   const hasCats = games.some(g => (g.categories || []).length);
   const uncat = games.filter(g => !(g.categories || []).length).length;
   cats = [];
@@ -550,8 +685,8 @@ function buildCats() {
 }
 
 const VIEW_ROWS = [["shelf","Covers"],["letters","Letters"],["lutris","Lutris pictures"]];
-const KEY_LINES = [["A · Start","Play game"],["B","Back"],["X","Install a game"],["Y","Search"],["L1","Menu"],["R1","Category"],
-  ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
+const KEY_LINES = [["A","Play game"],["B","Back"],["X","Install a game"],["Y","Large cover"],["Start","Options for this game"],["L1","Menu"],["R1","Category"],
+  ["L1 · R1 (large cover)","Info · options"],["L2 · R2","Previous or next letter"],["Select","Search"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
   ["R3 (press the right stick)","Quick menu"],["Select + A","Quick settings"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
 const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"]];
 const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time"],["year","Year"]];
@@ -665,7 +800,7 @@ function applyFilter(keepId) {
   let list = games.slice();
   if (c.id === "recent") list = list.filter(g => g.lastplayed > 0).sort((a, b) => b.lastplayed - a.lastplayed).slice(0, 12);
   else if (c.id === "running") list = list.filter(g => RUNNING.includes(g.id));
-  else if (c.id === "fav") list = list.filter(g => g.favorite);
+  else if (c.id === "fav") list = list.filter(isFav);
   else if (c.id === "uncat") list = list.filter(g => !(g.categories || []).length);
   else if (c.id.startsWith("c:")) list = list.filter(g => (g.categories || []).includes(c.id.slice(2)));
   else if (c.id.startsWith("s:")) list = list.filter(g => srcOf(g) === c.id.slice(2));
@@ -817,7 +952,7 @@ function renderShelf() {
   sh.insertAdjacentHTML("beforeend", view.map((g, i) =>
     `<div class="g" data-i="${i}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
     `<small>${esc(srcShort(g) || runnerName(g.runner))}</small>` +
-    (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + `</div>`).join(""));
+    (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + (isFav(g) ? `<b class="fav">★</b>` : "") + `</div>`).join(""));
   sizeShelf();
   select(sel, true);
 }
@@ -862,7 +997,7 @@ $("#shelf").addEventListener("click", e => {
   if (performance.now() < padUntil || performance.now() < swipedAt + 500) return;
   const c = e.target.closest(".g"); if (!c) return;
   const i = +c.dataset.i; zone = "grid"; markFocus();
-  if (i === sel) launch(); else select(i);
+  if (i === sel) openZoom(); else select(i);
 });
 /* swipe the row with a finger: one cover per swipe, more when the swipe is long */
 let shX = null, shLast = 0, swipedAt = 0;
@@ -965,7 +1100,7 @@ function applyMode(m) {
 async function loadRunning() {
   if (demo || document.hidden) return;
   let r = [];
-  try { const res = await api("running"); r = res.running || []; applyMode(res.mode); } catch (e) { return; }
+  try { const res = await api("running"); r = res.running || []; applyMode(res.mode); if (res.last && res.last.failed) showFail(res.last); } catch (e) { return; }
   if (JSON.stringify(r) === JSON.stringify(RUNNING)) return;
   RUNNING = r;
   const keep = view[sel] && view[sel].id;
@@ -1057,7 +1192,8 @@ function openInstall() {
 }
 /* ---------- Arcade's own power menu (the small tab on the right): sleep, restart, off, to the desktop ---------- */
 const PROWS = [["sleep", "Sleep", "screen off, wake with a key"], ["restart", "Restart", "start again"],
-  ["off", "Switch off", "shut down"], ["desktop", "To the desktop", "Arcade to the background"], ["cancel", "Cancel", "B"]];
+  ["off", "Switch off", "shut down"], ["boot", "Boot into", ""], ["desktop", "To the desktop", "Arcade to the background"], ["cancel", "Cancel", "B"]];
+const BOOT_NAMES = {off:"Desktop", always:"Arcade", handheld:"Arcade in handheld mode"};
 let pSel = 0, pArmed = null;
 function openPower() {
   if (modal) return;
@@ -1067,12 +1203,17 @@ function openPower() {
 function renderPower() {
   $("#pbody").innerHTML = `<div class="box">` + PROWS.map(([k, label, hint], i) =>
     `<button class="brow${i === pSel ? " cur" : ""}" data-p="${i}"><span>${esc(t(label))}</span>` +
-    `<span class="c">${esc(pArmed === k ? t("Again to confirm") : t(hint))}</span></button>`).join("") + `</div>`;
+    `<span class="c">${esc(k === "boot" ? "◀ " + t(BOOT_NAMES[autoMode] || autoMode) + " ▶" : pArmed === k ? t("Again to confirm") : t(hint))}</span></button>`).join("") +
+    `</div>` + (PROWS[pSel][0] === "boot" ? `<div class="qhelp">${esc(t("What opens when the handheld starts: Arcade, or the Glyph desktop."))}</div>` : "");
 }
 function powerKey(k) {
   if (k === "UP") pSel = Math.max(0, pSel - 1);
   else if (k === "DOWN") pSel = Math.min(PROWS.length - 1, pSel + 1);
   else if (k === "B") return closeModal();
+  else if (PROWS[pSel][0] === "boot" && (k === "A" || k === "LEFT" || k === "RIGHT")) {
+    const order = ["always", "handheld", "off"], i = order.indexOf(autoMode);
+    setAuto(order[(i + (k === "LEFT" ? 2 : 1)) % 3]).then(renderPower);
+  }
   else if (k === "A") {
     const what = PROWS[pSel][0];
     if (what === "cancel") return closeModal();
@@ -1091,6 +1232,240 @@ $("#pbody").addEventListener("click", e => {
   pSel = +r.dataset.p; powerKey("A");
 });
 $("#vpower").addEventListener("click", e => { if (e.target === $("#vpower")) closeModal(); });
+/* ---------- options per game: Arcade's own (power mode, favourite), Lutris, the log ---------- */
+const PERFS = [null, "power-saver", "balanced", "performance"];
+const perfName = m => m ? t(MODE_NAMES[m] || m) : t("Automatic");
+function gameOpts(g) {
+  const o = [["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["lutris", "Open in Lutris", t("settings")]];
+  if (isNewer(g)) o.push(["upd", "Update", (vOf(g) || {}).latest || ""]);
+  o.push(["log", "View log", ""], ["fav", isFav(g) ? "Remove from favourites" : "Add to favourites", isFav(g) ? "★" : "☆"]);
+  return o;
+}
+async function setOwn(g, key, value) {
+  const o = Object.assign({}, own(g)); if (value == null || value === false) delete o[key]; else o[key] = value;
+  OWN[g.id] = o;
+  if (!demo) { try { await api("game", {id:g.id, [key]:value}); } catch (e) { toast(t("Could not save")); } }
+}
+function cyclePerf(g, d) {
+  const i = PERFS.indexOf(own(g).perf || null);
+  setOwn(g, "perf", PERFS[(i + d + PERFS.length) % PERFS.length]);
+}
+function toggleFav(g) {
+  setOwn(g, "fav", !isFav(g) ? true : false);
+  if (g.favorite && !own(g).fav) toast(t("This one is a favourite in Lutris itself"));
+  buildCats(); applyFilter(g.id);
+}
+/* one row chosen: the same for the large cover's OPTIONS and the Start window */
+function doOpt(g, it, d) {
+  if (it === "perf") { cyclePerf(g, d || 1); return true; }
+  if (d) return false;
+  if (it === "lutris") { closeModal(); openLutris(); toast(t("Lutris opens. Select+Home takes you back to Arcade.")); return false; }
+  if (it === "upd") { closeModal(); openUpdate(); return false; }
+  if (it === "log") { openLog(g.id); return false; }
+  if (it === "fav") { toggleFav(g); return true; }
+  return false;
+}
+let oSel = 0;
+function openOpts() {
+  if (modal || !view[sel]) return;
+  modal = "opts"; oSel = 0; renderOpts();
+  $("#vopts").classList.add("show");
+}
+function optRows(g) { return [["play", "Play", "A"], ...gameOpts(g), ["cancel", "Cancel", "B"]]; }
+function renderOpts() {
+  const g = view[sel]; if (!g) return;
+  const rows = optRows(g); oSel = Math.min(oSel, rows.length - 1);
+  $("#otitle").textContent = g.name;
+  const it = rows[oSel][0];
+  $("#obody").innerHTML = `<div class="box">` + rows.map(([k, label, right], i) =>
+    `<button class="brow${i === oSel ? " cur" : ""}" data-o="${i}"><span>${esc(t(label))}</span><span class="c">${esc(right)}</span></button>`).join("") +
+    `<div class="ohelp">${esc(it === "perf" ? t("Automatic = your own mode from the quick menu. Arcade sets this game's mode when it starts and puts yours back when it stops.")
+      : it === "lutris" ? t("Opens Lutris, for the Wine version, DXVK and the rest.") : t("Arcade itself writes nothing to Lutris."))}</div></div>`;
+}
+function optsKey(k) {
+  const g = view[sel], rows = optRows(g), it = rows[oSel][0];
+  if (k === "UP") oSel = Math.max(0, oSel - 1);
+  else if (k === "DOWN") oSel = Math.min(rows.length - 1, oSel + 1);
+  else if (k === "B" || k === "OPTS") return closeModal();
+  else if ((k === "LEFT" || k === "RIGHT") && it === "perf") cyclePerf(g, k === "LEFT" ? -1 : 1);
+  else if (k === "A") {
+    if (it === "play") { closeModal(); return launch(); }
+    if (it === "cancel") return closeModal();
+    doOpt(g, it, 0); if (modal !== "opts") return;
+  }
+  renderOpts();
+}
+$("#obody").addEventListener("click", e => {
+  e.stopPropagation(); if (performance.now() < padUntil) return;
+  const r = e.target.closest("[data-o]"); if (!r) return; oSel = +r.dataset.o; optsKey("A");
+});
+$("#vopts").addEventListener("click", e => { if (e.target === $("#vopts")) closeModal(); });
+
+/* ---------- the large cover ---------- */
+let zp = null, zpLast = null, zSel = 0;
+function openZoom() {
+  if (modal || !view[sel]) return;
+  modal = "zoom"; zp = null; zpLast = null; zSel = 0;
+  $("#zbig").dataset.s = ""; renderZoom(0);
+  $("#vzoom").classList.add("show");
+}
+function renderZoom(dir) {
+  const g = view[sel]; if (!g) return closeModal();
+  const b = $("#zbig");
+  if (b.dataset.s !== String(g.id)) {
+    b.dataset.s = g.id;
+    b.innerHTML = `<span class="gl">${esc(initial(g.name))}</span>`;
+    if (g.pics && (g.pics.cover || g.pics.banner)) {
+      const im = new Image(); im.alt = ""; im.onload = () => { b.querySelector(".gl") && b.querySelector(".gl").remove(); b.append(im); };
+      im.src = picUrl(g.pics.cover ? "cover" : "banner", g);
+    }
+    b.classList.remove("sl", "sr"); void b.offsetWidth; if (dir) b.classList.add(dir > 0 ? "sr" : "sl");
+  }
+  $("#zname").textContent = g.name + "  ·  " + (srcShort(g) || runnerName(g.runner)) + (g.playtime ? "  ·  " + hours(g.playtime) : "");
+  const z = $("#vzoom"); z.dataset.zp = zp || "";
+  const still = zp === zpLast; zpLast = zp;
+  $("#zinfo").classList.toggle("still", still); $("#zopts").classList.toggle("still", still);
+  if (zp === "info") {
+    const v = vOf(g);
+    const R = [["Source", g.service !== undefined ? srcName(srcOf(g)) : runnerName(g.runner)], ["Runner", runnerName(g.runner)],
+      ["Played", hours(g.playtime)], ["Last played", ago(g.lastplayed)], ["Year", g.year || "–"], ["Platform", g.platform || "–"],
+      ["Version", v && v.version ? v.version + (v.newer && v.latest ? " → " + v.latest : "") : srcOf(g) === "steam" ? t("Steam keeps it up to date") : "–"],
+      ["Update", isNewer(g) ? (v.kind === "steam" ? t("ready via Steam") : t("ready")) : t("up to date")], ["Power mode", perfName(own(g).perf)]];
+    $("#zinfo").innerHTML = `<div class="titlebar mtitle"><span class="tlabel">${esc(t("Info"))}</span><span class="tfill"></span></div>` +
+      `<div class="mbody"><div class="box">` + R.map(([a, b]) => `<div class="krow2"><span class="k1">${esc(t(a))}</span><span>${esc(String(b))}</span></div>`).join("") +
+      `</div><div class="zfoot">L1 · B ${esc(t("close"))}</div></div>`;
+  } else if (zp === "opts") {
+    const O = gameOpts(g); zSel = Math.min(zSel, O.length - 1);
+    $("#zopts").innerHTML = `<div class="titlebar mtitle"><span class="tlabel">${esc(t("Options"))}</span><span class="tfill"></span></div>` +
+      `<div class="mbody"><div class="box">` + O.map(([k, label, right], i) =>
+        `<button class="brow${i === zSel ? " cur" : ""}" data-zo="${i}"><span>${esc(t(label))}</span><span class="c">${esc(right)}</span></button>`).join("") +
+      `</div><div class="zfoot">${esc(O[zSel][0] === "perf" ? "◀ ▶ " + t("change") : "A " + t("choose"))} · R1 · B ${esc(t("close"))}</div></div>`;
+  }
+}
+function zoomKey(k) {
+  const g = view[sel];
+  if (zp === "opts") {
+    const O = gameOpts(g), it = O[zSel][0];
+    if (k === "UP") zSel = Math.max(0, zSel - 1);
+    else if (k === "DOWN") zSel = Math.min(O.length - 1, zSel + 1);
+    else if ((k === "LEFT" || k === "RIGHT") && it === "perf") cyclePerf(g, k === "LEFT" ? -1 : 1);
+    else if (k === "A") { doOpt(g, it, 0); if (modal !== "zoom") return; }
+    else if (k === "B" || k === "R1" || k === "OPTS") zp = null;
+    else if (k === "L1") zp = "info";
+    return renderZoom(0);
+  }
+  if (zp === "info" && (k === "B" || k === "L1")) { zp = null; return renderZoom(0); }
+  if (k === "L1") { zp = "info"; return renderZoom(0); }
+  if (k === "R1" || k === "OPTS") { zp = "opts"; zSel = 0; return renderZoom(0); }
+  if (k === "A") { closeModal(); return launch(); }
+  if (k === "B" || k === "Y") return closeModal();
+  if (k === "LEFT" || k === "RIGHT") {
+    const d = k === "LEFT" ? -1 : 1;
+    select(sel + d);
+    if (viewMode !== "shelf") sel = (sel + view.length) % view.length;
+    renderZoom(d);
+  }
+}
+tabGesture($("#hinfo"), 1, () => zp === "info", () => { zp = "info"; renderZoom(0); }, () => { zp = null; renderZoom(0); });
+tabGesture($("#hopts"), -1, () => zp === "opts", () => { zp = "opts"; zSel = 0; renderZoom(0); }, () => { zp = null; renderZoom(0); });
+$("#zback").addEventListener("click", e => { e.stopPropagation(); closeModal(); });
+$("#vzoom").addEventListener("click", e => {
+  if (performance.now() < padUntil || performance.now() < zSwiped + 500) return;
+  const n = e.target.closest("[data-zn]"); if (n) return zoomKey(n.dataset.zn);
+  const h = e.target.closest("[data-zk]"); if (h) return zoomKey(h.dataset.zk);
+  const o = e.target.closest("[data-zo]"); if (o) { zSel = +o.dataset.zo; return zoomKey("A"); }
+  if (e.target.closest(".zpan,.handle,.zbig")) return;
+  zp ? (zp = null, renderZoom(0)) : closeModal();
+});
+let zX = null, zSwiped = 0;
+$("#zbig").addEventListener("touchstart", e => { zX = e.touches[0].clientX; }, {passive:true});
+$("#zbig").addEventListener("touchend", e => {
+  if (zX === null) return; const d = e.changedTouches[0].clientX - zX; zX = null;
+  if (Math.abs(d) > 35) { zSwiped = performance.now(); zoomKey(d < 0 ? "RIGHT" : "LEFT"); }
+}, {passive:true});
+
+/* ---------- the log ---------- */
+let logBack = null, failId = null;
+async function openLog(id) {
+  const g = games.find(x => x.id === id);
+  logBack = modal === "fail" ? null : modal;
+  if (modal === "fail" || modal === "opts") document.querySelectorAll(".veil.show").forEach(e => e.classList.remove("show"));
+  if (modal === "opts") logBack = null;
+  modal = "log";
+  $("#logtitle").textContent = t("Log") + " · " + (g ? g.name : "");
+  $("#logtext").textContent = t("Loading…");
+  $("#vlog").classList.add("show");
+  let text = "";
+  if (demo) text = "Started initial process 3982 from /usr/bin/wine\nfsync: up and running.\nDXVK: v2.5";
+  else { try { text = (await api(`log?id=${id}`)).log; } catch (e) {} }
+  $("#logtext").textContent = text || t("No log yet: Arcade keeps the log of the games it starts itself.");
+  $("#logtext").scrollTop = 1e9;
+}
+function closeLog() {
+  $("#vlog").classList.remove("show");
+  modal = logBack; logBack = null;
+  if (modal === "zoom") renderZoom(0);
+}
+document.querySelectorAll("[data-lk]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); closeLog(); }));
+$("#vlog").addEventListener("click", e => { if (e.target === $("#vlog")) closeLog(); });
+
+/* ---------- a game that stopped right away ---------- */
+function showFail(last) {
+  const g = games.find(x => x.id === last.id); if (!g) return;
+  if (modal) { setTimeout(() => showFail(last), 3000); return; }
+  failId = g.id; modal = "fail";
+  $("#ftext").textContent = last.secs < 60 ? t("%s stopped after %d seconds.").replace("%s", g.name).replace("%d", last.secs)
+    : t("%s did not start.").replace("%s", g.name);
+  $("#vfail").classList.add("show");
+}
+document.querySelectorAll("[data-fk]").forEach(b => b.addEventListener("click", e => {
+  e.stopPropagation(); if (b.dataset.fk === "A") openLog(failId); else closeModal();
+}));
+$("#vfail").addEventListener("click", e => { if (e.target === $("#vfail")) closeModal(); });
+
+/* ---------- the on-screen keyboard: search, with @ and ~ ---------- */
+const KROWS = ["1234567890", "qwertyuiop", "asdfghjkl@", "zxcvbnm.-~"];
+const KEYS9 = [...KROWS.join(""), "⌫", "space", "OK"];
+let kSel = 11, typed = "";
+function openKb() {
+  if (modal) return;
+  modal = "kb"; kSel = 11; typed = query;
+  renderKb(); $("#vkb").classList.add("show");
+}
+function renderKb() {
+  let i = 0;
+  $("#kbin").innerHTML = `<div class="klab">${esc(t("Search"))}</div><div class="kfield">${esc(typed)}<i></i></div>` +
+    KROWS.map(r => `<div class="kr">` + [...r].map(c => `<div class="k${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c)}</div>`).join("") + `</div>`).join("") +
+    `<div class="kr">` + ["⌫", "space", "OK"].map(c => `<div class="k w${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c === "space" ? t("space") : c)}</div>`).join("") + `</div>`;
+}
+function kbType(c) {
+  if (c === "⌫") typed = typed.slice(0, -1);
+  else if (c === "OK") { closeModal(); zone = "grid"; markFocus(); return; }
+  else if (c === "space") typed += " ";
+  else if (typed.length < 32) typed += c;
+  query = typed.toLowerCase().trim(); $("#q").value = typed;
+  applyFilter();
+  if (modal === "kb") renderKb();
+}
+function kbKey(k) {
+  const n = KEYS9.length;
+  if (k === "LEFT") kSel = Math.max(0, kSel - 1);
+  else if (k === "RIGHT") kSel = Math.min(n - 1, kSel + 1);
+  else if (k === "DOWN") kSel = kSel < 30 ? kSel + 10 : kSel < 40 ? 40 + Math.min(2, Math.floor((kSel - 30) / 4)) : kSel;
+  else if (k === "UP") kSel = kSel >= 40 ? 30 + (kSel - 40) * 4 : Math.max(0, kSel - 10);
+  else if (k === "A") return kbType(KEYS9[kSel]);
+  else if (k === "X") return kbType("⌫");
+  else if (k === "Y") return kbType("space");
+  else if (k === "B" || k === "SEARCH" || k === "OPTS") { closeModal(); zone = "grid"; markFocus(); return; }
+  renderKb();
+}
+$("#kbin").addEventListener("click", e => {
+  e.stopPropagation(); if (performance.now() < padUntil) return;
+  const k = e.target.closest("[data-kk]"); if (!k) return; kSel = +k.dataset.kk; kbType(KEYS9[kSel]);
+});
+$("#vkb").addEventListener("click", e => { if (e.target === $("#vkb")) { closeModal(); zone = "grid"; markFocus(); } });
+$("#q").addEventListener("click", () => { if (performance.now() >= padUntil) openKb(); });
+
 function closeModal() {
   document.querySelectorAll(".veil.show").forEach(e => e.classList.remove("show"));
   document.activeElement && document.activeElement.blur();
@@ -1119,12 +1494,17 @@ async function openLutris() {
   catch (e) { toast(t("Could not start")); }
 }
 
-function focusSearch() { const q = $("#q"); q.focus(); q.select(); }
+function focusSearch() { openKb(); }
 $("#q").addEventListener("input", e => { query = e.target.value.toLowerCase().trim(); applyFilter(); });
 
 /* ---------- one place for every button ---------- */
 function act(k) {
   if (modal === "power") { powerKey(k); return; }
+  if (modal === "log") { if (k === "A" || k === "B") closeLog(); else if (k === "UP" || k === "DOWN") $("#logtext").scrollBy(0, k === "UP" ? -120 : 120); return; }
+  if (modal === "zoom") { zoomKey(k); return; }
+  if (modal === "opts") { optsKey(k); return; }
+  if (modal === "fail") { if (k === "A") openLog(failId); else if (k === "B") closeModal(); return; }
+  if (modal === "kb") { kbKey(k); return; }
   if (modal === "launch" || modal === "test") return;
   if (modal === "update") {
     if (k === "A") doUpdate(); else if (k === "B") closeModal();
@@ -1148,7 +1528,9 @@ function act(k) {
     case "VIEW": setView(nextOf(VIEW_ROWS, viewMode)); return;
     case "R1": setCat(cat + 1); break;
     case "X": openInstall(); break;
-    case "Y": focusSearch(); break;
+    case "Y": if (zone === "grid" || zone === "detail") { openZoom(); return; } break;
+    case "SEARCH": openKb(); return;
+    case "OPTS": if (zone === "grid" || zone === "detail") { openOpts(); return; } break;
   }
   if (zone === "detail") {   /* the buttons in the info bar: Open folder, and Update when there is a newer version */
     const db = detailButtons();
@@ -1204,7 +1586,8 @@ function act(k) {
 /* keyboard, and the keys glyph-padmouse makes from the D-pad and Start */
 let padUntil = 0;  // right after a Gamepad API button, ignore the same press arriving as key or click
 const KEYS = {ArrowLeft:"LEFT",ArrowRight:"RIGHT",ArrowUp:"UP",ArrowDown:"DOWN",Enter:"A",Escape:"B",
-  PageUp:"L1",PageDown:"R1","[":"L2","]":"R2",Home:"L2",End:"R2",x:"X",X:"X",y:"Y",Y:"Y",q:"QUICK",Q:"QUICK","/":"Y",v:"VIEW",V:"VIEW",F5:"RELOAD"};
+  PageUp:"L1",PageDown:"R1","[":"L2","]":"R2",Home:"L2",End:"R2",x:"X",X:"X",y:"Y",Y:"Y",q:"QUICK",Q:"QUICK","/":"SEARCH",s:"SEARCH",S:"SEARCH",
+  o:"OPTS",O:"OPTS",l:"L1",L:"L1",r:"R1",R:"R1",v:"VIEW",V:"VIEW",F5:"RELOAD"};
 addEventListener("keydown", e => {
   if (modal === "test") {
     e.preventDefault();
@@ -1212,7 +1595,9 @@ addEventListener("keydown", e => {
     if (["Enter","Escape"].includes(e.key)) closeModal(); else drawTest(null);
     return;
   }
-  const inField = e.target.tagName === "INPUT";
+  if (modal === "kb" && e.key.length === 1 && !e.ctrlKey && !e.altKey) { e.preventDefault(); kbType(e.key.toLowerCase()); return; }
+  if (modal === "kb" && e.key === "Backspace") { e.preventDefault(); kbType("⌫"); return; }
+  const inField = e.target.tagName === "INPUT" && !e.target.readOnly;
   let k = KEYS[e.key];
   if (inField && !["Enter","Escape","ArrowDown","ArrowUp"].includes(e.key)) return;
   if (inField && e.key === "ArrowUp") return;
@@ -1393,13 +1778,13 @@ function poll(now) {
     const b = i => !!(p.buttons[i] && p.buttons[i].pressed);
     const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
     const s = {LEFT:b(LEFT) || ax < -.6, RIGHT:b(RIGHT) || ax > .6, UP:b(UP) || ay < -.6, DOWN:b(DOWN) || ay > .6,
-      A:b(PAD.A) || b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1), L2:b(L2), R2:b(R2), QUICK:b(11)};
+      A:b(PAD.A), OPTS:b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1), L2:b(L2), R2:b(R2), QUICK:b(11)};
     if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; requestAnimationFrame(poll); return; }
     /* Select alone: the other view. Select + a button belongs to glyph-padmouse (Select+X: handheld mode,
        Select+Y: keyboard, Select+Start: mouse), so while Select is down nothing else happens here. */
     const selNow = b(SELECT);
     if (selNow) { if (!selHeld) selOther = false; if (Object.keys(s).some(k => s[k])) selOther = true; }
-    else if (selHeld && !selOther) act("VIEW");
+    else if (selHeld && !selOther) act("SEARCH");
     selHeld = selNow;
     for (const k in s) {
       if (selNow) { held[k] = s[k]; continue; }
