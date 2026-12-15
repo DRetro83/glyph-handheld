@@ -70,6 +70,9 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 /* Arcade's own quick menu: a drawer from the right, its tab moves with it (Glyph's quick settings stay on Select+A) */
 .drawer.right{left:auto;right:0;transform:translateX(360px)}
 .drawer.right.open{transform:none}
+/* closed, the drawer is still a strip at the right edge: only its tab and panel take touches (the power tab lies under it) */
+.drawer.right{pointer-events:none}
+.drawer.right>*{pointer-events:auto}
 .drawer.right .side{width:360px;border-right:0;border-left:1px solid var(--lo)}
 .drawer.right.open .side{box-shadow:-6px 0 0 rgba(0,0,0,.55)}
 .handle.rq{border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
