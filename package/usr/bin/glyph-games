@@ -703,6 +703,84 @@ def battery():
 
 
 # ---------- the service ----------
+# ---------------------------------------------------------------- the quick menu
+# The same Debian tools as Glyph's own quick settings (glyph-panel): wpctl, brightnessctl,
+# nmcli, bluetoothctl, powerprofilesctl; the battery from /sys.
+def _out(cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _ok(cmd):
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=8).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+MODES = ("power-saver", "balanced", "performance")
+
+
+def quick_state():
+    st = {}
+    v = _out(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+    m = re.search(r"Volume:\s*([\d.]+)", v)
+    st["vol"] = min(100, round(float(m.group(1)) * 100)) if m else None
+    st["mute"] = "MUTED" in v
+    b = _out(["brightnessctl", "-m"]).strip().split("\n")[0].split(",")
+    st["bright"] = int(b[3].rstrip("%")) if len(b) > 3 and b[3].rstrip("%").isdigit() else None
+    radio = _out(["nmcli", "-t", "-f", "WIFI", "radio"]).strip()
+    name = ""
+    for line in _out(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"]).splitlines():
+        n, _, typ = line.rpartition(":")
+        if typ == "802-11-wireless":
+            name = n.replace("\\:", ":")
+            break
+    st["wifi"] = {"on": radio == "enabled", "name": name} if radio else None
+    show = _out(["bluetoothctl", "show"])
+    if show.strip():
+        con = [l.split(" ", 2)[2] for l in _out(["bluetoothctl", "devices", "Connected"]).splitlines()
+               if l.startswith("Device ") and l.count(" ") >= 2]
+        st["bt"] = {"on": "Powered: yes" in show, "name": con[0] if con else ""}
+    else:
+        st["bt"] = None
+    st["bat"] = None
+    charger = False
+    for ps in Path("/sys/class/power_supply").glob("*"):
+        try:
+            typ = (ps / "type").read_text().strip()
+            if typ == "Battery" and st["bat"] is None:
+                st["bat"] = {"pct": int((ps / "capacity").read_text().strip()),
+                             "charging": (ps / "status").read_text().strip() in ("Charging", "Full")}
+            elif typ != "Battery" and (ps / "online").read_text().strip() == "1":
+                charger = True
+        except (OSError, ValueError):
+            pass
+    if st["bat"] and charger:
+        st["bat"]["charging"] = True
+    mode = _out(["powerprofilesctl", "get"]).strip()
+    st["power"] = mode if mode in MODES else None
+    return st
+
+
+def quick_set(what, v):
+    if what == "vol" and type(v) is int and 0 <= v <= 100:
+        _ok(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
+        return _ok(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{v / 100:.2f}"]) or True
+    if what == "bright" and type(v) is int and 5 <= v <= 100:
+        return _ok(["brightnessctl", "-q", "set", f"{v}%"]) or True
+    if what == "wifi" and type(v) is bool:
+        return _ok(["nmcli", "radio", "wifi", "on" if v else "off"]) or True
+    if what == "bt" and type(v) is bool:
+        return _ok(["bluetoothctl", "power", "on" if v else "off"]) or True
+    if what == "power" and v in MODES:
+        return _ok(["powerprofilesctl", "set", v]) or True
+    return False
+
+
 def page():
     for d in PAGE_DIRS:
         f = d / "index.html"
@@ -753,6 +831,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404, {"error": "no picture"})
         if self.headers.get("X-Glyph-Key") != self.token:
             return self.reply(403, {"error": "key"})
+        if path == "/api/quick":
+            return self.reply(200, quick_state())
         if path == "/api/info":
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
                                     "view": get_setting("view"), "sort": get_setting("sort"),
@@ -826,6 +906,12 @@ class Handler(BaseHTTPRequestHandler):
             cmd = "glyph-handheld-update; echo; read -p 'Enter: close ' x"
             ok = bool(which("foot")) and run_detached([which("foot"), "-T", "Glyph handheld", "sh", "-c", cmd])
             return self.reply(200, {"ok": ok})
+        if path == "/api/quick":   # Arcade's quick menu: change one thing, answer with all of it
+            what, v = data.get("what"), data.get("value")
+            ok = quick_set(what, v)
+            if not ok:
+                return self.reply(400, {"error": "quick"})
+            return self.reply(200, quick_state())
         if path == "/api/panel":   # the tabs on the right: Glyph's own quick menu or power menu
             what = data.get("which")
             if what not in ("quick", "power"):
