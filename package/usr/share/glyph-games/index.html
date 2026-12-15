@@ -65,6 +65,7 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 .handle.pw{top:auto;bottom:12px;height:36px}
 .handle.pw>span{writing-mode:horizontal-tb;padding:3px 4px;letter-spacing:0;font-size:calc(16px * var(--fs))}
 .handle.nudge>span{animation:nudge .45s}
+.handle{touch-action:none;user-select:none;-webkit-user-select:none}
 @keyframes nudge{30%{filter:brightness(1.7)}}
 .scrim{position:absolute;inset:0;z-index:15;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
 .scrim.show{opacity:1;pointer-events:auto}
@@ -1010,20 +1011,29 @@ $("#grid").addEventListener("click", e => {
 /* tabs at the edges: swipe in from the edge, or tap twice, to open (a stray touch opens nothing);
    one tap closes the Menu. The quick menu and the power menu are Glyph's own (glyph-panel): they close themselves */
 function tabGesture(el, dir, isOpen, open, close) {
-  let x0 = null, last = 0;
-  el.addEventListener("pointerdown", e => { x0 = e.clientX; try { el.setPointerCapture(e.pointerId); } catch (_) {} });
-  el.addEventListener("pointercancel", () => { x0 = null; });
-  el.addEventListener("pointerup", e => {
+  // a finger: touch events (WebKit took a swipe over as scrolling and cancelled the pointer); a mouse: pointer events
+  let x0 = null, last = 0, touchUntil = 0;
+  const done = x => {
     if (x0 === null) return;
-    const d = (e.clientX - x0) * dir; x0 = null;
+    const d = (x - x0) * dir; x0 = null;
     if (performance.now() < padUntil) return;
-    if (d > 25) { if (!isOpen()) open(); return; }
-    if (d < -25) { if (isOpen()) close(); return; }
+    if (d > 20) { if (!isOpen()) open(); return; }
+    if (d < -20) { if (isOpen()) close(); return; }
     if (isOpen()) { close(); return; }
     const now = performance.now();
     if (now - last < 450) { last = 0; open(); return; }
     last = now; el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge");
+  };
+  el.addEventListener("touchstart", e => { touchUntil = performance.now() + 800; x0 = e.touches[0].clientX; }, {passive: true});
+  el.addEventListener("touchmove", e => { e.preventDefault(); }, {passive: false});
+  el.addEventListener("touchend", e => { touchUntil = performance.now() + 800; e.preventDefault(); done(e.changedTouches[0].clientX); }, {passive: false});
+  el.addEventListener("touchcancel", () => { x0 = null; });
+  el.addEventListener("pointerdown", e => {
+    if (e.pointerType === "touch" || performance.now() < touchUntil) return;
+    x0 = e.clientX; try { el.setPointerCapture(e.pointerId); } catch (_) {}
   });
+  el.addEventListener("pointercancel", e => { if (e.pointerType !== "touch") x0 = null; });
+  el.addEventListener("pointerup", e => { if (e.pointerType === "touch" || performance.now() < touchUntil) return; done(e.clientX); });
   el.addEventListener("click", e => e.stopPropagation());
 }
 tabGesture($("#handle"), 1, () => zone === "side", () => act("L1"), () => { zone = "grid"; markFocus(); });
