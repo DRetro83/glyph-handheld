@@ -348,6 +348,13 @@ body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * va
   </div>
 </div>
 <!-- testing the buttons: what this page receives, for setting it up on a new handheld -->
+<div class="veil" id="vpower">
+  <div class="win" style="width:min(440px,90vw)">
+    <div class="titlebar"><span class="tlabel" data-t="Power">Power</span><span class="tfill"></span></div>
+    <div class="mbody" id="pbody"></div>
+  </div>
+</div>
+
 <div class="veil" id="vtest">
   <div class="win" style="width:min(640px,94vw)">
     <div class="titlebar"><span class="tlabel" data-t="Test buttons">Test buttons</span><span class="tfill"></span></div>
@@ -420,7 +427,8 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Quick menu","Sound and screen","Volume","Brightness","Connections","Wifi","Bluetooth","Battery","System",
+const STRINGS = ["Sleep","Restart","Switch off","To the desktop","Cancel","screen off, wake with a key","start again",
+  "shut down","Arcade to the background","Again to confirm","Quick menu","Sound and screen","Volume","Brightness","Connections","Wifi","Bluetooth","Battery","System",
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
@@ -893,6 +901,42 @@ function openInstall() {
   f.value = "";
   setTimeout(() => f.focus(), 30);  // glyph-osk comes up by itself in a text field
 }
+/* ---------- Arcade's own power menu (the small tab on the right): sleep, restart, off, to the desktop ---------- */
+const PROWS = [["sleep", "Sleep", "screen off, wake with a key"], ["restart", "Restart", "start again"],
+  ["off", "Switch off", "shut down"], ["desktop", "To the desktop", "Arcade to the background"], ["cancel", "Cancel", "B"]];
+let pSel = 0, pArmed = null;
+function openPower() {
+  if (modal) return;
+  modal = "power"; pSel = 0; pArmed = null; renderPower();
+  $("#vpower").classList.add("show");
+}
+function renderPower() {
+  $("#pbody").innerHTML = `<div class="box">` + PROWS.map(([k, label, hint], i) =>
+    `<button class="brow${i === pSel ? " cur" : ""}" data-p="${i}"><span>${esc(t(label))}</span>` +
+    `<span class="c">${esc(pArmed === k ? t("Again to confirm") : t(hint))}</span></button>`).join("") + `</div>`;
+}
+function powerKey(k) {
+  if (k === "UP") pSel = Math.max(0, pSel - 1);
+  else if (k === "DOWN") pSel = Math.min(PROWS.length - 1, pSel + 1);
+  else if (k === "B") return closeModal();
+  else if (k === "A") {
+    const what = PROWS[pSel][0];
+    if (what === "cancel") return closeModal();
+    if ((what === "restart" || what === "off") && pArmed !== what) { pArmed = what; return renderPower(); }
+    closeModal();
+    if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+    return api("power", {what}).catch(() => toast(t("Could not start")));
+  }
+  if (k === "UP" || k === "DOWN") pArmed = null;
+  renderPower();
+}
+$("#pbody").addEventListener("click", e => {
+  e.stopPropagation();
+  if (performance.now() < padUntil) return;
+  const r = e.target.closest("[data-p]"); if (!r) return;
+  pSel = +r.dataset.p; powerKey("A");
+});
+$("#vpower").addEventListener("click", e => { if (e.target === $("#vpower")) closeModal(); });
 function closeModal() {
   document.querySelectorAll(".veil.show").forEach(e => e.classList.remove("show"));
   document.activeElement && document.activeElement.blur();
@@ -926,6 +970,7 @@ $("#q").addEventListener("input", e => { query = e.target.value.toLowerCase().tr
 
 /* ---------- one place for every button ---------- */
 function act(k) {
+  if (modal === "power") { powerKey(k); return; }
   if (modal === "launch" || modal === "test") return;
   if (modal === "update") {
     if (k === "A") doUpdate(); else if (k === "B") closeModal();
@@ -1088,7 +1133,7 @@ function quickKey(k) {
     if (it === "bt" && QS.bt) return setQuick("bt", !QS.bt.on);
     if (it === "power" && QS.power) { const i = MODES.indexOf(QS.power); return setQuick("power", MODES[(i + d + 3) % 3]); }
     if (k === "A" && it === "update") { zone = "grid"; markFocus(); return updateHandheld(); }
-    if (k === "A" && it === "off") { zone = "grid"; markFocus(); return api("panel", {which: "power"}).catch(() => {}); }
+    if (k === "A" && it === "off") { zone = "grid"; markFocus(); return openPower(); }
   }
   renderQuick();
 }
@@ -1156,7 +1201,7 @@ document.addEventListener("touchend", touchEnd, {capture: true, passive: false})
 document.addEventListener("touchcancel", touchEnd, {capture: true});
 tabGesture($("#handle"), 1, () => zone === "side", () => act("L1"), () => { zone = "grid"; markFocus(); });
 tabGesture($("#hquick"), -1, () => zone === "quick", () => act("QUICK"), () => { zone = "grid"; markFocus(); });
-tabGesture($("#hpower"), -1, () => false, () => api("panel", {which: "power"}).catch(() => {}), () => {});
+tabGesture($("#hpower"), -1, () => modal === "power", openPower, closeModal);
 $("#scrim").addEventListener("click", () => { zone = "grid"; markFocus(); });
 $("#side").addEventListener("click", e => {
   if (performance.now() < padUntil) return;
