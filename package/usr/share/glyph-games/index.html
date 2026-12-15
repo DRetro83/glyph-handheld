@@ -56,7 +56,7 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
   padding:10px 2px;background:var(--panel);border:1px solid var(--lo);color:var(--text);
   font-size:calc(14px * var(--fs));line-height:1.2;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
 .handle.focus>span,.handle:active>span{border-color:var(--amber)}
-/* the tabs on the right, like the Menu tab: Glyph's quick menu, and a small one for the power menu
+/* the tabs on the right, like the Menu tab: Glyph's quick settings (SETTINGS on the taskbar), and a small one for the power menu
    (all three: swipe in from the edge, or tap twice, to open; one tap closes the Menu) */
 .handle.rt{position:absolute;right:0;top:var(--handle-top,200px);margin:0;z-index:12;
   border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
@@ -240,7 +240,7 @@ body.compact .detail .letter.big{width:52px;height:52px;font-size:calc(26px * va
       <button class="handle" id="handle"><span><span data-t="Menu">Menu</span></span></button>
     </div>
     <div class="scrim" id="scrim"></div>
-    <button class="handle rt" id="hquick"><span><span data-t="Quick menu">Quick menu</span></span></button>
+    <button class="handle rt" id="hquick"><span><span data-t="Settings">Settings</span></span></button>
     <button class="handle rt pw" id="hpower" aria-label="Power" title="Power"><span>&#x23FB;</span></button>
     <section class="pane">
       <div class="phead">
@@ -474,7 +474,7 @@ function buildCats() {
 const VIEW_ROWS = [["letters","Letters"],["lutris","Lutris pictures"]];
 const KEY_LINES = [["A · Start","Play game"],["B","Back"],["X","Install a game"],["Y","Search"],["L1","Menu"],["R1","Category"],
   ["L2 · R2","Previous or next letter"],["Select","View"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
-  ["Select + A","Quick menu"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
+  ["Select + A","Quick settings"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
 const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"]];
 const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time"],["year","Year"]];
 
