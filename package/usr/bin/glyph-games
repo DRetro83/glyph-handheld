@@ -826,6 +826,12 @@ class Handler(BaseHTTPRequestHandler):
             cmd = "glyph-handheld-update; echo; read -p 'Enter: close ' x"
             ok = bool(which("foot")) and run_detached([which("foot"), "-T", "Glyph handheld", "sh", "-c", cmd])
             return self.reply(200, {"ok": ok})
+        if path == "/api/panel":   # the tabs on the right: Glyph's own quick menu or power menu
+            what = data.get("which")
+            if what not in ("quick", "power"):
+                return self.reply(400, {"error": "panel"})
+            gp = which("glyph-panel")
+            return self.reply(200, {"ok": bool(gp) and run_detached([gp, what])})
         if path == "/api/lutris":
             return self.reply(200, {"ok": run_lutris()})
         if path == "/api/steam":   # Glyph handheld's Steam (Valve's ARM64 client), for the gamepad
