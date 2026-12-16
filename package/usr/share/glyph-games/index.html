@@ -278,6 +278,15 @@ body.shelf .search{max-width:240px;height:28px}
 #shelf .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
 body.shelf .detail{margin:0 48px 14px;padding:12px 14px;background:var(--win);border:1px solid var(--hi)}
 body.shelf #dletter{display:none}
+/* the info bar keeps one height for every game: tags on one line, the rest cut off */
+body.shelf .detail{height:calc(78px * var(--fs));box-sizing:border-box;overflow:hidden}
+body.shelf .dmain{flex:1;min-width:0}
+body.shelf .dtags{flex-wrap:nowrap;overflow:hidden}
+body.shelf .dtags>*{flex:none;white-space:nowrap}
+body.shelf .detail .dbtn,body.shelf .detail .hint{white-space:nowrap;flex:none}
+/* as the design: the name, one line of info, Play (and Update when there is one); the rest is in the large cover's INFO */
+body.shelf #dfolder,body.shelf .detail .stat,body.shelf .dhints .hint:not([data-k="A"]){display:none}
+body.shelf .dname{font-size:calc(20px * var(--fs))}
 /* ---- scrollbars in the Arcade look ---- */
 *{scrollbar-width:thin;scrollbar-color:var(--tan) var(--lo)}
 ::-webkit-scrollbar{width:10px;height:10px}
