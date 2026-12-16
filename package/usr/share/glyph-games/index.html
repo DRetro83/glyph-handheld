@@ -464,7 +464,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
     <button class="hint" data-k="OPTS"><i>START</i><span data-t="Options">Options</span></button>
     <button class="hint" data-k="L1"><i>L1</i><span data-t="Menu">Menu</span></button>
     <button class="hint" data-k="R1"><i>R1</i><span data-t="Category">Category</span></button>
-    <button class="hint" data-k="SEARCH"><i>SELECT</i><span data-t="Search">Search</span></button>
+    <button class="hint" data-k="SEARCH"><i>SELECT+Y</i><span data-t="Search">Search</span></button>
     <button class="hint" data-k="R2"><i>L2 R2</i><span>A–Z</span></button>
   </div>
 </div>
@@ -641,7 +641,7 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Installed only","On","Off","Not installed","Lutris opens to install %s",
+const STRINGS = ["Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
   "Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one.","Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
@@ -742,9 +742,9 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
 /* the menu: rows you move through with the D-pad. Rows on one line (the two tiles,
    the buttons) are also reached with left and right. A heading folds its block in or out. */
 const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
-const BTN_GROUPS = [["In Arcade", [["A","Play"],["B","Back"],["Y","Large cover"],["SELECT","Search"],["START","Options for this game"],
+const BTN_GROUPS = [["In Arcade", [["A","Play"],["B","Back"],["Y","Large cover"],["SELECT+Y","Search (keyboard)"],["START","Options for this game"],
     ["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Install a game"],["L2 · R2","Previous / next letter"]]],
-  ["Always", [["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
+  ["Always", [["SELECT+A","Quick menu"],["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
   ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
 function renderButtons() {
   sideRows = [{kind:"btns", key:"btns"}]; sideSel = 0;
@@ -2053,11 +2053,14 @@ function poll(now) {
       A:b(PAD.A), OPTS:b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1),
       L2:b(L2) || trig("L2"), R2:b(R2) || trig("R2"), QUICK:b(11)};
     if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; requestAnimationFrame(poll); return; }
-    /* Select alone: the other view. Select + a button belongs to glyph-padmouse (Select+X: handheld mode,
-       Select+Y: keyboard, Select+Start: mouse), so while Select is down nothing else happens here. */
+    /* Select + a button, as on the desktop: Select+Y = the keyboard (Arcade's own, to search),
+       Select+A = the quick menu. While Arcade is in front glyph-padmouse leaves these two to Arcade;
+       the rest (Select+Home, Select+Back, Select+Start, Select+X) stay glyph-padmouse's. */
     const selNow = b(SELECT);
-    if (selNow) { if (!selHeld) selOther = false; if (Object.keys(s).some(k => s[k])) selOther = true; }
-    else if (selHeld && !selOther) act("SEARCH");
+    if (selNow) {
+      if (s.Y && !held.Y) act(modal === "kb" ? "B" : "SEARCH");
+      else if (s.A && !held.A) act("QUICK");
+    }
     selHeld = selNow;
     for (const k in s) {
       if (selNow) { held[k] = s[k]; continue; }

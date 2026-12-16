@@ -178,3 +178,4 @@ Off = Uit
 Not installed = Niet geïnstalleerd
 Lutris opens to install %s = Lutris opent om %s te installeren
 Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one. = Uit: ook je Steam- en GOG-spellen die niet geïnstalleerd zijn, donkerder; A opent Lutris om er een te installeren.
+Search (keyboard) = Zoeken (toetsenbord)

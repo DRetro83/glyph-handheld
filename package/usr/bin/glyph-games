@@ -371,13 +371,15 @@ def mouse_rest(why, on):
     the stick moved the pointer next to what Arcade lit up."""
     with _lock:
         (_reasons.add if on else _reasons.discard)(why)
-        padmouse_pause(bool(_reasons))
+        padmouse_pause(bool(_reasons), arcade=_reasons == {"front"})
 
 
-def padmouse_pause(on):
+def padmouse_pause(on, arcade=False):
+    """The pause file: our pid; with "arcade" when only Arcade is in front (no game), so that
+    glyph-padmouse leaves Select+Y (keyboard) and Select+A (quick menu) to Arcade."""
     try:
         if on:
-            PAUSE.write_text(f"{os.getpid()}\n")
+            PAUSE.write_text(f"{os.getpid()}{' arcade' if arcade else ''}\n")
         elif PAUSE.exists() and PAUSE.read_text().split()[:1] == [str(os.getpid())]:
             PAUSE.unlink()
     except OSError:
