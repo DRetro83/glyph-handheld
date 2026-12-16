@@ -1522,10 +1522,17 @@ const KEYS9 = [...KROWS.join(""), "⌫", "space", "OK"];
 let kSel = 11, typed = "";
 function openKb() {
   if (modal) return;
+  $("#kbin").innerHTML = "";   /* drawn fresh once, in the language of now */
   modal = "kb"; kSel = 11; typed = query;
   showVeil("#vkb", renderKb);
 }
 function renderKb() {
+  const keys = $("#kbin").querySelectorAll("[data-kk]");
+  if (keys.length === KEYS9.length) {
+    keys.forEach(k => k.classList.toggle("cur", +k.dataset.kk === kSel));
+    $("#kbin .kfield").innerHTML = `${esc(typed)}<i></i>`;
+    return;
+  }
   let i = 0;
   $("#kbin").innerHTML = `<div class="klab">${esc(t("Search"))}</div><div class="kfield">${esc(typed)}<i></i></div>` +
     KROWS.map(r => `<div class="kr">` + [...r].map(c => `<div class="k${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c)}</div>`).join("") + `</div>`).join("") +
@@ -1936,6 +1943,33 @@ function startDebug() {
 }
 
 /* ---------- the gamepad, through the Gamepad API ---------- */
+/* what each axis is, from what it reads at rest: about 0 = a stick, about -1 or +1 = a trigger
+   (the last such axis is R2, one before it L2); an axis that stays at an end for 2 s turns out
+   to be a trigger too (in case it was held when the pad came) */
+const AXIS_KIND = [], AXIS_REST = [], AXIS_TRIG = {}, AXIS_END = [];
+let axesFor = null;
+function calibrate(p) {
+  const now = performance.now();
+  if (axesFor !== p.id + p.index) {
+    axesFor = p.id + p.index; AXIS_KIND.length = AXIS_REST.length = AXIS_END.length = 0;
+    for (const k in AXIS_TRIG) delete AXIS_TRIG[k];
+  }
+  let changed = false;
+  p.axes.forEach((a, i) => {
+    if (AXIS_KIND[i] === undefined) { AXIS_KIND[i] = Math.abs(a) > .5 ? "trigger" : "stick"; AXIS_REST[i] = Math.abs(a) > .5 ? Math.sign(a) : 0; changed = true; }
+    else if (AXIS_KIND[i] === "stick") {
+      if (Math.abs(a) > .9) { if (!AXIS_END[i]) AXIS_END[i] = now; else if (now - AXIS_END[i] > 2000) { AXIS_KIND[i] = "trigger"; AXIS_REST[i] = Math.sign(a); changed = true; } }
+      else AXIS_END[i] = 0;
+    }
+  });
+  if (changed) {
+    for (const k in AXIS_TRIG) delete AXIS_TRIG[k];
+    const t = AXIS_KIND.map((k, i) => k === "trigger" ? i : -1).filter(i => i >= 0);
+    if (t.length) AXIS_TRIG.R2 = t[t.length - 1];
+    if (t.length > 1) AXIS_TRIG.L2 = t[t.length - 2];
+    dbg("axes: " + AXIS_KIND.map((k, i) => i + "=" + k).join(" ") + " · R2=" + AXIS_TRIG.R2 + " L2=" + AXIS_TRIG.L2);
+  }
+}
 const held = {}, again = {};
 let selHeld = false, selOther = false;
 /* only while a controller is there and Arcade is in front: no drawing 60 times a second for nothing */
@@ -1950,9 +1984,15 @@ function poll(now) {
   const p = pads[0];
   if (p) {
     const b = i => !!(p.buttons[i] && p.buttons[i].pressed);
-    const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+    /* An axis that rests at -1 or +1 is a trigger, not a stick (on the RP6, WebKit puts R2 at
+       axes[1], where the left stick's up/down should be: it read "up" all the time). */
+    calibrate(p);
+    const stick = i => AXIS_KIND[i] === "stick" ? (p.axes[i] || 0) : 0;
+    const ax = stick(0), ay = stick(1);
+    const trig = name => AXIS_TRIG[name] !== undefined && (p.axes[AXIS_TRIG[name]] || 0) - AXIS_REST[AXIS_TRIG[name]] > 1;
     const s = {LEFT:b(LEFT) || ax < -.6, RIGHT:b(RIGHT) || ax > .6, UP:b(UP) || ay < -.6, DOWN:b(DOWN) || ay > .6,
-      A:b(PAD.A), OPTS:b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1), L2:b(L2), R2:b(R2), QUICK:b(11)};
+      A:b(PAD.A), OPTS:b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1),
+      L2:b(L2) || trig("L2"), R2:b(R2) || trig("R2"), QUICK:b(11)};
     if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; requestAnimationFrame(poll); return; }
     /* Select alone: the other view. Select + a button belongs to glyph-padmouse (Select+X: handheld mode,
        Select+Y: keyboard, Select+Start: mouse), so while Select is down nothing else happens here. */
