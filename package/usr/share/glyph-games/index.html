@@ -1544,8 +1544,20 @@ function kbKey(k) {
   else if (k === "B" || k === "SEARCH" || k === "OPTS") { closeModal(); zone = "grid"; markFocus(); return; }
   renderKb();
 }
+/* a finger on a key types at once: WebKit's click after a tap only came through at the next
+   move of the stick (RP6), so the keyboard reads the touch itself; a mouse still clicks */
+let kbTouchAt = 0;
+$("#kbin").addEventListener("touchstart", e => { e.stopPropagation(); }, {passive:true});
+$("#kbin").addEventListener("touchend", e => {
+  const t = e.changedTouches[0]; if (!t) return;
+  const k = document.elementFromPoint(t.clientX, t.clientY);
+  const key = k && k.closest && k.closest("[data-kk]"); if (!key) return;
+  if (e.cancelable) e.preventDefault();
+  kbTouchAt = performance.now();
+  kSel = +key.dataset.kk; kbType(KEYS9[kSel]);
+}, {passive:false});
 $("#kbin").addEventListener("click", e => {
-  e.stopPropagation(); if (performance.now() < padUntil) return;
+  e.stopPropagation(); if (performance.now() < padUntil || performance.now() < kbTouchAt + 700) return;
   const k = e.target.closest("[data-kk]"); if (!k) return; kSel = +k.dataset.kk; kbType(KEYS9[kSel]);
 });
 $("#vkb").addEventListener("click", e => { if (e.target === $("#vkb")) { closeModal(); zone = "grid"; markFocus(); } });
