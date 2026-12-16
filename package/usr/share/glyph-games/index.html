@@ -727,7 +727,7 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
    the buttons) are also reached with left and right. A heading folds its block in or out. */
 const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
 const BTN_GROUPS = [["In Arcade", [["A","Play"],["B","Back"],["Y","Large cover"],["SELECT","Search"],["START","Options for this game"],
-    ["L1 · R1","Tab before / after"],["L1 · R1 (large cover)","Info / options"],["X","Install a game"],["L2 · R2","Previous / next letter"]]],
+    ["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Install a game"],["L2 · R2","Previous / next letter"]]],
   ["Always", [["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
   ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
 function renderButtons() {
@@ -1921,7 +1921,9 @@ const touchEnd = e => {
 };
 document.addEventListener("touchend", touchEnd, {capture: true, passive: false});
 document.addEventListener("touchcancel", touchEnd, {capture: true});
-tabGesture($("#handle"), 1, () => zone === "side", () => act("L1"), () => { zone = "grid"; markFocus(); });
+/* the left tab opens its panel itself (L1 is the tab before in Covers, so not through act("L1")) */
+tabGesture($("#handle"), 1, () => zone === "side", () => { if (modal) return; zone = "side"; sideSel = viewMode === "shelf" ? 0 : rowOfCat(); markFocus(); },
+  () => { zone = "grid"; markFocus(); });
 tabGesture($("#hquick"), -1, () => zone === "quick", () => act("QUICK"), () => { zone = "grid"; markFocus(); });
 tabGesture($("#hpower"), -1, () => modal === "power", openPower, closeModal);
 tabGesture($("#hsearch"), 1, () => modal === "kb", () => { if (zone !== "grid") { zone = "grid"; markFocus(); } openKb(); }, closeModal);
