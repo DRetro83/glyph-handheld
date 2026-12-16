@@ -336,6 +336,9 @@ body.shelf .search{cursor:pointer}
 .zoomv .handle>span{height:132px;justify-content:center;white-space:nowrap}
 .zoomv[data-zp=info] .handle.zl{left:300px;transition:left .16s ease-out}
 .zoomv[data-zp=opts] .handle.zr{right:360px;transition:right .16s ease-out}
+.zoomv .handle.zb{top:auto;bottom:var(--pw-bottom,12px);transform:none;height:36px;right:0;left:auto}
+.zoomv .handle.zb>span{height:auto;padding:3px 4px}
+.zoomv[data-zp=opts] .handle.zb{right:360px}
 .zback{position:absolute;right:0;bottom:12px;display:grid;place-items:center;width:34px;height:36px;cursor:pointer;z-index:6;
   background:repeating-linear-gradient(to right,var(--title) 0 4px,var(--tanlo) 4px 6px);border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
 .zback span{padding:2px 4px;background:var(--panel);border:1px solid var(--lo);font-size:calc(16px * var(--fs))}
@@ -505,7 +508,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
   <div class="znav r" data-zn="RIGHT">&#9654;</div>
   <button class="handle zl" id="hinfo"><span><span data-t="INFO">INFO</span></span></button>
   <button class="handle rt zr" id="hopts"><span><span data-t="OPTIONS">OPTIONS</span></span></button>
-  <div class="zback" id="zback" title="Back" aria-label="Back"><span>&#8617;</span></div>
+  <button class="handle rt pw zb" id="zback" aria-label="Back" title="Back"><span>&#8617;</span></button>
   <div class="zpan left" id="zinfo"></div>
   <div class="zpan right" id="zopts"></div>
 </div>
@@ -1367,6 +1370,8 @@ $("#vopts").addEventListener("click", e => { if (e.target === $("#vopts")) close
 let zp = null, zpLast = null, zSel = 0;
 function openZoom() {
   if (modal || !view[sel]) return;
+  const pw = $("#hpower").getBoundingClientRect();
+  if (pw.height) $("#vzoom").style.setProperty("--pw-bottom", Math.max(8, innerHeight - pw.bottom) + "px");
   modal = "zoom"; zp = null; zpLast = null; zSel = 0;
   $("#zbig").dataset.s = ""; renderZoom(0);
   $("#vzoom").classList.add("show");
@@ -1448,7 +1453,7 @@ function tabToggle(el, dir, isOpen, open, close) {
 }
 tabToggle($("#hinfo"), 1, () => zp === "info", () => { zp = "info"; renderZoom(0); }, () => { zp = null; renderZoom(0); });
 tabToggle($("#hopts"), -1, () => zp === "opts", () => { zp = "opts"; zSel = 0; renderZoom(0); }, () => { zp = null; renderZoom(0); });
-$("#zback").addEventListener("click", e => { e.stopPropagation(); closeModal(); });
+tabToggle($("#zback"), -1, () => false, closeModal, closeModal);
 $("#vzoom").addEventListener("click", e => {
   if (performance.now() < padUntil || performance.now() < zSwiped + 500) return;
   const n = e.target.closest("[data-zn]"); if (n) return zoomKey(n.dataset.zn);
@@ -1825,9 +1830,22 @@ function tabGesture(el, dir, isOpen, open, close) {
   el.addEventListener("click", e => e.stopPropagation());
 }
 let touchTab = null, touchX = 0, touchUntil = 0;
+/* a touch near a tab counts too: on the handheld a finger often lands just beside the narrow tab
+   (a zone of 44 px around it; only the tabs of what is in front now) */
+function tabNear(x, y) {
+  const list = modal === "zoom" ? ["#hinfo", "#hopts", "#zback"] : modal ? [] :
+    zone === "quick" ? ["#hquick"] : zone === "side" ? ["#handle"] : ["#handle", "#hquick", "#hpower"];
+  for (const id of list) {
+    const el = $(id); if (!el || !el._start) continue;
+    const r = el.getBoundingClientRect(); if (!r.width) continue;
+    if (x > r.left - 44 && x < r.right + 44 && y > r.top - 44 && y < r.bottom + 44) return el;
+  }
+  return null;
+}
 document.addEventListener("touchstart", e => {
   const h = e.target.closest && e.target.closest(".handle");
-  touchTab = h && h._start ? h : null;
+  const t0 = e.touches[0];
+  touchTab = h && h._start ? h : (!e.target.closest || !e.target.closest(".brow,.k,.hint,.znav,.zpan,.side")) && t0 ? tabNear(t0.clientX, t0.clientY) : null;
   if (!touchTab) return;
   touchUntil = performance.now() + 800; touchX = e.touches[0].clientX; touchTab._start(touchX);
 }, {capture: true, passive: true});
