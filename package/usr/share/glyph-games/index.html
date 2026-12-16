@@ -1817,7 +1817,7 @@ function tabGesture(el, dir, isOpen, open, close) {
     if (d < -20) { if (isOpen()) close(); return; }
     if (isOpen()) { close(); return; }
     const now = performance.now();
-    if (now - last < 450) { last = 0; open(); return; }
+    if (now - last < 900) { last = 0; open(); return; }   /* two taps within 0.9 s: on the handheld a tap is slower than with a mouse */
     last = now; el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge");
   };
   el._start = x => { x0 = x; };
