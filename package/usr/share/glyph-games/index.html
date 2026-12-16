@@ -310,8 +310,8 @@ body.shelf .dname{font-size:calc(20px * var(--fs))}
 body.shelf .search{cursor:pointer}
 
 /* ---- the large cover (Y, or tap the middle cover): INFO on the left (L1), OPTIONS on the right (R1) ---- */
-.veil.zoomv{background:rgba(12,11,10,.9);align-content:center;gap:10px}
-.zbig{position:relative;height:min(68vh,506px);aspect-ratio:3/4;overflow:hidden;border:1px solid var(--hi);background:var(--win);
+.veil.zoomv{--zh:min(calc(100vh - 44px),1000px);background:rgba(12,11,10,.96);align-content:center;gap:8px}
+.zbig{position:relative;height:var(--zh);aspect-ratio:3/4;overflow:hidden;border:1px solid var(--hi);background:var(--win);
   outline:2px solid var(--amber);outline-offset:4px;box-shadow:10px 10px 0 var(--lo);animation:zgrow .25s cubic-bezier(.2,.8,.25,1)}
 .zbig.sr{animation:zinr .22s ease-out}.zbig.sl{animation:zinl .22s ease-out}
 @keyframes zgrow{from{transform:scale(.6);opacity:0}}
@@ -323,7 +323,7 @@ body.shelf .search{cursor:pointer}
 .zhints{display:flex;gap:8px;justify-content:center}
 .znav{position:absolute;top:50%;margin-top:-30px;width:44px;height:60px;display:grid;place-items:center;font-size:20px;
   background:var(--panel);border:1px solid var(--hi);box-shadow:3px 3px 0 var(--lo);cursor:pointer;z-index:3}
-.znav.l{left:calc(50% - min(34vh,253px) - 80px)}.znav.r{right:calc(50% - min(34vh,253px) - 80px)}
+.znav.l{left:calc(50% - var(--zh) * .375 - 70px)}.znav.r{right:calc(50% - var(--zh) * .375 - 70px)}
 .zoomv .handle{position:absolute;top:50%;margin:0;transform:translateY(-50%);height:150px;z-index:6}
 .zoomv .handle.zl{left:0}
 .zoomv .handle.zr{right:0;left:auto}
@@ -497,13 +497,6 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
   <div class="znav l" data-zn="LEFT">&#9664;</div>
   <div class="zbig" id="zbig"></div>
   <div class="znav r" data-zn="RIGHT">&#9654;</div>
-  <div class="zname" id="zname"></div>
-  <div class="zhints">
-    <button class="hint go" data-zk="A"><i>A</i><span data-t="Play">Play</span></button>
-    <button class="hint" data-zk="L1"><i>L1</i><span data-t="Info">Info</span></button>
-    <button class="hint" data-zk="R1"><i>R1</i><span data-t="Options">Options</span></button>
-    <button class="hint" data-zk="B"><i>B</i><span data-t="Back">Back</span></button>
-  </div>
   <button class="handle zl" id="hinfo"><span><span data-t="INFO">INFO</span></span></button>
   <button class="handle rt zr" id="hopts"><span><span data-t="OPTIONS">OPTIONS</span></span></button>
   <div class="zback" id="zback" title="Back" aria-label="Back"><span>&#8617;</span></div>
@@ -1362,7 +1355,6 @@ function renderZoom(dir) {
     }
     b.classList.remove("sl", "sr"); void b.offsetWidth; if (dir) b.classList.add(dir > 0 ? "sr" : "sl");
   }
-  $("#zname").textContent = g.name + "  ·  " + (srcShort(g) || runnerName(g.runner)) + (g.playtime ? "  ·  " + hours(g.playtime) : "");
   const z = $("#vzoom"); z.dataset.zp = zp || "";
   const still = zp === zpLast; zpLast = zp;
   $("#zinfo").classList.toggle("still", still); $("#zopts").classList.toggle("still", still);
@@ -1407,8 +1399,27 @@ function zoomKey(k) {
     renderZoom(d);
   }
 }
-tabGesture($("#hinfo"), 1, () => zp === "info", () => { zp = "info"; renderZoom(0); }, () => { zp = null; renderZoom(0); });
-tabGesture($("#hopts"), -1, () => zp === "opts", () => { zp = "opts"; zSel = 0; renderZoom(0); }, () => { zp = null; renderZoom(0); });
+/* on the large cover there is nothing to touch by mistake: one tap on a tab opens or closes it (a swipe works too) */
+function tabToggle(el, dir, isOpen, open, close) {
+  let x0 = null;
+  const done = x => {
+    if (x0 === null) return;
+    const d = (x - x0) * dir; x0 = null;
+    if (d > 20) { if (!isOpen()) open(); return; }
+    if (d < -20) { if (isOpen()) close(); return; }
+    isOpen() ? close() : open();
+  };
+  el._start = x => { x0 = x; };
+  el._done = done;
+  el.addEventListener("pointerdown", e => {
+    if (e.pointerType === "touch" || performance.now() < touchUntil) return;
+    x0 = e.clientX; try { el.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  el.addEventListener("pointerup", e => { if (e.pointerType === "touch" || performance.now() < touchUntil) return; done(e.clientX); });
+  el.addEventListener("click", e => e.stopPropagation());
+}
+tabToggle($("#hinfo"), 1, () => zp === "info", () => { zp = "info"; renderZoom(0); }, () => { zp = null; renderZoom(0); });
+tabToggle($("#hopts"), -1, () => zp === "opts", () => { zp = "opts"; zSel = 0; renderZoom(0); }, () => { zp = null; renderZoom(0); });
 $("#zback").addEventListener("click", e => { e.stopPropagation(); closeModal(); });
 $("#vzoom").addEventListener("click", e => {
   if (performance.now() < padUntil || performance.now() < zSwiped + 500) return;
