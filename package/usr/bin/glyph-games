@@ -471,6 +471,31 @@ def game_log(gid):
         return ""
 
 
+# ---------- the taskbar under the windows while Arcade is open ----------
+# Arcade fills the screen; but when another window comes up (Steam's "Starting game",
+# Lutris) labwc shows the taskbar (waybar, layer "top") over everything again. While
+# Arcade runs, one extra line in Glyph's waybar settings puts the bar on the layer under
+# the windows; it goes again when Arcade closes (like glyph-dock's own line).
+BAR_CFG = CONF / "waybar" / "config.jsonc"
+BAR_ARC = "// glyph-games: Arcade is open, the taskbar under the windows"
+
+
+def bar_under(on):
+    try:
+        t = BAR_CFG.read_text()
+    except OSError:
+        return
+    new = re.sub(r"\n[^\n]*" + re.escape(BAR_ARC), "", t)
+    if on:
+        new = re.sub(r'("layer"\s*:\s*"[^"]*",[^\n]*)', lambda m: m.group(1) + f'\n  "layer": "bottom",   {BAR_ARC}', new, count=1)
+    if new != t:
+        try:
+            BAR_CFG.write_text(new)
+        except OSError:
+            return
+        subprocess.run(["pkill", "-SIGUSR2", "-u", str(os.getuid()), "-x", "waybar"], check=False)
+
+
 def watch_game():
     """Mouse off from the start until the game is over, or until the page is back in front.
     No game after 30 seconds (Lutris asks something first, or it did not start): mouse on again."""
@@ -1080,8 +1105,19 @@ def webkit_window(url):
     view.load_uri(url)
     win.add(view)
     win.connect("destroy", Gtk.main_quit)
+    # the taskbar under the windows while Arcade is open; back when it closes (also on pkill)
+    bar_under(True)
+    try:
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *_: (Gtk.main_quit(), False)[1])
+    except (AttributeError, ImportError):
+        pass
     win.show_all()
-    Gtk.main()
+    try:
+        Gtk.main()
+    finally:
+        bar_under(False)
     return True
 
 
