@@ -311,7 +311,12 @@ body.shelf .drawer{position:fixed;top:0;bottom:0;z-index:30}
 /* the closed left panel lay over the whole left edge (the search tab could not be reached): only its own parts take touches */
 body.shelf .drawer{pointer-events:none}body.shelf .drawer>*{pointer-events:auto}
 body.shelf .scrim{position:fixed;z-index:29}
-body.shelf .drawer:not(.right):not(.open){transform:translateX(-400px)}
+body.shelf .drawer:not(.right):not(.open){transform:translateX(calc(-1 * var(--dx,400px)))}
+/* a closed panel is really gone: its width is fixed (long rows pushed it wider, so a strip of it stayed on
+   screen: on the right it took the taps meant for the power tab, on the left it pushed BUTTONS off the edge),
+   and while closed it takes no touch at all */
+.drawer .side{flex:none;min-width:0;max-width:100vw;box-sizing:border-box;overflow:hidden}
+.drawer:not(.open) .side{visibility:hidden}
 .bline{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:10px;min-height:34px;padding:4px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
 .bline b{display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 5px;background:var(--panel);border:1px solid var(--hi);color:var(--text);font-size:calc(11px * var(--fs));margin:0 4px 2px 0}
 body.shelf #dfolder,body.shelf .detail .stat,body.shelf .dhints .hint:not([data-k="A"]){display:none}
@@ -1788,6 +1793,8 @@ addEventListener("mouseup", e => {
   if (e.button === 3 || e.button === 4) { e.preventDefault(); if (!padBlocks()) act(e.button === 3 ? "L1" : "R1"); }
 });
 function placeHandle() {
+  /* the closed left panel moves exactly as far as its tab stands from its start, so the tab touches the edge */
+  $("#drawer").style.setProperty("--dx", $("#handle").offsetLeft + "px");
   const h = $("#handle"), top = document.body.classList.contains("shelf") ? 0 : $("main").getBoundingClientRect().top;
   document.documentElement.style.setProperty("--handle-top", Math.max(8, innerHeight / 2 - top - h.offsetHeight / 2) + "px");
 }
