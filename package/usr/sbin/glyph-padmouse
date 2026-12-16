@@ -120,6 +120,15 @@ def pause_active():
     except PermissionError:
         return True
 
+def arcade_front():
+    """Arcade is in front (no game): its pause file says "arcade"."""
+    f = pause_file()
+    try:
+        with open(f) as fh:
+            return fh.read().split()[1:2] == ["arcade"]
+    except (OSError, TypeError):
+        return False
+
 def pause_clear():
     f = pause_file()
     try:
@@ -336,6 +345,9 @@ def do_press(act):
         else:
             center_pointer()
         print("glyph-padmouse:", "on" if on else "off", flush=True)
+        return None
+    # Arcade in front: Select+Y and Select+A are Arcade's own (its keyboard, its quick menu)
+    if act in ("quick", "osk") and paused and arcade_front():
         return None
     # these work while a game runs, as before
     if act == "quick":
