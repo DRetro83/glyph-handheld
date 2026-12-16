@@ -1262,8 +1262,8 @@ const BOOT_NAMES = {off:"Desktop", always:"Arcade", handheld:"Arcade in handheld
 let pSel = 0, pArmed = null;
 function openPower() {
   if (modal) return;
-  modal = "power"; pSel = 0; pArmed = null; renderPower();
-  $("#vpower").classList.add("show");
+  modal = "power"; pSel = 0; pArmed = null;
+  showVeil("#vpower", renderPower);
 }
 function renderPower() {
   $("#pbody").innerHTML = `<div class="box">` + PROWS.map(([k, label, hint], i) =>
@@ -1333,8 +1333,8 @@ function doOpt(g, it, d) {
 let oSel = 0;
 function openOpts() {
   if (modal || !view[sel]) return;
-  modal = "opts"; oSel = 0; renderOpts();
-  $("#vopts").classList.add("show");
+  modal = "opts"; oSel = 0;
+  showVeil("#vopts", renderOpts);
 }
 function optRows(g) { return [["play", "Play", "A"], ...gameOpts(g), ["cancel", "Cancel", "B"]]; }
 function renderOpts() {
@@ -1373,8 +1373,8 @@ function openZoom() {
   const pw = $("#hpower").getBoundingClientRect();
   if (pw.height) $("#vzoom").style.setProperty("--pw-bottom", Math.max(8, innerHeight - pw.bottom) + "px");
   modal = "zoom"; zp = null; zpLast = null; zSel = 0;
-  $("#zbig").dataset.s = ""; renderZoom(0);
-  $("#vzoom").classList.add("show");
+  $("#zbig").dataset.s = "";
+  showVeil("#vzoom", () => { zpLast = zp; renderZoom(0); });
 }
 function renderZoom(dir) {
   const g = view[sel]; if (!g) return closeModal();
@@ -1515,7 +1515,7 @@ let kSel = 11, typed = "";
 function openKb() {
   if (modal) return;
   modal = "kb"; kSel = 11; typed = query;
-  renderKb(); $("#vkb").classList.add("show");
+  showVeil("#vkb", renderKb);
 }
 function renderKb() {
   let i = 0;
@@ -1563,6 +1563,17 @@ $("#kbin").addEventListener("click", e => {
 $("#vkb").addEventListener("click", e => { if (e.target === $("#vkb")) { closeModal(); zone = "grid"; markFocus(); } });
 $("#q").addEventListener("click", () => { if (performance.now() >= padUntil) openKb(); });
 
+/* Show a window, then draw it again once it is on screen: what was drawn while it was hidden
+   did not take a touch on the RP6 until the next redraw (a move of the stick) */
+function showVeil(id, draw) {
+  draw(); $(id).classList.add("show");
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const v = $(id); if (!v.classList.contains("show")) return;
+    draw();
+    v.style.transform = "translateZ(0)";   /* and the whole window once more (its tabs too) */
+    requestAnimationFrame(() => { v.style.transform = ""; });
+  }));
+}
 function closeModal() {
   document.querySelectorAll(".veil.show").forEach(e => e.classList.remove("show"));
   document.activeElement && document.activeElement.blur();
