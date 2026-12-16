@@ -628,7 +628,7 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
+const STRINGS = ["Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
   "View log","Add to favourites","Remove from favourites","Automatic","Could not save","This one is a favourite in Lutris itself",
@@ -1528,7 +1528,7 @@ $("#vfail").addEventListener("click", e => { if (e.target === $("#vfail")) close
 
 /* ---------- the on-screen keyboard: search, with @ and ~ ---------- */
 const KROWS = ["1234567890", "qwertyuiop", "asdfghjkl@", "zxcvbnm.-~"];
-const KEYS9 = [...KROWS.join(""), "⌫", "space", "OK"];
+const KEYS9 = [...KROWS.join(""), "⌫", "clear", "space", "OK"];
 let kSel = 11, typed = "";
 function openKb() {
   if (modal) return;
@@ -1546,10 +1546,11 @@ function renderKb() {
   let i = 0;
   $("#kbin").innerHTML = `<div class="klab">${esc(t("Search"))}</div><div class="kfield">${esc(typed)}<i></i></div>` +
     KROWS.map(r => `<div class="kr">` + [...r].map(c => `<div class="k${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c)}</div>`).join("") + `</div>`).join("") +
-    `<div class="kr">` + ["⌫", "space", "OK"].map(c => `<div class="k w${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c === "space" ? t("space") : c)}</div>`).join("") + `</div>`;
+    `<div class="kr">` + ["⌫", "clear", "space", "OK"].map(c => `<div class="k w${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c === "space" ? t("space") : c === "clear" ? t("Clear") : c)}</div>`).join("") + `</div>`;
 }
 function kbType(c) {
   if (c === "⌫") typed = typed.slice(0, -1);
+  else if (c === "clear") typed = "";   /* everything at once */
   else if (c === "OK") { closeModal(); zone = "grid"; markFocus(); return; }
   else if (c === "space") typed += " ";
   else if (typed.length < 32) typed += c;
@@ -1561,8 +1562,9 @@ function kbKey(k) {
   const n = KEYS9.length;
   if (k === "LEFT") kSel = Math.max(0, kSel - 1);
   else if (k === "RIGHT") kSel = Math.min(n - 1, kSel + 1);
-  else if (k === "DOWN") kSel = kSel < 30 ? kSel + 10 : kSel < 40 ? 40 + Math.min(2, Math.floor((kSel - 30) / 4)) : kSel;
-  else if (k === "UP") kSel = kSel >= 40 ? 30 + (kSel - 40) * 4 : Math.max(0, kSel - 10);
+  /* the bottom row has 4 wide keys (⌫ clear space OK) under the 10 keys of the row above */
+  else if (k === "DOWN") kSel = kSel < 30 ? kSel + 10 : kSel < 40 ? 40 + Math.min(3, Math.floor((kSel - 30) / 2.5)) : kSel;
+  else if (k === "UP") kSel = kSel >= 40 ? 30 + Math.round((kSel - 40) * 2.5 + 1) : Math.max(0, kSel - 10);
   else if (k === "A") return kbType(KEYS9[kSel]);
   else if (k === "X") return kbType("⌫");
   else if (k === "Y") return kbType("space");

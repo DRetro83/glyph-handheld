@@ -171,3 +171,4 @@ played = gespeeld
 Not played yet = Nog niet gespeeld
 Tab before / after = Tab ervoor / erna
 Info / options = Info / opties
+Clear = Alles wissen
