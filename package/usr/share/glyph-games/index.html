@@ -1957,21 +1957,24 @@ function startDebug() {
 }
 
 /* ---------- the gamepad, through the Gamepad API ---------- */
-/* what each axis is, from what it reads at rest: about 0 = a stick, about -1 or +1 = a trigger
-   (the last such axis is R2, one before it L2); an axis that stays at an end for 2 s turns out
-   to be a trigger too (in case it was held when the pad came) */
-const AXIS_KIND = [], AXIS_REST = [], AXIS_TRIG = {}, AXIS_END = [];
+/* WebKit gives an axis -1 until it has moved once (the RP6's left stick read "up" all the time
+   until you touched it: the keyboard's selection walked to the top and taps were lost). So an
+   axis counts only once it has left its first value; an axis that then stays at an end for 2 s
+   is a trigger, not a stick (the last such axis is R2, one before it L2). */
+const AXIS_KIND = [], AXIS_REST = [], AXIS_TRIG = {}, AXIS_END = [], AXIS_FIRST = [], AXIS_LIVE = [];
 let axesFor = null;
 function calibrate(p) {
   const now = performance.now();
   if (axesFor !== p.id + p.index) {
-    axesFor = p.id + p.index; AXIS_KIND.length = AXIS_REST.length = AXIS_END.length = 0;
+    axesFor = p.id + p.index;
+    for (const l of [AXIS_KIND, AXIS_REST, AXIS_END, AXIS_FIRST, AXIS_LIVE]) l.length = 0;
     for (const k in AXIS_TRIG) delete AXIS_TRIG[k];
   }
   let changed = false;
   p.axes.forEach((a, i) => {
-    if (AXIS_KIND[i] === undefined) { AXIS_KIND[i] = Math.abs(a) > .5 ? "trigger" : "stick"; AXIS_REST[i] = Math.abs(a) > .5 ? Math.sign(a) : 0; changed = true; }
-    else if (AXIS_KIND[i] === "stick") {
+    if (AXIS_FIRST[i] === undefined) { AXIS_FIRST[i] = a; AXIS_KIND[i] = "stick"; AXIS_REST[i] = 0; }
+    if (!AXIS_LIVE[i]) { if (Math.abs(a - AXIS_FIRST[i]) > .05) { AXIS_LIVE[i] = true; dbg("axis " + i + " moves"); } else return; }
+    if (AXIS_KIND[i] === "stick") {
       if (Math.abs(a) > .9) { if (!AXIS_END[i]) AXIS_END[i] = now; else if (now - AXIS_END[i] > 2000) { AXIS_KIND[i] = "trigger"; AXIS_REST[i] = Math.sign(a); changed = true; } }
       else AXIS_END[i] = 0;
     }
@@ -2001,7 +2004,7 @@ function poll(now) {
     /* An axis that rests at -1 or +1 is a trigger, not a stick (on the RP6, WebKit puts R2 at
        axes[1], where the left stick's up/down should be: it read "up" all the time). */
     calibrate(p);
-    const stick = i => AXIS_KIND[i] === "stick" ? (p.axes[i] || 0) : 0;
+    const stick = i => AXIS_KIND[i] === "stick" && AXIS_LIVE[i] ? (p.axes[i] || 0) : 0;
     const ax = stick(0), ay = stick(1);
     const trig = name => AXIS_TRIG[name] !== undefined && (p.axes[AXIS_TRIG[name]] || 0) - AXIS_REST[AXIS_TRIG[name]] > 1;
     const s = {LEFT:b(LEFT) || ax < -.6, RIGHT:b(RIGHT) || ax > .6, UP:b(UP) || ay < -.6, DOWN:b(DOWN) || ay > .6,
