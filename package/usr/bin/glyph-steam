@@ -42,6 +42,8 @@ Big Picture: the gamepad belongs to Steam then.
 
 Lutris finds Steam and its games through the command steam (/usr/games/steam starts this).
 GLYPH_STEAM_ROOT puts Steam elsewhere (for tests).
+Steam's own pages draw without the GPU (-cef-disable-gpu, -cef-disable-gpu-compositing):
+with it they came out green and wrong on the RP6. GLYPH_STEAM_CEF_GPU=1 gives it back.
 """
 import hashlib
 import json
@@ -681,6 +683,11 @@ def start(args, gamepad):
     # Arcade, or glyph-steam alone, still opens the window)
     if not gamepad and any(a.startswith("steam://") for a in args):
         extra = ["-silent"]
+    # Steam's own pages (steamwebhelper, Chromium) drew green and wrong with the GPU on the RP6
+    # (Adreno under emulation): they draw without it. Games are not affected. GLYPH_STEAM_CEF_GPU=1
+    # gives Steam's pages the GPU back.
+    if not os.environ.get("GLYPH_STEAM_CEF_GPU"):
+        extra = extra + ["-cef-disable-gpu", "-cef-disable-gpu-compositing"]
     set_default_proton()
     env = eatmydata(env_for_steam())
     stop = threading.Event()
