@@ -369,16 +369,16 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 .kbp{background:var(--panel);border-top:1px solid var(--lo);box-shadow:0 -6px 0 rgba(0,0,0,.55);animation:kbup .22s}
 .kbp::before{content:"";display:block;height:6px;background:repeating-linear-gradient(to bottom,var(--title) 0 2px,var(--tanlo) 2px 3px);border-bottom:1px solid var(--lo)}
 @keyframes kbup{from{transform:translateY(40px);opacity:0}}
-.kbin{padding:10px 24px 14px;max-width:760px;margin:0 auto}
+.kbin{padding:10px 24px 14px}
 .klab{margin:0 0 4px;font-size:calc(12px * var(--fs));font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--label)}
 .kfield{margin:0 0 12px;background:var(--lo);border:1px solid var(--amber);padding:9px 12px;font-size:calc(17px * var(--fs));min-height:44px}
 .kfield i{display:inline-block;width:9px;height:18px;background:var(--amber);vertical-align:middle;animation:kblink 1s steps(1) infinite}
 @keyframes kblink{50%{opacity:0}}
 .kr{display:flex;gap:6px;justify-content:center;margin-bottom:6px}
-.k{width:62px;height:40px;background:var(--win);border:1px solid var(--hi);display:grid;place-items:center;font-size:calc(17px * var(--fs));cursor:pointer}
-.k.w{width:130px;font-size:calc(13px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.k{flex:1 1 0;height:calc(46px * var(--fs));background:var(--win);border:1px solid var(--hi);display:grid;place-items:center;font-size:calc(17px * var(--fs));cursor:pointer}
+.k.w{flex:2.5 1 0;font-size:calc(13px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
 .k.cur{background:var(--tan);color:var(--tink);font-weight:700;border-color:var(--tan);outline:2px solid var(--amber);outline-offset:1px}
-@media (max-width:760px){.k{width:44px}.k.w{width:96px}}
+.kr:last-child{padding:0 calc((100% - 6px * 9) * .15)}
 /* the buttons, all of them, in the menu */
 .kline{display:flex;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
 .kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
