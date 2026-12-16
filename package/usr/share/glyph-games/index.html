@@ -1010,9 +1010,11 @@ function renderShelf() {
       ? `<div class="empty"><b>${esc(t("Lutris is not installed."))}</b>${esc(t("Install it in Software (Games), or in a terminal:"))}<br><code>sudo apt install lutris</code></div>`
       : `<div class="empty"><b>${esc(t("No games here."))}</b>${esc(t("Press X to install one, or open Lutris."))}</div>`);
     $("#glow").style.backgroundColor = "transparent";
-    showDetail(null); $("#detail").hidden = true;
+    /* the info bar keeps its place (empty, unseen): otherwise the power and search tabs slid down */
+    showDetail(null); $("#detail").style.visibility = "hidden";
     return;
   }
+  $("#detail").style.visibility = "";
   sh.insertAdjacentHTML("beforeend", view.map((g, i) =>
     `<div class="g" data-i="${i}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
     `<small>${esc(srcShort(g) || runnerName(g.runner))}</small>` +
