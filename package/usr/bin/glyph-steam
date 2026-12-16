@@ -6,7 +6,9 @@ is big and updates itself, so it is installed the first time you start it, in yo
 folder (~/.local/share/Steam), without a password. After that Steam keeps itself up to date.
 
   glyph-steam [ARGS...]     start Steam; ARGS (such as steam://rungameid/N from Lutris) go
-                            along. Not installed yet: the installer opens in a terminal.
+                            along. With a steam:// link Steam starts without its window
+                            (-silent): only the game comes on screen. Not installed yet: the
+                            installer opens in a terminal.
   glyph-steam --gamepad     Steam's Big Picture, for the gamepad (Arcade's Steam button)
   glyph-steam install       install or repair: Valve's ARM64 client (public beta, the only
                             channel that has it), checked against the sha256 in Valve's list,
@@ -674,6 +676,11 @@ def start(args, gamepad):
             return install(then_start=True, gamepad=gamepad)
         return open_installer(gamepad)
     extra = ["-gamepadui"] if gamepad else []
+    # a game from Lutris or Arcade (steam://rungameid/N): Steam starts without its window, so
+    # only the game comes on screen and Arcade stays in front until then (Steam's button in
+    # Arcade, or glyph-steam alone, still opens the window)
+    if not gamepad and any(a.startswith("steam://") for a in args):
+        extra = ["-silent"]
     set_default_proton()
     env = eatmydata(env_for_steam())
     stop = threading.Event()
