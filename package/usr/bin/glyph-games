@@ -31,7 +31,8 @@ gets a fresh key every start that each action has to send along.
                          in ~/.config/glyph/glyph.conf
   POST /api/back         the page is in front again after a game: the gamepad mouse may come back
 
-While a game runs, the gamepad mouse of a Glyph handheld (glyph-padmouse) rests:
+While a game runs, and while Arcade itself is in front, the gamepad mouse of a Glyph
+handheld (glyph-padmouse) rests (Arcade reads the gamepad itself):
 glyph-games writes $XDG_RUNTIME_DIR/glyph-padmouse.pause until the game's
 processes (LUTRIS_GAME_UUID) are gone.
   POST /api/tr           {"strings": [...]}  the words in your language (glyph_lang)
@@ -321,6 +322,18 @@ _back = threading.Event()
 _lock = threading.Lock()
 
 
+_reasons = set()   # why the gamepad mouse rests: "game" (one runs), "front" (Arcade's window is in front)
+
+
+def mouse_rest(why, on):
+    """The gamepad mouse rests while a game runs AND while Arcade itself is in front: Arcade reads
+    the gamepad itself, and the mouse's arrow keys came in twice (the D-pad jumped two keys) and
+    the stick moved the pointer next to what Arcade lit up."""
+    with _lock:
+        (_reasons.add if on else _reasons.discard)(why)
+        padmouse_pause(bool(_reasons))
+
+
 def padmouse_pause(on):
     try:
         if on:
@@ -504,7 +517,7 @@ def watch_game():
             return
         _watch["on"] = True
         _back.clear()
-    padmouse_pause(True)
+    mouse_rest("game", True)
     try:
         seen, t0 = False, time.monotonic()
         while not _back.wait(2):
@@ -513,7 +526,7 @@ def watch_game():
             elif seen or time.monotonic() - t0 > 30:
                 break
     finally:
-        padmouse_pause(False)
+        mouse_rest("game", False)
         _watch["on"] = False
 
 
@@ -1105,6 +1118,9 @@ def webkit_window(url):
     view.load_uri(url)
     win.add(view)
     win.connect("destroy", Gtk.main_quit)
+    # the gamepad mouse rests while Arcade is in front (Select+Home to the desktop: it works there)
+    win.connect("focus-in-event", lambda *_: mouse_rest("front", True) or False)
+    win.connect("focus-out-event", lambda *_: mouse_rest("front", False) or False)
     # the taskbar under the windows while Arcade is open; back when it closes (also on pkill)
     bar_under(True)
     try:
