@@ -1119,8 +1119,29 @@ def webkit_window(url):
     win.add(view)
     win.connect("destroy", Gtk.main_quit)
     # the gamepad mouse rests while Arcade is in front (Select+Home to the desktop: it works there)
-    win.connect("focus-in-event", lambda *_: mouse_rest("front", True) or False)
-    win.connect("focus-out-event", lambda *_: mouse_rest("front", False) or False)
+    # A touch on the screen makes the window lose and get the focus for a moment: the mouse woke
+    # and rested again, and each rest moved the pointer to the corner, which broke the touch
+    # (RP6). So the mouse only comes back when Arcade stays out of front for 1.5 s.
+    away = {"t": None}
+
+    def focus_in(*_):
+        if away["t"]:
+            GLib.source_remove(away["t"])
+            away["t"] = None
+        mouse_rest("front", True)
+        return False
+
+    def really_away():
+        away["t"] = None
+        mouse_rest("front", False)
+        return False
+
+    def focus_out(*_):
+        if not away["t"]:
+            away["t"] = GLib.timeout_add(1500, really_away)
+        return False
+    win.connect("focus-in-event", focus_in)
+    win.connect("focus-out-event", focus_out)
     # the taskbar under the windows while Arcade is open; back when it closes (also on pkill)
     bar_under(True)
     try:
