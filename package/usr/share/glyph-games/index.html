@@ -703,8 +703,8 @@ function buildCats() {
   if (games.some(g => g.service !== undefined)) add("src", "s:", count(srcOf), srcName);
   add("run", "r:", count(g => g.runner), runnerName);
   add("plat", "p:", count(g => g.platform), k => k);
-  const i = cats.findIndex(c => c.id === prevId);
-  cat = i >= 0 ? i : 0;
+  const i = cats.findIndex(c => c.id === (prevId || "all"));   /* Arcade starts on All */
+  cat = i >= 0 ? i : Math.max(0, cats.findIndex(c => c.id === "all"));
   renderSide();
 }
 
