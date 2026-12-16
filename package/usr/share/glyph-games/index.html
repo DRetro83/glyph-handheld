@@ -296,6 +296,9 @@ body.shelf .dtags .tag.new{color:var(--amber)}
 body.shelf .dtags .tag.run{color:var(--amber);font-weight:700}
 .tag.tplay{display:none}body.shelf .tag.tplay{display:inline}
 body.shelf .drawer:not(.right) .side{width:400px}
+/* in Covers the side panels are as high as the screen, over the top bar and the info bar (as the design) */
+body.shelf .drawer{position:fixed;top:0;bottom:0;z-index:30}
+body.shelf .scrim{position:fixed;z-index:29}
 body.shelf .drawer:not(.right):not(.open){transform:translateX(-400px)}
 .bline{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:10px;min-height:34px;padding:4px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
 .bline b{display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 5px;background:var(--panel);border:1px solid var(--hi);color:var(--text);font-size:calc(11px * var(--fs));margin:0 4px 2px 0}
@@ -868,7 +871,7 @@ function ago(ts) {
 }
 
 function renderGrid() {
-  if (document.body.classList.contains("shelf") !== (viewMode === "shelf")) { document.body.classList.toggle("shelf", viewMode === "shelf"); renderSide(); }
+  if (document.body.classList.contains("shelf") !== (viewMode === "shelf")) { document.body.classList.toggle("shelf", viewMode === "shelf"); renderSide(); placeHandle(); }
   $("#detail").hidden = false;
   if (viewMode === "shelf") return renderShelf();
   const grid = $("#grid");
@@ -950,7 +953,7 @@ function markFocus() {
   if (detailSel >= db.length) detailSel = Math.max(0, db.length - 1);
   ["dfolder", "dupdate"].forEach(id => $("#" + id).classList.toggle("focus", zone === "detail" && db[detailSel] === $("#" + id)));
   document.querySelectorAll(".srow").forEach(e => e.classList.toggle("focus", zone === "side" && +e.dataset.row === sideSel));
-  if (zone === "side") { const e = document.querySelector(`.srow[data-row="${sideSel}"]`); e && e.scrollIntoView({block:"nearest"}); }
+  if (zone === "side") { const e = document.querySelector(`.srow[data-row="${sideSel}"]`); keepIn(e); }
 }
 
 /* ---------- the covers (view "Covers"): the chosen one big in the middle, the others smaller to the sides ---------- */
@@ -978,7 +981,7 @@ function coverColor(g, img) {   /* the colour of the cover, for the glow behind 
   } catch (e) {}
 }
 function renderShelf() {
-  renderTabs();
+  renderTabs(); unshift();
   const sh = $("#shelf");
   sh.querySelectorAll(".g,.empty").forEach(e => e.remove());
   if (!view.length) {
@@ -1002,8 +1005,22 @@ function sizeShelf() {
   sh.style.setProperty("--ch", ch + "px"); sh.style.setProperty("--cw", cw + "px");
   sh.style.setProperty("--ctop", Math.round((H - ch) / 2 + 8) + "px");
 }
+/* a row into view by scrolling only its own list: scrollIntoView also moved the page sideways
+   (the quick menu is outside the screen while it slides in), and the left tab fell off the screen */
+function keepIn(el) {
+  if (!el) return;
+  let box = el.parentElement;
+  while (box && box !== document.body && !(box.scrollHeight > box.clientHeight && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!box || box === document.body) return;
+  const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+  if (r.top < b.top) box.scrollTop -= b.top - r.top + 4;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 4;
+}
 function unshift() {   /* nothing on the page may stay scrolled: only the covers move */
-  for (const e of [document.scrollingElement, document.body, $("#app"), $(".main"), $(".pane"), $("#shelf")]) if (e && e.scrollTop) e.scrollTop = 0;
+  for (const e of [document.scrollingElement, document.body, $("#app"), $("main"), $(".pane"), $("#shelf"), $("#drawer"), $("#qdrawer")]) {
+    if (e && e.scrollTop) e.scrollTop = 0;
+    if (e && e.scrollLeft) e.scrollLeft = 0;
+  }
 }
 function drawShelf() {
   unshift();
@@ -1682,7 +1699,7 @@ addEventListener("mouseup", e => {
   if (e.button === 3 || e.button === 4) { e.preventDefault(); if (performance.now() >= padUntil) act(e.button === 3 ? "L1" : "R1"); }
 });
 function placeHandle() {
-  const h = $("#handle"), top = $("main").getBoundingClientRect().top;
+  const h = $("#handle"), top = document.body.classList.contains("shelf") ? 0 : $("main").getBoundingClientRect().top;
   document.documentElement.style.setProperty("--handle-top", Math.max(8, innerHeight / 2 - top - h.offsetHeight / 2) + "px");
 }
 addEventListener("resize", placeHandle);
@@ -1742,7 +1759,7 @@ function renderQuick() {
        (PKG ? `<div class="qhelp">Glyph handheld ${esc(PKG)}</div>` : "") + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
   $("#qside").innerHTML = h;
-  const cur = zone === "quick" && $("#qside .brow.cur"); cur && cur.scrollIntoView({block:"nearest"});
+  const cur = zone === "quick" && $("#qside .brow.cur"); keepIn(cur); unshift();
   topBar();
 }
 function quickKey(k) {
