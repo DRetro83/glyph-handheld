@@ -628,7 +628,7 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
+const STRINGS = ["Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
   "View log","Add to favourites","Remove from favourites","Automatic","Could not save","This one is a favourite in Lutris itself",
@@ -727,7 +727,7 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
    the buttons) are also reached with left and right. A heading folds its block in or out. */
 const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
 const BTN_GROUPS = [["In Arcade", [["A","Play"],["B","Back"],["Y","Large cover"],["SELECT","Search"],["START","Options for this game"],
-    ["L1 · R1","Large cover: info / options"],["X","Install a game"],["R1","Next category"],["L2 · R2","Previous / next letter"]]],
+    ["L1 · R1","Tab before / after"],["L1 · R1 (large cover)","Info / options"],["X","Install a game"],["L2 · R2","Previous / next letter"]]],
   ["Always", [["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
   ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
 function renderButtons() {
@@ -969,11 +969,21 @@ function markFocus() {
 
 /* ---------- the covers (view "Covers"): the chosen one big in the middle, the others smaller to the sides ---------- */
 const TAB_GROUPS = ["lib", "run"];
+/* the tabs at the top: Library, your categories, sources and runners; a name only once (Linux is a runner and a platform) */
+function tabCats() {
+  const seen = new Set();
+  return cats.map((c, i) => [c, i]).filter(([c, i]) => (["lib", "cat", "src", "run"].includes(c.g) && (c.n > 0 || c.g === "lib") || i === cat)
+    && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase())).map(([, i]) => i);
+}
+/* L1 / R1 in Covers: the tab before / after, round */
+function stepTab(d) {
+  const t = tabCats(); if (!t.length) return;
+  const at = t.indexOf(cat);
+  setCat(t[((at < 0 ? 0 : at + d) + t.length) % t.length]);
+}
 function renderTabs() {
-  const seen = new Set();   /* Library, your categories, sources and runners; a name only once (Linux is a runner and a platform) */
-  const list = cats.map((c, i) => [c, i]).filter(([c, i]) => (["lib", "cat", "src", "run"].includes(c.g) && (c.n > 0 || c.g === "lib") || i === cat)
-    && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
-  $("#ctabs").innerHTML = list.map(([c, i]) => `<button class="ctab${i === cat ? " on" : ""}" data-cat="${i}">${esc(c.name)}</button>`).join("") +
+  const list = tabCats().map(i => [cats[i], i]);
+  $("#ctabs").innerHTML = `<span class="ctab r1"><b>L1</b></span>` + list.map(([c, i]) => `<button class="ctab${i === cat ? " on" : ""}" data-cat="${i}">${esc(c.name)}</button>`).join("") +
     `<span class="ctab r1"><b>R1</b></span>`;
   /* the chosen tab into view, by moving only the row of tabs (scrollIntoView also moved the whole page) */
   const on = $("#ctabs .on"), row = $("#ctabs");
@@ -1644,12 +1654,14 @@ function act(k) {
   }
   const cols = columns();
   switch (k) {
-    case "L1": if (zone === "side") zone = "grid"; else { zone = "side"; sideSel = viewMode === "shelf" ? 0 : rowOfCat(); } markFocus(); return;
+    case "L1":
+      if (viewMode === "shelf" && zone !== "side") { zone = "grid"; stepTab(-1); markFocus(); return; }   /* Covers: the tab before (BUTTONS: its tab) */
+      if (zone === "side") zone = "grid"; else { zone = "side"; sideSel = rowOfCat(); } markFocus(); return;
     case "QUICK": if (zone === "quick") zone = "grid"; else { zone = "quick"; qSel = 0; loadQuick(); } markFocus(); return;
     case "L2": jump(-1); return;
     case "R2": jump(1); return;
     case "VIEW": setView(nextOf(VIEW_ROWS, viewMode)); return;
-    case "R1": setCat(cat + 1); break;
+    case "R1": if (viewMode === "shelf") { zone = "grid"; stepTab(1); markFocus(); return; } setCat(cat + 1); break;
     case "X": openInstall(); break;
     case "Y": if (zone === "grid" || zone === "detail") { openZoom(); return; } break;
     case "SEARCH": openKb(); return;
