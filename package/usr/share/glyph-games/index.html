@@ -285,6 +285,17 @@ body.shelf .dtags{flex-wrap:nowrap;overflow:hidden}
 body.shelf .dtags>*{flex:none;white-space:nowrap}
 body.shelf .detail .dbtn,body.shelf .detail .hint{white-space:nowrap;flex:none}
 /* as the design: the name, one line of info, Play (and Update when there is one); the rest is in the large cover's INFO */
+body.shelf .search{display:none}
+body.shelf .dtags{gap:0}
+body.shelf .dtags .tag{border:0;padding:0;background:none;color:var(--label);font-weight:400}
+body.shelf .dtags .tag+.tag::before{content:"\00a0·\00a0"}
+body.shelf .dtags .tag.new{color:var(--amber)}
+body.shelf .dtags .tag.run{color:var(--amber);font-weight:700}
+.tag.tplay{display:none}body.shelf .tag.tplay{display:inline}
+body.shelf .drawer:not(.right) .side{width:400px}
+body.shelf .drawer:not(.right):not(.open){transform:translateX(-400px)}
+.bline{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:10px;min-height:34px;padding:4px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
+.bline b{display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 5px;background:var(--panel);border:1px solid var(--hi);color:var(--text);font-size:calc(11px * var(--fs));margin:0 4px 2px 0}
 body.shelf #dfolder,body.shelf .detail .stat,body.shelf .dhints .hint:not([data-k="A"]){display:none}
 body.shelf .dname{font-size:calc(20px * var(--fs))}
 /* ---- scrollbars in the Arcade look ---- */
@@ -593,8 +604,8 @@ async function api(path, body) {
 
 function applyLook(info) {
   const st = document.documentElement.style;
-  for (const [k, v] of Object.entries(info.palette || {})) st.setProperty("--" + k, v);
-  const light = info.mode === "light";
+  /* Arcade keeps its own colours (the design: dark browns, tan, amber), whatever the Glyph theme is */
+  const light = false;
   st.setProperty("--scan", `rgba(0,0,0,${((light ? .05 : .14) * (info.scan ?? 1)).toFixed(3)})`);
   st.setProperty("--fs", String(info.textscale || 1));
 }
@@ -608,7 +619,9 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
+const STRINGS = ["BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
+  "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
+  "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
   "View log","Add to favourites","Remove from favourites","Automatic","Could not save","This one is a favourite in Lutris itself",
   "Lutris opens. Select+Home takes you back to Arcade.","Automatic = your own mode from the quick menu. Arcade sets this game's mode when it starts and puts yours back when it stops.",
   "Opens Lutris, for the Wine version, DXVK and the rest.","Arcade itself writes nothing to Lutris.","Source","Runner","Year","Platform","Steam keeps it up to date",
@@ -703,7 +716,23 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
 /* the menu: rows you move through with the D-pad. Rows on one line (the two tiles,
    the buttons) are also reached with left and right. A heading folds its block in or out. */
 const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
+const BTN_GROUPS = [["In Arcade", [["A","Play"],["B","Back"],["Y","Large cover"],["SELECT","Search"],["START","Options for this game"],
+    ["L1 · R1","Large cover: info / options"],["X","Install a game"],["R1","Next category"],["L2 · R2","Previous / next letter"]]],
+  ["Always", [["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
+  ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
+function renderButtons() {
+  sideRows = [{kind:"btns", key:"btns"}]; sideSel = 0;
+  { const h = $("#handle").querySelector("[data-t]"); h.dataset.t = "BUTTONS"; h.textContent = t("BUTTONS"); }
+  $("#side").innerHTML = `<div class="titlebar mtitle"><span class="tlabel">${esc(t("Buttons"))}</span><span class="tfill"></span>` +
+    `<button class="mclose" id="mclose" aria-label="${esc(t("Close"))}">×</button></div><div class="mbody" id="mbody">` +
+    BTN_GROUPS.map(([title, rows]) => `<div class="box"><div class="bhead" style="cursor:default">${esc(t(title))}</div>` +
+      rows.map(([k, what]) => `<div class="bline"><span>${k.split("+").map(b => `<b>${esc(b)}</b>`).join("")}</span><span>${esc(t(what))}</span></div>`).join("") + `</div>`).join("") +
+    `<div class="qfoot">B ${esc(t("close"))}</div></div>`;
+  $("#mclose").addEventListener("click", e => { e.stopPropagation(); zone = "grid"; markFocus(); });
+}
 function renderSide() {
+  if (viewMode === "shelf") return renderButtons();
+  { const h = $("#handle").querySelector("[data-t]"); h.dataset.t = "Menu"; h.textContent = t("Menu"); }
   const focusKey = sideRows[sideSel] && sideRows[sideSel].key;
   sideRows = [];
   const add = r => { sideRows.push(r); return sideRows.length - 1; };
@@ -843,7 +872,7 @@ function ago(ts) {
 }
 
 function renderGrid() {
-  document.body.classList.toggle("shelf", viewMode === "shelf");
+  if (document.body.classList.contains("shelf") !== (viewMode === "shelf")) { document.body.classList.toggle("shelf", viewMode === "shelf"); renderSide(); }
   $("#detail").hidden = false;
   if (viewMode === "shelf") return renderShelf();
   const grid = $("#grid");
@@ -899,7 +928,8 @@ function showDetail(g) {
   $("#dtags").innerHTML = (g ? [...new Map([g.service !== undefined ? srcName(srcOf(g)) : "", runnerName(g.runner), g.platform, g.year].filter(Boolean).map(x => [String(x).toLowerCase(), x])).values()].map(x => `<span class="tag">${esc(x)}</span>`).join("") : "") +
     (v && v.version ? `<span class="tag">${esc(t("Version"))} ${esc(v.version)}</span>` : "") +
     (isNewer(g) ? `<span class="tag new">${esc(v.kind === "steam" ? t("Update ready") : t("New") + ": " + v.latest)}</span>` : "") +
-    (g && RUNNING.includes(g.id) ? `<span class="tag run">▶ ${esc(t("Running now"))}</span>` : "");
+    (g && RUNNING.includes(g.id) ? `<span class="tag run">▶ ${esc(t("Running now"))}</span>` : "") +
+    (g ? `<span class="tag tplay">${esc(g.playtime ? hours(g.playtime) + " " + t("played") : t("Not played yet"))}</span>` : "");
   if (zone === "detail" && !detailButtons().length) zone = "grid";
   $("#dplay").textContent = g ? hours(g.playtime) : "–";
   $("#dlast").textContent = g ? ago(g.lastplayed) : "–";
@@ -930,7 +960,9 @@ function markFocus() {
 /* ---------- the covers (view "Covers"): the chosen one big in the middle, the others smaller to the sides ---------- */
 const TAB_GROUPS = ["lib", "run"];
 function renderTabs() {
-  const list = cats.map((c, i) => [c, i]).filter(([c, i]) => TAB_GROUPS.includes(c.g) || i === cat);
+  const seen = new Set();   /* Library, your categories, sources and runners; a name only once (Linux is a runner and a platform) */
+  const list = cats.map((c, i) => [c, i]).filter(([c, i]) => (["lib", "cat", "src", "run"].includes(c.g) && (c.n > 0 || c.g === "lib") || i === cat)
+    && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
   $("#ctabs").innerHTML = list.map(([c, i]) => `<button class="ctab${i === cat ? " on" : ""}" data-cat="${i}">${esc(c.name)}</button>`).join("") +
     `<span class="ctab r1"><b>R1</b></span>`;
   const on = $("#ctabs .on"); on && on.scrollIntoView({inline:"nearest", block:"nearest"});
@@ -1530,7 +1562,7 @@ function act(k) {
   }
   const cols = columns();
   switch (k) {
-    case "L1": if (zone === "side") zone = "grid"; else { zone = "side"; sideSel = rowOfCat(); } markFocus(); return;
+    case "L1": if (zone === "side") zone = "grid"; else { zone = "side"; sideSel = viewMode === "shelf" ? 0 : rowOfCat(); } markFocus(); return;
     case "QUICK": if (zone === "quick") zone = "grid"; else { zone = "quick"; qSel = 0; loadQuick(); } markFocus(); return;
     case "L2": jump(-1); return;
     case "R2": jump(1); return;
@@ -1551,6 +1583,11 @@ function act(k) {
     return;
   }
   if (zone === "quick") { quickKey(k); return; }
+  if (zone === "side" && viewMode === "shelf") {   /* the Buttons panel: only reading */
+    if (k === "UP" || k === "DOWN") $("#mbody").scrollBy(0, k === "UP" ? -80 : 80);
+    else if (k === "A" || k === "B" || k === "RIGHT") zone = "grid";
+    markFocus(); return;
+  }
   if (zone === "side") {
     const n = sideRows.length, r = sideRows[sideSel];
     const same = d => sideRows[sideSel + d] && r && r.line && sideRows[sideSel + d].line === r.line;
@@ -1645,7 +1682,7 @@ let QS = {}, qSel = 0;
 const MODES = ["power-saver", "balanced", "performance"], MODE_NAMES = {"power-saver": "Saver", balanced: "Balanced", performance: "Performance"};
 const MODE_HELP = {"power-saver": "Cool and quiet; on the charger it may still speed up.", balanced: "Speeds up by itself when a game needs it.",
   performance: "Always full speed, also on battery. The fan runs harder."};
-const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off"];
+const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off", "install", "lutris", "steam", "view", "sort", "reload", "test"];
 async function loadQuick() {
   renderQuick();
   try { QS = await api("quick"); } catch (e) { QS = {}; }
@@ -1674,8 +1711,16 @@ function renderQuick() {
        (zone === "quick" && qSel === 5 && mode ? `<div class="qhelp">${esc(t(MODE_HELP[mode] || ""))}</div>` : "") +
        row(6, "Update", `<span class="c">${esc(t("Update handheld"))} ›</span>`) +
        row(7, "Power", `<span class="c">${esc(t("open"))} ›</span>`) + `</div>`;
+  h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("Games"))}</div>` +
+       row(8, "Install a game", `<span class="c">X ›</span>`) + row(9, "Open Lutris", `<span class="c">›</span>`) +
+       row(10, "Steam", `<span class="c">›</span>`) +
+       row(11, "View", `<span class="c">◀ ${esc(t(VIEW_ROWS.find(x => x[0] === viewMode)[1]))} ▶</span>`) +
+       row(12, "Sort", `<span class="c">◀ ${esc(t(SORT_ROWS.find(x => x[0] === sortMode)[1]))} ▶</span>`) +
+       row(13, "Reload", `<span class="c">›</span>`) + row(14, "Test buttons", `<span class="c">›</span>`) +
+       (PKG ? `<div class="qhelp">Glyph handheld ${esc(PKG)}</div>` : "") + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
   $("#qside").innerHTML = h;
+  const cur = zone === "quick" && $("#qside .brow.cur"); cur && cur.scrollIntoView({block:"nearest"});
   topBar();
 }
 function quickKey(k) {
@@ -1692,6 +1737,10 @@ function quickKey(k) {
     if (it === "power" && QS.power) { const i = MODES.indexOf(QS.power); return setQuick("power", MODES[(i + d + 3) % 3]); }
     if (k === "A" && it === "update") { zone = "grid"; markFocus(); return updateHandheld(); }
     if (k === "A" && it === "off") { zone = "grid"; markFocus(); return openPower(); }
+    if (it === "view") { const i = VIEW_ROWS.findIndex(x => x[0] === viewMode); setView(VIEW_ROWS[(i + d + VIEW_ROWS.length) % VIEW_ROWS.length][0]); zone = "quick"; markFocus(); return renderQuick(); }
+    if (it === "sort") { const i = SORT_ROWS.findIndex(x => x[0] === sortMode); setSort(SORT_ROWS[(i + d + SORT_ROWS.length) % SORT_ROWS.length][0]); return renderQuick(); }
+    const ACT = {install:"install", lutris:"lutris", steam:"steam", reload:"reload", test:"test"};
+    if (k === "A" && ACT[it]) { zone = "grid"; markFocus(); return runAction(ACT[it]); }
   }
   renderQuick();
 }
