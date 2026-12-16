@@ -64,6 +64,9 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 .handle.rt>span{transform:none}
 .handle.pw{top:auto;bottom:12px;height:36px}
 .handle.pw>span{writing-mode:horizontal-tb;padding:3px 4px;letter-spacing:0;font-size:calc(16px * var(--fs))}
+/* bottom left, across from the power tab: search with the on-screen keyboard */
+.handle.lt{position:absolute;left:0;top:auto;bottom:12px;margin:0;z-index:12}
+.handle.lt>span{transform:none}
 .handle.nudge>span{animation:nudge .45s}
 .handle{touch-action:none;user-select:none;-webkit-user-select:none}
 @keyframes nudge{30%{filter:brightness(1.7)}}
@@ -298,6 +301,8 @@ body.shelf .dtags .tag.run{color:var(--amber);font-weight:700}
 body.shelf .drawer:not(.right) .side{width:400px}
 /* in Covers the side panels are as high as the screen, over the top bar and the info bar (as the design) */
 body.shelf .drawer{position:fixed;top:0;bottom:0;z-index:30}
+/* the closed left panel lay over the whole left edge (the search tab could not be reached): only its own parts take touches */
+body.shelf .drawer{pointer-events:none}body.shelf .drawer>*{pointer-events:auto}
 body.shelf .scrim{position:fixed;z-index:29}
 body.shelf .drawer:not(.right):not(.open){transform:translateX(-400px)}
 .bline{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:10px;min-height:34px;padding:4px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
@@ -408,6 +413,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
       <nav class="side" id="qside"></nav>
     </div>
     <button class="handle rt pw" id="hpower" aria-label="Power" title="Power"><span>&#x23FB;</span></button>
+    <button class="handle lt pw" id="hsearch" aria-label="Search" title="Search"><span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/></svg></span></button>
     <section class="pane">
       <div class="phead">
         <span class="ptitle" id="ptitle"></span>
@@ -1846,7 +1852,7 @@ function tabGesture(el, dir, isOpen, open, close) {
     if (d < -20) { if (isOpen()) close(); return; }
     if (isOpen()) { close(); return; }
     const now = performance.now();
-    if (now - last < 450) { last = 0; open(); return; }
+    if (now - last < 900) { last = 0; open(); return; }   /* two taps within 0.9 s: on the handheld a tap is slower than with a mouse */
     last = now; el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge");
   };
   el._start = x => { x0 = x; };
@@ -1863,7 +1869,7 @@ let touchTab = null, touchX = 0, touchUntil = 0;
    (a zone of 44 px around it; only the tabs of what is in front now) */
 function tabNear(x, y) {
   const list = modal === "zoom" ? ["#hinfo", "#hopts", "#zback"] : modal ? [] :
-    zone === "quick" ? ["#hquick"] : zone === "side" ? ["#handle"] : ["#handle", "#hquick", "#hpower"];
+    zone === "quick" ? ["#hquick"] : zone === "side" ? ["#handle"] : ["#handle", "#hquick", "#hpower", "#hsearch"];
   for (const id of list) {
     const el = $(id); if (!el || !el._start) continue;
     const r = el.getBoundingClientRect(); if (!r.width) continue;
@@ -1895,6 +1901,7 @@ document.addEventListener("touchcancel", touchEnd, {capture: true});
 tabGesture($("#handle"), 1, () => zone === "side", () => act("L1"), () => { zone = "grid"; markFocus(); });
 tabGesture($("#hquick"), -1, () => zone === "quick", () => act("QUICK"), () => { zone = "grid"; markFocus(); });
 tabGesture($("#hpower"), -1, () => modal === "power", openPower, closeModal);
+tabGesture($("#hsearch"), 1, () => modal === "kb", () => { if (zone !== "grid") { zone = "grid"; markFocus(); } openKb(); }, closeModal);
 $("#scrim").addEventListener("click", () => { zone = "grid"; markFocus(); });
 $("#side").addEventListener("click", e => {
   if (padBlocks()) return;
