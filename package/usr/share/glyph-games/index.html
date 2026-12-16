@@ -559,6 +559,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 </div>
 <div id="jump"></div>
 <div id="toast"></div>
+<pre id="dbg" hidden style="position:fixed;left:4px;top:40px;z-index:99;max-width:60vw;margin:0;padding:6px 8px;background:rgba(0,0,0,.85);color:#9f9;font:11px/1.35 monospace;pointer-events:none;white-space:pre-wrap"></pre>
 
 <script>
 "use strict";
@@ -654,6 +655,7 @@ async function load(keepId) {
     applyMode(info.mode);
     PKG = info.package || "";
     games = info.games; lutris = info.lutris; demo = false; OWN = info.own || {};
+    if (info.debug) startDebug();
     viewMode = VIEW_ROWS.some(r => r[0] === info.look) ? info.look : "shelf";
     sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
     autoMode = AUTO_ROWS.some(r => r[0] === info.autostart) ? info.autostart : "off";
@@ -1054,11 +1056,11 @@ function drawShelf() {
 }
 addEventListener("resize", () => { if (viewMode === "shelf") { sizeShelf(); drawShelf(); } });
 $("#ctabs").addEventListener("click", e => {
-  const b = e.target.closest("[data-cat]"); if (!b || performance.now() < padUntil) return;
+  const b = e.target.closest("[data-cat]"); if (!b || padBlocks()) return;
   zone = "grid"; setCat(+b.dataset.cat);
 });
 $("#shelf").addEventListener("click", e => {
-  if (performance.now() < padUntil || performance.now() < swipedAt + 500) return;
+  if (padBlocks() || performance.now() < swipedAt + 500) return;
   const c = e.target.closest(".g"); if (!c) return;
   const i = +c.dataset.i; zone = "grid"; markFocus();
   if (i === sel) openZoom(); else select(i);
@@ -1223,8 +1225,8 @@ async function openFolder() {
   try { const r = await api("update", {id:g.id, how:"folder"}); toast(r.ok ? t("Folder opened") : t("The folder was not found.")); }
   catch (e) { toast(t("Could not start")); }
 }
-$("#dupdate").addEventListener("click", e => { e.stopPropagation(); if (performance.now() >= padUntil) openUpdate(); });
-$("#dfolder").addEventListener("click", e => { e.stopPropagation(); if (performance.now() >= padUntil) openFolder(); });
+$("#dupdate").addEventListener("click", e => { e.stopPropagation(); if (!padBlocks()) openUpdate(); });
+$("#dfolder").addEventListener("click", e => { e.stopPropagation(); if (!padBlocks()) openFolder(); });
 
 /* ---------- actions ---------- */
 async function launch() {
@@ -1292,7 +1294,7 @@ function powerKey(k) {
 }
 $("#pbody").addEventListener("click", e => {
   e.stopPropagation();
-  if (performance.now() < padUntil) return;
+  if (padBlocks()) return;
   const r = e.target.closest("[data-p]"); if (!r) return;
   pSel = +r.dataset.p; powerKey("A");
 });
@@ -1361,7 +1363,7 @@ function optsKey(k) {
   renderOpts();
 }
 $("#obody").addEventListener("click", e => {
-  e.stopPropagation(); if (performance.now() < padUntil) return;
+  e.stopPropagation(); if (padBlocks()) return;
   const r = e.target.closest("[data-o]"); if (!r) return; oSel = +r.dataset.o; optsKey("A");
 });
 $("#vopts").addEventListener("click", e => { if (e.target === $("#vopts")) closeModal(); });
@@ -1455,7 +1457,7 @@ tabToggle($("#hinfo"), 1, () => zp === "info", () => { zp = "info"; renderZoom(0
 tabToggle($("#hopts"), -1, () => zp === "opts", () => { zp = "opts"; zSel = 0; renderZoom(0); }, () => { zp = null; renderZoom(0); });
 tabToggle($("#zback"), -1, () => false, closeModal, closeModal);
 $("#vzoom").addEventListener("click", e => {
-  if (performance.now() < padUntil || performance.now() < zSwiped + 500) return;
+  if (padBlocks() || performance.now() < zSwiped + 500) return;
   const n = e.target.closest("[data-zn]"); if (n) return zoomKey(n.dataset.zn);
   const h = e.target.closest("[data-zk]"); if (h) return zoomKey(h.dataset.zk);
   const o = e.target.closest("[data-zo]"); if (o) { zSel = +o.dataset.zo; return zoomKey("A"); }
@@ -1557,11 +1559,11 @@ $("#kbin").addEventListener("touchend", e => {
   kSel = +key.dataset.kk; kbType(KEYS9[kSel]);
 }, {passive:false});
 $("#kbin").addEventListener("click", e => {
-  e.stopPropagation(); if (performance.now() < padUntil || performance.now() < kbTouchAt + 700) return;
+  e.stopPropagation(); if (padBlocks() || performance.now() < kbTouchAt + 700) return;
   const k = e.target.closest("[data-kk]"); if (!k) return; kSel = +k.dataset.kk; kbType(KEYS9[kSel]);
 });
 $("#vkb").addEventListener("click", e => { if (e.target === $("#vkb")) { closeModal(); zone = "grid"; markFocus(); } });
-$("#q").addEventListener("click", () => { if (performance.now() >= padUntil) openKb(); });
+$("#q").addEventListener("click", () => { if (!padBlocks()) openKb(); });
 
 /* Show a window, then draw it again once it is on screen: what was drawn while it was hidden
    did not take a touch on the RP6 until the next redraw (a move of the stick) */
@@ -1698,6 +1700,10 @@ function act(k) {
 
 /* keyboard, and the keys glyph-padmouse makes from the D-pad and Start */
 let padUntil = 0;  // right after a Gamepad API button, ignore the same press arriving as key or click
+let lastPointer = "mouse";   // what made the last click: a finger never waits for the gamepad
+addEventListener("pointerdown", e => { lastPointer = e.pointerType || "mouse"; }, true);
+addEventListener("touchstart", () => { lastPointer = "touch"; }, {capture: true, passive: true});
+const padBlocks = () => lastPointer !== "touch" && performance.now() < padUntil;
 const KEYS = {ArrowLeft:"LEFT",ArrowRight:"RIGHT",ArrowUp:"UP",ArrowDown:"DOWN",Enter:"A",Escape:"B",
   PageUp:"L1",PageDown:"R1","[":"L2","]":"R2",Home:"L2",End:"R2",x:"X",X:"X",y:"Y",Y:"Y",q:"QUICK",Q:"QUICK","/":"SEARCH",s:"SEARCH",S:"SEARCH",
   o:"OPTS",O:"OPTS",l:"L1",L:"L1",r:"R1",R:"R1",v:"VIEW",V:"VIEW",F5:"RELOAD"};
@@ -1717,14 +1723,14 @@ addEventListener("keydown", e => {
   if (!k && e.key === "Backspace") k = "B";
   if (!k) return;
   e.preventDefault();
-  if (performance.now() < padUntil) return;
+  if (padBlocks()) return;
   if (k === "RELOAD") return load(view[sel] && view[sel].id);
   act(k);
 });
 /* L1/R1 from glyph-padmouse are the back/forward mouse buttons */
 addEventListener("mouseup", e => {
   if (modal === "test") { lastMouse = ["left","middle","right","back (L1)","forward (R1)"][e.button] || String(e.button); drawTest(null); return; }
-  if (e.button === 3 || e.button === 4) { e.preventDefault(); if (performance.now() >= padUntil) act(e.button === 3 ? "L1" : "R1"); }
+  if (e.button === 3 || e.button === 4) { e.preventDefault(); if (!padBlocks()) act(e.button === 3 ? "L1" : "R1"); }
 });
 function placeHandle() {
   const h = $("#handle"), top = document.body.classList.contains("shelf") ? 0 : $("main").getBoundingClientRect().top;
@@ -1739,7 +1745,7 @@ addEventListener("popstate", () => history.pushState(null, "", location.href));
 $("#grid").addEventListener("click", e => {
   const eb = e.target.closest("[data-empty]");
   if (eb) { if (eb.dataset.empty === "install") openInstall(); else openLutris(); return; }
-  if (performance.now() < padUntil) return;
+  if (padBlocks()) return;
   const tl = e.target.closest(".tile"); if (!tl) return;
   const i = +tl.dataset.i; zone = "grid"; markFocus();
   if (i === sel) launch(); else select(i);
@@ -1813,7 +1819,7 @@ function quickKey(k) {
 }
 $("#qside").addEventListener("click", e => {
   e.stopPropagation();
-  if (performance.now() < padUntil) return;
+  if (padBlocks()) return;
   if (e.target.closest("#qclose")) { zone = "grid"; markFocus(); return; }
   const r = e.target.closest("[data-q]"); if (!r) return;
   qSel = +r.dataset.q;
@@ -1835,7 +1841,7 @@ function tabGesture(el, dir, isOpen, open, close) {
   const done = x => {
     if (x0 === null) return;
     const d = (x - x0) * dir; x0 = null;
-    if (performance.now() < padUntil) return;
+    if (padBlocks()) return;
     if (d > 20) { if (!isOpen()) open(); return; }
     if (d < -20) { if (isOpen()) close(); return; }
     if (isOpen()) { close(); return; }
@@ -1891,13 +1897,36 @@ tabGesture($("#hquick"), -1, () => zone === "quick", () => act("QUICK"), () => {
 tabGesture($("#hpower"), -1, () => modal === "power", openPower, closeModal);
 $("#scrim").addEventListener("click", () => { zone = "grid"; markFocus(); });
 $("#side").addEventListener("click", e => {
-  if (performance.now() < padUntil) return;
+  if (padBlocks()) return;
   const it = e.target.closest(".srow"); if (!it) return;
   sideSel = +it.dataset.row; zone = "side"; act("A");
 });
 document.querySelectorAll(".hint[data-k]").forEach(b => b.addEventListener("click", e => {
-  e.stopPropagation(); if (performance.now() >= padUntil) act(b.dataset.k);
+  e.stopPropagation(); if (!padBlocks()) act(b.dataset.k);
 }));
+
+/* ---------- the measuring strip: touch ~/.config/glyph/arcade-debug and start Arcade again ---------- */
+let dbgOn = false; const dbgLines = [];
+function dbg(s) {
+  if (!dbgOn) return;
+  dbgLines.push(new Date().toTimeString().slice(3, 8) + " " + s); if (dbgLines.length > 9) dbgLines.shift();
+}
+function startDebug() {
+  if (dbgOn) return; dbgOn = true; $("#dbg").hidden = false;
+  const where = e => { const t = e.target; return t && t.closest ? (t.closest("[data-kk]") ? "key " + t.closest("[data-kk]").dataset.kk
+    : (t.closest("[id]") || {}).id || t.tagName) : "?"; };
+  for (const ev of ["touchstart", "touchend", "touchcancel", "pointerdown", "click"])
+    addEventListener(ev, e => dbg(`${ev}${e.pointerType ? " (" + e.pointerType + ")" : ""} on ${where(e)}${e.defaultPrevented ? " prevented" : ""}`), true);
+  addEventListener("keydown", e => dbg("key " + e.key), true);
+  (function show() {
+    const p = padsNow()[0];
+    const pressed = p ? p.buttons.map((b, i) => b.pressed ? i + (b.value < 1 ? "(" + b.value.toFixed(2) + ")" : "") : null).filter(x => x !== null).join(" ") : "";
+    const axes = p ? p.axes.map(a => a.toFixed(2)).join(" ") : "";
+    $("#dbg").textContent = `pad: ${p ? p.id + " · " + (p.mapping || "no mapping") : "none"}\nbuttons down: ${pressed || "-"}\naxes: ${axes}` +
+      `\nmodal ${modal || "-"} · zone ${zone} · pad blocks ${Math.max(0, Math.round(padUntil - performance.now()))} ms\n` + dbgLines.join("\n");
+    requestAnimationFrame(show);
+  })();
+}
 
 /* ---------- the gamepad, through the Gamepad API ---------- */
 const held = {}, again = {};
@@ -1928,7 +1957,8 @@ function poll(now) {
       if (selNow) { held[k] = s[k]; continue; }
       if (s[k] && !held[k]) { act(k); again[k] = now + 380; padUntil = now + 260; }
       else if (s[k] && "LEFT RIGHT UP DOWN".includes(k) && now > again[k]) { act(k); again[k] = now + 110; padUntil = now + 260; }
-      if (s[k]) padUntil = Math.max(padUntil, now + 120);
+      /* (no longer: padUntil kept growing while any button read "pressed", and then every touch was
+         ignored; on the RP6 a trigger or axis that reads half pressed did that) */
       held[k] = s[k];
     }
   }

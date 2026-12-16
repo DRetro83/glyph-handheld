@@ -969,7 +969,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, quick_state())
         if path == "/api/info":
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
-                                    "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(),
+                                    "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(), "debug": (CONF / "arcade-debug").exists(),
                                     "autostart": get_setting("autostart"),
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
                                     "package": package_version(), **look()})
