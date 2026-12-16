@@ -186,6 +186,24 @@ def rows_from_db():
     return None
 
 
+def service_rows():
+    """The games of your Steam and GOG libraries that Lutris knows (its sources, after you signed in
+    there), read only: they show in Arcade as not installed when 'Installed only' is off."""
+    for d in LUTRIS_DATA:
+        db = d / "pga.db"
+        if db.is_file():
+            try:
+                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+                con.row_factory = sqlite3.Row
+                rows = [dict(r) for r in con.execute(
+                    "SELECT * FROM service_games WHERE service IN ('steam', 'gog')")]
+                con.close()
+                return rows
+            except sqlite3.Error:
+                return []
+    return []
+
+
 # ---------- Lutris' pictures ----------
 LUTRIS_CACHE = [Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "lutris",
                 HOME / ".var/app/net.lutris.Lutris/cache/lutris"]
@@ -253,9 +271,9 @@ def games():
     out = []
     IMAGES.clear()
     GAMES.clear()
+    known = set()   # (service, its id there) and slugs of the games in Lutris' own list
     for g in rows:
-        if "installed" in g and not g.get("installed"):
-            continue
+        installed = not ("installed" in g and not g.get("installed"))
         cats = [c for c in (g.get("categories") or []) if isinstance(c, str)]
         if g.get("hidden") or ".hidden" in cats:
             continue
@@ -277,8 +295,29 @@ def games():
                     "service": g.get("service") or "",
                     "favorite": "favorite" in cats,
                     "categories": sorted(c for c in cats if c not in ("favorite", ".hidden") and not c.startswith(".")),
-                    "pics": pics,
+                    "pics": pics, "installed": installed,
                     "folder": bool(g.get("directory")) and Path(str(g.get("directory"))).is_dir()})
+        if g.get("service") and g.get("service_id"):
+            known.add((str(g["service"]), str(g["service_id"])))
+        known.add(slug)
+    # the rest of your Steam and GOG libraries, not in Lutris' list yet: not installed
+    for r in service_rows():
+        svc, sid = str(r.get("service") or ""), str(r.get("appid") or "")
+        slug = str(r.get("lutris_slug") or r.get("slug") or "")
+        if not r.get("id") or not svc or (svc, sid) in known or (slug and slug in known):
+            continue
+        gid = -int(r["id"])   # below 0: Arcade's own number for a game Lutris has not added yet
+        g = {"slug": slug, "service": svc, "service_id": sid}
+        pics = {}
+        for kind in KINDS:
+            f = find_picture(kind, g)
+            if f:
+                IMAGES[(kind, gid)] = f
+                pics[kind] = True
+        GAMES[gid] = {"service": svc, "service_id": sid, "runner": "", "directory": ""}
+        out.append({"id": gid, "slug": slug, "name": r.get("name") or slug, "runner": "steam" if svc == "steam" else "",
+                    "platform": "", "year": "", "playtime": 0, "lastplayed": 0, "service": svc,
+                    "favorite": False, "categories": [], "pics": pics, "installed": False, "folder": False})
     out.sort(key=lambda x: x["name"].lower())
     return out
 
@@ -287,7 +326,8 @@ def games():
 SETTINGS = {"view": ("letters", "lutris"),                      # games_view= (old: Letters or Lutris pictures)
             "look": ("shelf", "letters", "lutris"),             # games_look=: Covers (the console look), Letters, Lutris pictures
             "sort": ("name", "last", "playtime", "year"),       # games_sort=
-            "autostart": ("off", "handheld", "always")}         # games_autostart=: open at login
+            "autostart": ("off", "handheld", "always"),         # games_autostart=: open at login
+            "shown": ("installed", "all")}                      # games_shown=: installed only, or also your not installed Steam/GOG games
 
 
 def get_setting(name):
@@ -950,7 +990,7 @@ class Handler(BaseHTTPRequestHandler):
         path, _, qs = self.path.partition("?")
         if path in ("/", "/index.html"):
             return self.reply(200, page(), "text/html; charset=utf-8")
-        m = re.fullmatch(r"/img/(banner|cover)/(\d+)", path)
+        m = re.fullmatch(r"/img/(banner|cover)/(-?\d+)", path)
         if m:  # pictures come from <img>, which cannot send a header: the key is in the address
             if f"k={self.token}" not in qs.split("&"):
                 return self.reply(403, {"error": "key"})
@@ -970,7 +1010,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
                                     "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(), "debug": (CONF / "arcade-debug").exists(),
-                                    "autostart": get_setting("autostart"),
+                                    "autostart": get_setting("autostart"), "shown": get_setting("shown"),
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
                                     "package": package_version(), **look()})
         if path == "/api/running":   # every 10 s: the games that run, and the mode (Select+X can change it)

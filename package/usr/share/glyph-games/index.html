@@ -66,6 +66,10 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 .handle.pw>span{writing-mode:horizontal-tb;padding:3px 4px;letter-spacing:0;font-size:calc(16px * var(--fs))}
 /* bottom left, across from the power tab: search with the on-screen keyboard */
 .handle.lt{position:absolute;left:0;top:auto;bottom:12px;margin:0;z-index:12}
+/* in Covers the power and search tabs are bigger and stand a bit higher, clear of the info bar */
+body.shelf .handle.pw{bottom:28px;height:auto}
+body.shelf .handle.pw>span{padding:8px 9px;font-size:calc(20px * var(--fs))}
+body.shelf .handle.pw svg{width:20px;height:20px}
 .handle.lt>span{transform:none}
 .handle.nudge>span{animation:nudge .45s}
 .handle{touch-action:none;user-select:none;-webkit-user-select:none}
@@ -280,6 +284,9 @@ body.shelf #app{touch-action:none}
 .g.pic .gn,.g.pic .gl{display:none}
 .g small{position:absolute;top:7px;right:7px;padding:2px 6px;background:var(--tan);color:var(--tink);font-weight:600;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
 .g .run{position:absolute;top:7px;left:7px;padding:2px 6px;background:var(--amber);color:var(--tink);font-style:normal;font-weight:600;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.g.notin img,.g.notin .gl{filter:grayscale(.7) brightness(.55)}
+.g .ni{position:absolute;left:7px;bottom:calc(23% + 6px);padding:2px 6px;background:var(--lo);border:1px solid var(--hi);color:var(--label);font-style:normal;font-weight:600;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.g.pic .ni{bottom:8px}
 .g .upd{position:absolute;right:8px;bottom:9px;width:12px;height:12px;background:var(--amber);border:1px solid var(--lo)}
 #shelf .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
 body.shelf .detail{margin:0 48px 14px;padding:12px 14px;background:var(--win);border:1px solid var(--hi)}
@@ -588,6 +595,7 @@ const DEMO_GAMES = [
   lastplayed:g[5]?Math.round(Date.now()/1000-g[5]*86400):0}));
 
 /* ---------- state ---------- */
+let ALL_GAMES = [], shownAll = false;   // every game Lutris knows; shown: installed only, or also not installed (Steam/GOG)
 let games = [], cats = [], cat = 0, view = [], sel = 0, zone = "grid", sideSel = 0;
 let demo = false, lutris = true, modal = null, query = "";
 let viewMode = "shelf", sortMode = "name", picKind = "banner", autoMode = "off";   // letters (as before) or lutris; banner or cover follows Lutris
@@ -628,7 +636,8 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
+const STRINGS = ["Installed only","On","Off","Not installed","Lutris opens to install %s",
+  "Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one.","Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
   "View log","Add to favourites","Remove from favourites","Automatic","Could not save","This one is a favourite in Lutris itself",
@@ -660,7 +669,9 @@ async function load(keepId) {
     applyLook(info);
     applyMode(info.mode);
     PKG = info.package || "";
-    games = info.games; lutris = info.lutris; demo = false; OWN = info.own || {};
+    ALL_GAMES = info.games; shownAll = info.shown === "all";
+    games = ALL_GAMES.filter(g => shownAll || g.installed !== false);
+    lutris = info.lutris; demo = false; OWN = info.own || {};
     if (info.debug) startDebug();
     viewMode = VIEW_ROWS.some(r => r[0] === info.look) ? info.look : "shelf";
     sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
@@ -798,6 +809,14 @@ function rowOfCat() {
   return k >= 0 ? k : Math.max(0, sideRows.findIndex(r => r.kind === "head" && r.g === c.g));
 }
 
+/* Installed only (on), or also the Steam and GOG games you own but have not installed (off) */
+function setShown(all) {
+  shownAll = all;
+  if (!demo) api("setting", {name:"shown", value: all ? "all" : "installed"}).catch(() => {});
+  const keep = view[sel] && view[sel].id;
+  games = (demo ? games : ALL_GAMES).filter(g => shownAll || g.installed !== false);
+  buildCats(); applyFilter(keep);
+}
 function setCat(i) {
   if (!cats.length) return;
   cat = (i + cats.length) % cats.length;
@@ -1016,9 +1035,10 @@ function renderShelf() {
   }
   $("#detail").style.visibility = "";
   sh.insertAdjacentHTML("beforeend", view.map((g, i) =>
-    `<div class="g" data-i="${i}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
+    `<div class="g${g.installed === false ? " notin" : ""}" data-i="${i}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
     `<small>${esc(srcShort(g) || runnerName(g.runner))}</small>` +
-    (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + (isFav(g) ? `<b class="fav">★</b>` : "") + `</div>`).join(""));
+    (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") +
+    (g.installed === false ? `<em class="ni">${esc(t("Not installed"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + (isFav(g) ? `<b class="fav">★</b>` : "") + `</div>`).join(""));
   sizeShelf();
   select(sel, true);
 }
@@ -1250,6 +1270,12 @@ $("#dfolder").addEventListener("click", e => { e.stopPropagation(); if (!padBloc
 async function launch() {
   const g = view[sel];
   if (!g) return;
+  if (g.installed === false) {   /* not installed: Lutris' own install window for it */
+    if (demo) return toast(t("Demo: start glyph-games to see your own games"));
+    if (!g.slug) return toast(t("Could not start"));
+    toast(t("Lutris opens to install %s").replace("%s", g.name));
+    return api("install", {slug: g.slug}).catch(() => toast(t("Could not start")));
+  }
   modal = "launch";
   launchedAt = performance.now();
   $("#lname").textContent = g.name;
@@ -1784,7 +1810,7 @@ let QS = {}, qSel = 0;
 const MODES = ["power-saver", "balanced", "performance"], MODE_NAMES = {"power-saver": "Saver", balanced: "Balanced", performance: "Performance"};
 const MODE_HELP = {"power-saver": "Cool and quiet; on the charger it may still speed up.", balanced: "Speeds up by itself when a game needs it.",
   performance: "Always full speed, also on battery. The fan runs harder."};
-const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off", "install", "lutris", "steam", "view", "sort", "reload", "test"];
+const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off", "install", "lutris", "steam", "view", "sort", "reload", "test", "shown"];
 async function loadQuick() {
   renderQuick();
   try { QS = await api("quick"); } catch (e) { QS = {}; }
@@ -1819,6 +1845,8 @@ function renderQuick() {
        row(11, "View", `<span class="c">◀ ${esc(t(VIEW_ROWS.find(x => x[0] === viewMode)[1]))} ▶</span>`) +
        row(12, "Sort", `<span class="c">◀ ${esc(t(SORT_ROWS.find(x => x[0] === sortMode)[1]))} ▶</span>`) +
        row(13, "Reload", `<span class="c">›</span>`) + row(14, "Test buttons", `<span class="c">›</span>`) +
+       row(15, "Installed only", `<span class="c">◀ ${esc(t(shownAll ? "Off" : "On"))} ▶</span>`) +
+       (QROWS[qSel] === "shown" ? `<div class="qhelp">${esc(t("Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one."))}</div>` : "") +
        (PKG ? `<div class="qhelp">Glyph handheld ${esc(PKG)}</div>` : "") + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
   $("#qside").innerHTML = h;
@@ -1840,6 +1868,7 @@ function quickKey(k) {
     if (k === "A" && it === "update") { zone = "grid"; markFocus(); return updateHandheld(); }
     if (k === "A" && it === "off") { zone = "grid"; markFocus(); return openPower(); }
     if (it === "view") { const i = VIEW_ROWS.findIndex(x => x[0] === viewMode); setView(VIEW_ROWS[(i + d + VIEW_ROWS.length) % VIEW_ROWS.length][0]); zone = "quick"; markFocus(); return renderQuick(); }
+    if (it === "shown" && (d || k === "A")) { setShown(!shownAll); return renderQuick(); }
     if (it === "sort") { const i = SORT_ROWS.findIndex(x => x[0] === sortMode); setSort(SORT_ROWS[(i + d + SORT_ROWS.length) % SORT_ROWS.length][0]); return renderQuick(); }
     const ACT = {install:"install", lutris:"lutris", steam:"steam", reload:"reload", test:"test"};
     if (k === "A" && ACT[it]) { zone = "grid"; markFocus(); return runAction(ACT[it]); }
@@ -1925,8 +1954,10 @@ document.addEventListener("touchcancel", touchEnd, {capture: true});
 tabGesture($("#handle"), 1, () => zone === "side", () => { if (modal) return; zone = "side"; sideSel = viewMode === "shelf" ? 0 : rowOfCat(); markFocus(); },
   () => { zone = "grid"; markFocus(); });
 tabGesture($("#hquick"), -1, () => zone === "quick", () => act("QUICK"), () => { zone = "grid"; markFocus(); });
-tabGesture($("#hpower"), -1, () => modal === "power", openPower, closeModal);
-tabGesture($("#hsearch"), 1, () => modal === "kb", () => { if (zone !== "grid") { zone = "grid"; markFocus(); } openKb(); }, closeModal);
+/* the small tabs (power, search) open on one tap: two taps on so small a tab kept failing on the RP6,
+   and a tap by mistake only shows a window that B closes */
+tabToggle($("#hpower"), -1, () => modal === "power", openPower, closeModal);
+tabToggle($("#hsearch"), 1, () => modal === "kb", () => { if (zone !== "grid") { zone = "grid"; markFocus(); } openKb(); }, closeModal);
 $("#scrim").addEventListener("click", () => { zone = "grid"; markFocus(); });
 $("#side").addEventListener("click", e => {
   if (padBlocks()) return;
