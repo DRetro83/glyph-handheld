@@ -157,7 +157,7 @@ elif [ -n "$HH" ]; then none "not installed as a package (an image from before i
 A=$(conf "$CONF/glyph.conf" games_autostart)
 case "${A:-off}" in
   off) ok "Start-up: off" ;;
-  *) if grep -q "glyph-games --autostart" "${CONF}/labwc/autostart" 2>/dev/null; then ok "Start-up: $A (the login opens it)"
+  *) if grep -q "glyph-handheld/boot-choice" "${CONF}/labwc/autostart" 2>/dev/null; then ok "Start-up: $A (the login opens it)"
      else bad "Start-up: $A, but the login does not call it yet: sign out and in once"; fi ;;
 esac
 
