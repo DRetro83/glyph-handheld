@@ -1,0 +1,322 @@
+#!/usr/bin/python3
+"""Glyph handheld: the start-up choice, right after the login (labwc's autostart).
+
+A screen in Arcade's look, over everything, so the desktop does not flash by:
+GLYPH, a bar that fills in 3 seconds, and below it three choices:
+
+    DESKTOP      the Glyph desktop
+    ARCADE       Arcade opens, over the desktop
+    CONSOLE      Arcade opens and comes back by itself when it closes
+
+The one of Start-up (Arcade's power menu: Boot into; games_autostart in glyph.conf)
+is lit. When the bar is full it goes on with that one. Left/right (D-pad, stick or
+arrow keys) stops the bar; Enter, A or B starts the lit one; Esc goes on with Start-up.
+Select held while it starts: the desktop, this time (the way out of Console).
+
+The choice is for this start only; Start-up changes in Arcade's power menu.
+For Arcade and Console the screen stays until Arcade's window is there.
+"""
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+PAUSE = RUN / "glyph-padmouse.pause"      # the gamepad mouse rests while this is open
+READY = RUN / "glyph-games.ready"          # glyph-games writes it when its page is drawn
+WAIT = 3.0                                 # seconds before it goes on by itself
+CHOICES = [("off", "DESKTOP", "BUREAUBLAD"), ("always", "ARCADE", "ARCADE"), ("console", "CONSOLE", "CONSOLE")]
+# the design's colours (Arcade keeps its own, whatever the Glyph theme is)
+COL = {"lo": "#0c0b0a", "panel": "#1a1714", "win": "#2c2925", "hi": "#57514a", "tan": "#a8957c",
+       "tanlo": "#6e5f4c", "text": "#e6dac4", "label": "#c7bba6", "amber": "#ffb340", "tink": "#0c0b0a"}
+
+
+def kv(path):
+    out = {}
+    try:
+        for line in path.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return out
+
+
+def rgb(h, a=1.0):
+    h = h.lstrip("#")
+    return (int(h[0:2], 16) / 255, int(h[2:4], 16) / 255, int(h[4:6], 16) / 255, a)
+
+
+def startup():
+    v = kv(CONF / "glyph.conf").get("games_autostart", "off")
+    return {"handheld": "always"}.get(v, v) if v in ("off", "handheld", "always", "console") else "off"
+
+
+def select_held():
+    """Select (or Home) held on the built-in gamepad while this starts: the desktop."""
+    try:
+        import evdev
+        from evdev import ecodes as E
+        for path in evdev.list_devices():
+            d = evdev.InputDevice(path)
+            if "gamepad" in d.name.lower() and not d.name.startswith("Glyph"):
+                return E.BTN_SELECT in d.active_keys()
+    except Exception:
+        pass
+    return False
+
+
+class Choice(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "glyph-boot-choice")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, True)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        self.nl = kv(CONF / "glyph.conf").get("lang", "").startswith("nl")
+        self.want = startup()
+        self.sel = [c[0] for c in CHOICES].index(self.want)
+        self.t0 = time.monotonic()
+        self.counting = True
+        self.started = None          # the choice made, once made
+        self.boxes = []              # where the three choices are drawn (for touch)
+        self.area = Gtk.DrawingArea()
+        self.area.connect("draw", self.draw)
+        self.add(self.area)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.TOUCH_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+        self.connect("key-press-event", self.key)
+        self.connect("button-press-event", lambda w, e: self.tap(e.x, e.y))
+        self.connect("touch-event", lambda w, e: e.type == Gdk.EventType.TOUCH_END and self.tap(e.x, e.y))
+        GLib.timeout_add(40, self.tick)
+        threading.Thread(target=self.gamepad, daemon=True).start()
+
+    # ---------- what happens ----------
+    def move(self, d):
+        if self.started:
+            return
+        self.counting = False
+        self.sel = (self.sel + d) % len(CHOICES)
+        self.area.queue_draw()
+
+    def go(self):
+        if self.started:
+            return False
+        self.started = CHOICES[self.sel][0]
+        self.counting = False
+        self.area.queue_draw()
+        if self.started == "off":
+            Gtk.main_quit()
+            return False
+        try:
+            READY.unlink()
+        except OSError:
+            pass
+        args = ["glyph-games"] + (["--console"] if self.started == "console" else [])
+        try:
+            subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            Gtk.main_quit()
+            return False
+        self.since = time.monotonic()
+        return False
+
+    def tick(self):
+        if self.started:
+            # stay until Arcade's page is drawn (at most 25 s)
+            if READY.exists() or time.monotonic() - self.since > 25:
+                Gtk.main_quit()
+                return False
+        elif self.counting and time.monotonic() - self.t0 >= WAIT:
+            self.go()
+        self.area.queue_draw()
+        return True
+
+    def key(self, w, e):
+        k = Gdk.keyval_name(e.keyval) or ""
+        if k in ("Left", "Up"):
+            self.move(-1)
+        elif k in ("Right", "Down", "Tab"):
+            self.move(1)
+        elif k in ("Return", "KP_Enter", "space"):
+            self.go()
+        elif k == "Escape":
+            self.sel = [c[0] for c in CHOICES].index(self.want)
+            self.go()
+        return True
+
+    def tap(self, x, y):
+        for i, (bx, by, bw, bh) in enumerate(self.boxes):
+            if bx <= x <= bx + bw and by <= y <= by + bh:
+                self.sel = i
+                self.go()
+                return True
+        self.counting = False
+        self.area.queue_draw()
+        return True
+
+    def gamepad(self):
+        """The built-in gamepad, read here (the gamepad mouse rests while this is open)."""
+        try:
+            import evdev
+            from evdev import ecodes as E
+        except ImportError:
+            return
+        pad = None
+        for path in evdev.list_devices():
+            try:
+                d = evdev.InputDevice(path)
+            except OSError:
+                continue
+            if "gamepad" in d.name.lower() and not d.name.startswith("Glyph"):
+                pad = d
+                break
+        if not pad:
+            return
+        stick = 0
+        try:
+            for ev in pad.read_loop():
+                if ev.type == E.EV_KEY and ev.value == 1:
+                    if ev.code in (E.BTN_DPAD_LEFT, E.BTN_DPAD_UP):
+                        GLib.idle_add(self.move, -1)
+                    elif ev.code in (E.BTN_DPAD_RIGHT, E.BTN_DPAD_DOWN):
+                        GLib.idle_add(self.move, 1)
+                    elif ev.code in (E.BTN_SOUTH, E.BTN_EAST, E.BTN_START):
+                        GLib.idle_add(self.go)
+                elif ev.type == E.EV_ABS and ev.code in (E.ABS_HAT0X, E.ABS_HAT0Y) and ev.value:
+                    GLib.idle_add(self.move, 1 if ev.value > 0 else -1)
+                elif ev.type == E.EV_ABS and ev.code == E.ABS_X:
+                    info = pad.absinfo(E.ABS_X)
+                    mid, half = (info.max + info.min) / 2, (info.max - info.min) / 2 or 1
+                    v = (ev.value - mid) / half
+                    now = -1 if v < -.6 else 1 if v > .6 else 0
+                    if now and now != stick:
+                        GLib.idle_add(self.move, now)
+                    stick = now
+        except OSError:
+            pass
+
+    # ---------- drawing: the design's boot screen ----------
+    def text(self, cr, s, font, colour, cx, y, spacing=0):
+        lay = PangoCairo.create_layout(cr)
+        lay.set_font_description(Pango.FontDescription.from_string(font))
+        if spacing:
+            attrs = Pango.AttrList()
+            attrs.insert(Pango.attr_letter_spacing_new(int(spacing * Pango.SCALE)))
+            lay.set_attributes(attrs)
+        lay.set_text(s, -1)
+        tw, th = lay.get_pixel_size()
+        cr.set_source_rgba(*colour)
+        cr.move_to(cx - tw / 2, y)
+        PangoCairo.show_layout(cr, lay)
+        return th
+
+    def draw(self, w, cr):
+        a = self.get_allocation()
+        W, H = a.width, a.height
+        cr.set_source_rgba(*rgb(COL["lo"]))
+        cr.paint()
+        # scanlines, as Arcade
+        cr.set_source_rgba(0, 0, 0, .14)
+        for y in range(0, H, 3):
+            cr.rectangle(0, y, W, 1)
+        cr.fill()
+        nl = self.nl
+        y = H * 0.24
+        y += self.text(cr, "GLYPH", f"IBM Plex Mono Bold {max(40, min(72, W // 16))}px", rgb(COL["text"]), W / 2, y, spacing=14)
+        name = [c[2 if nl else 1] for c in CHOICES][self.sel]
+        if self.started:
+            sub = ("BEZIG MET " if nl else "STARTING ") + name
+        elif self.counting:
+            sub = ("START " if nl else "STARTING ") + name
+        else:
+            sub = "KIES" if nl else "CHOOSE"
+        y += 10
+        y += self.text(cr, sub, "IBM Plex Mono SemiBold 15px", rgb(COL["label"]), W / 2, y, spacing=2)
+        # the bar: fills in 3 s while counting; full once started; stands still once you chose to choose
+        bw, bh = min(420, W * 0.5), 12
+        bx, by = (W - bw) / 2, y + 22
+        cr.set_source_rgba(*rgb(COL["lo"]))
+        cr.rectangle(bx, by, bw, bh)
+        cr.fill()
+        cr.set_source_rgba(*rgb(COL["hi"]))
+        cr.set_line_width(1)
+        cr.rectangle(bx + .5, by + .5, bw - 1, bh - 1)
+        cr.stroke()
+        if self.started:
+            part = 1.0
+        else:
+            part = min(1.0, (time.monotonic() - self.t0) / WAIT) if self.counting else getattr(self, "part", 0)
+            self.part = part
+        cr.set_source_rgba(*rgb(COL["amber"]))
+        cr.rectangle(bx + 2, by + 2, max(0, (bw - 4) * part), bh - 4)
+        cr.fill()
+        # the three choices
+        cw, ch, gap = min(220, W * 0.2), 54, 18
+        total = cw * len(CHOICES) + gap * (len(CHOICES) - 1)
+        cx0, cy = (W - total) / 2, by + bh + 46
+        self.boxes = []
+        for i, c in enumerate(CHOICES):
+            x = cx0 + i * (cw + gap)
+            on = i == self.sel
+            self.boxes.append((x, cy, cw, ch))
+            cr.set_source_rgba(0, 0, 0, .55)
+            cr.rectangle(x + 4, cy + 4, cw, ch)
+            cr.fill()
+            cr.set_source_rgba(*rgb(COL["tan"] if on else COL["panel"]))
+            cr.rectangle(x, cy, cw, ch)
+            cr.fill()
+            cr.set_source_rgba(*rgb(COL["amber"] if on else COL["hi"]))
+            cr.set_line_width(2 if on else 1)
+            cr.rectangle(x + .5, cy + .5, cw - 1, ch - 1)
+            cr.stroke()
+            label = c[2 if nl else 1] + ("  ✓" if c[0] == self.want else "")
+            self.text(cr, label, "IBM Plex Mono Bold 16px", rgb(COL["tink"] if on else COL["text"]), x + cw / 2, cy + ch / 2 - 11, spacing=2)
+        hint = ("◀ ▶ kiezen · A / B / Enter starten · ✓ = Opstarten in (aan/uit-menu van Arcade)" if nl
+                else "◀ ▶ choose · A / B / Enter start · ✓ = Boot into (Arcade's power menu)")
+        self.text(cr, hint, "IBM Plex Mono 13px", rgb(COL["label"]), W / 2, cy + ch + 28, spacing=1)
+        return False
+
+
+def main():
+    if "--help" in sys.argv[1:]:
+        print(__doc__)
+        return
+    if select_held():
+        return  # Select held: the desktop, this time
+    try:
+        PAUSE.write_text(f"{os.getpid()} arcade\n")   # the gamepad mouse rests: this reads the gamepad
+    except OSError:
+        pass
+    w = Choice()
+    w.connect("destroy", Gtk.main_quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *a: (Gtk.main_quit(), False)[1])
+    w.show_all()
+    try:
+        Gtk.main()
+    finally:
+        try:
+            if PAUSE.read_text().split()[:1] == [str(os.getpid())]:
+                PAUSE.unlink()
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

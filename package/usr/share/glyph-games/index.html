@@ -647,7 +647,7 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
+const STRINGS = ["Console","Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
   "Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one.","Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
@@ -656,7 +656,7 @@ const STRINGS = ["Search (keyboard)","Installed only","On","Off","Not installed"
   "Opens Lutris, for the Wine version, DXVK and the rest.","Arcade itself writes nothing to Lutris.","Source","Runner","Year","Platform","Steam keeps it up to date",
   "ready via Steam","ready","up to date","Power mode","change","Log","Loading…","No log yet: Arcade keeps the log of the games it starts itself.",
   "Game stopped","%s stopped after %d seconds.","%s did not start.","space","Boot into","Desktop","Arcade","Arcade in handheld mode",
-  "What opens when the handheld starts: Arcade, or the Glyph desktop.","L1 · R1 (large cover)","Info · options","Covers","Running","WIFI OFF","BT OFF","Sleep","Restart","Switch off","To the desktop","Cancel","screen off, wake with a key","start again",
+  "What the handheld starts into. Console: Arcade comes back by itself when it closes. At the start you can choose another one for that time.","L1 · R1 (large cover)","Info · options","Covers","Running","WIFI OFF","BT OFF","Sleep","Restart","Switch off","To the desktop","Cancel","screen off, wake with a key","start again",
   "shut down","Arcade to the background","Again to confirm","Quick menu","Sound and screen","Volume","Brightness","Connections","Wifi","Bluetooth","Battery","System",
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
@@ -742,7 +742,7 @@ const VIEW_ROWS = [["shelf","Covers"],["letters","Letters"],["lutris","Lutris pi
 const KEY_LINES = [["A","Play game"],["B","Back"],["X","Install a game"],["Y","Large cover"],["Start","Options for this game"],["L1","Menu"],["R1","Category"],
   ["L1 · R1 (large cover)","Info · options"],["L2 · R2","Previous or next letter"],["Select","Search"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
   ["R3 (press the right stick)","Quick menu"],["Select + A","Quick settings"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
-const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"]];
+const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"],["console","Console"]];
 const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time"],["year","Year"]];
 
 /* the menu: rows you move through with the D-pad. Rows on one line (the two tiles,
@@ -1316,7 +1316,7 @@ function openInstall() {
 /* ---------- Arcade's own power menu (the small tab on the right): sleep, restart, off, to the desktop ---------- */
 const PROWS = [["sleep", "Sleep", "screen off, wake with a key"], ["restart", "Restart", "start again"],
   ["off", "Switch off", "shut down"], ["boot", "Boot into", ""], ["desktop", "To the desktop", "Arcade to the background"], ["cancel", "Cancel", "B"]];
-const BOOT_NAMES = {off:"Desktop", always:"Arcade", handheld:"Arcade in handheld mode"};
+const BOOT_NAMES = {off:"Desktop", always:"Arcade", handheld:"Arcade in handheld mode", console:"Console"};
 let pSel = 0, pArmed = null;
 function openPower() {
   if (modal) return;
@@ -1327,14 +1327,14 @@ function renderPower() {
   $("#pbody").innerHTML = `<div class="box">` + PROWS.map(([k, label, hint], i) =>
     `<button class="brow${i === pSel ? " cur" : ""}" data-p="${i}"><span>${esc(t(label))}</span>` +
     `<span class="c">${esc(k === "boot" ? "◀ " + t(BOOT_NAMES[autoMode] || autoMode) + " ▶" : pArmed === k ? t("Again to confirm") : t(hint))}</span></button>`).join("") +
-    `</div>` + (PROWS[pSel][0] === "boot" ? `<div class="qhelp">${esc(t("What opens when the handheld starts: Arcade, or the Glyph desktop."))}</div>` : "");
+    `</div>` + (PROWS[pSel][0] === "boot" ? `<div class="qhelp">${esc(t("What the handheld starts into. Console: Arcade comes back by itself when it closes. At the start you can choose another one for that time."))}</div>` : "");
 }
 function powerKey(k) {
   if (k === "UP") pSel = Math.max(0, pSel - 1);
   else if (k === "DOWN") pSel = Math.min(PROWS.length - 1, pSel + 1);
   else if (k === "B") return closeModal();
   else if (PROWS[pSel][0] === "boot" && (k === "A" || k === "LEFT" || k === "RIGHT")) {
-    const order = ["always", "handheld", "off"], i = order.indexOf(autoMode);
+    const order = ["always", "console", "off"], i = Math.max(0, order.indexOf(autoMode));
     setAuto(order[(i + (k === "LEFT" ? 2 : 1)) % 3]).then(renderPower);
   }
   else if (k === "A") {
