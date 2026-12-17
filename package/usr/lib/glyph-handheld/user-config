@@ -78,7 +78,19 @@ fi
 # replaces the older line that opened Arcade a few seconds after the start screen
 if [ -f "$AS" ] && command -v glyph-games >/dev/null; then
   sed -i '/Glyph handheld: Games at login when Start-up in its menu says so/d; /glyph-games --autostart/d' "$AS"
-  grep -q "glyph-handheld/boot-choice" "$AS" || printf '\n# Glyph handheld: the start-up choice (Desktop, Arcade, Console)\n/usr/lib/glyph-handheld/boot-choice >/dev/null 2>&1 &\n' >> "$AS"
+  # first in the file, before the desktop: it waits until the choice is drawn, so the background
+  # and the taskbar start under it and never flash by (the line at the end of 17 December goes)
+  sed -i '/Glyph handheld: the start-up choice (Desktop, Arcade, Console)/d; \|^/usr/lib/glyph-handheld/boot-choice >/dev/null 2>&1 &$|d' "$AS"
+  if ! grep -q "glyph-handheld/boot-choice --start" "$AS"; then
+    sed -i '1a # Glyph handheld: the start-up choice first (Desktop, Arcade, Console); the desktop starts under it\n/usr/lib/glyph-handheld/boot-choice --start >/dev/null 2>\&1' "$AS"
+  fi
+fi
+# Start-up is Arcade unless you chose otherwise: the old default "off" becomes Arcade once
+GCF="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/glyph.conf"
+if [ -f "$GCF" ] && ! grep -q '^games_boot_default=arcade' "$GCF"; then
+  grep -q '^games_autostart=off' "$GCF" && sed -i 's/^games_autostart=off$/games_autostart=always/' "$GCF"
+  grep -q '^games_autostart=' "$GCF" || echo "games_autostart=always" >> "$GCF"
+  echo "games_boot_default=arcade" >> "$GCF"
 fi
 # the start-up screen stops once Glyph runs (splash end; the handover is below);
 # the lines of the hand-made test of 9 December go
