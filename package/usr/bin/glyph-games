@@ -344,7 +344,7 @@ def games():
 SETTINGS = {"view": ("letters", "lutris"),                      # games_view= (old: Letters or Lutris pictures)
             "look": ("shelf", "letters", "lutris"),             # games_look=: Covers (the console look), Letters, Lutris pictures
             "sort": ("name", "last", "playtime", "year"),       # games_sort=
-            "autostart": ("off", "handheld", "always", "console"),  # games_autostart=: at login (boot-choice):
+            "autostart": ("always", "off", "handheld", "console"),  # games_autostart=: at login (boot-choice):
                                                         # desktop, Arcade (also: only in handheld mode), Console
             "shown": ("installed", "all")}                      # games_shown=: installed only, or also your not installed Steam/GOG games
 
