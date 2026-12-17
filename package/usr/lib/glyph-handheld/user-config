@@ -46,6 +46,16 @@ if [ -f "$RC" ] && ! grep -q 'name="WarpCursor"' "$RC"; then
   sed -i 's|</keyboard>|  <!-- Glyph handheld: the pointer to the middle when the gamepad mouse comes back -->\n    <keybind key="C-A-j"><action name="WarpCursor" to="output" x="center" y="center" /></keybind>\n  </keyboard>|' "$RC"
 fi
 
+# Steam's main window opens wider than the RP6's screen (its right side fell off): it opens
+# maximized, so it fits (Glyph's own rules for steamwebhelper stay)
+if [ -f "$RC" ] && ! grep -q 'Glyph handheld: Steam fits the screen' "$RC"; then
+  if grep -q '</windowRules>' "$RC"; then
+    sed -i 's|</windowRules>|  <!-- Glyph handheld: Steam fits the screen -->\n    <windowRule identifier="steamwebhelper" title="Steam"><action name="Maximize" /></windowRule>\n  </windowRules>|' "$RC"
+  else
+    sed -i 's|</labwc_config>|  <!-- Glyph handheld: Steam fits the screen -->\n  <windowRules>\n    <windowRule identifier="steamwebhelper" title="Steam"><action name="Maximize" /></windowRule>\n  </windowRules>\n</labwc_config>|' "$RC"
+  fi
+fi
+
 # the on-screen keyboard (wvkbd): started hidden, Select+Y on the gamepad
 # (glyph-padmouse) shows and hides it; squeekboard did not appear on labwc
 AS="${XDG_CONFIG_HOME:-$HOME/.config}/glyph/labwc/autostart"
