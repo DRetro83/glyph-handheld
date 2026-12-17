@@ -211,6 +211,9 @@ LUTRIS_CONF = [Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "lutr
                HOME / ".var/app/net.lutris.Lutris/config/lutris/lutris.conf",
                LUTRIS_DATA[0] / "lutris.conf"]
 KINDS = {"banner": "banners", "cover": "coverart"}
+# where Lutris keeps the pictures of a service's games (under ~/.cache/lutris/<service>/)
+SERVICE_PICS = {"cover": ("coverart", "covers"),
+                "banner": ("banners", "banners/large", "banners/medium", "banners/small", "header")}
 IMAGES = {}  # (kind, game id) -> file, filled by games()
 GAMES = {}   # game id -> what /api/update needs (service, its id there, folder), filled by games()
 
@@ -240,12 +243,22 @@ def find_picture(kind, g):
                 f = base / sub / f"{name}.{ext}"
                 if f.is_file():
                     return f
-        if g.get("service") and re.fullmatch(r"[\w.-]{1,80}", str(g.get("service_id") or "")):
-            d = base / str(g["service"]) / sub
-            if d.is_dir():
-                for f in d.glob(f"{g['service_id']}.*"):
-                    if f.is_file():
-                        return f
+        # a Steam/GOG game: Lutris keeps its pictures per service, named by the game's slug or its
+        # number there (on the RP6: steam/covers, steam/banners, steam/header by slug;
+        # gog/banners/large|medium|small)
+        svc = str(g.get("service") or "")
+        if re.fullmatch(r"[a-z0-9_-]{1,30}", svc):
+            keys = [k for k in (str(g.get("service_id") or ""), *names, str(g.get("service_slug") or ""))
+                    if re.fullmatch(r"[\w.-]{1,80}", k)]
+            for folder in SERVICE_PICS[kind]:
+                d = base / svc / folder
+                if not d.is_dir():
+                    continue
+                for k in keys:
+                    for ext in ("jpg", "png", "jpeg", "webp"):
+                        f = d / f"{k}.{ext}"
+                        if f.is_file():
+                            return f
     return None
 
 
@@ -307,7 +320,7 @@ def games():
         if not r.get("id") or not svc or (svc, sid) in known or (slug and slug in known):
             continue
         gid = -int(r["id"])   # below 0: Arcade's own number for a game Lutris has not added yet
-        g = {"slug": slug, "service": svc, "service_id": sid}
+        g = {"slug": slug, "service": svc, "service_id": sid, "service_slug": str(r.get("slug") or "")}
         pics = {}
         for kind in KINDS:
             f = find_picture(kind, g)
