@@ -17,6 +17,7 @@ The choice is for this start only; Start-up changes in Arcade's power menu.
 For Arcade and Console the screen stays until Arcade's window is there.
 """
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -307,6 +308,14 @@ def start_first():
         pass
     if select_held():
         return  # Select held: the desktop, this time
+    # the screens as set in Settings -> Display first (the RP6's panel turned to lying): this line
+    # comes before Glyph's own 'glyph-screens apply', and the choice came up standing (RP6, 17 Dec)
+    if shutil.which("glyph-screens") and shutil.which("wlr-randr"):
+        try:
+            subprocess.run(["glyph-screens", "apply"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=8)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     subprocess.Popen([sys.executable, os.path.abspath(__file__)], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     t = time.monotonic()
