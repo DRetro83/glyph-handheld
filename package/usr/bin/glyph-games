@@ -1121,6 +1121,12 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 return self.reply(400, {"error": "quick"})
             return self.reply(200, quick_state())
+        if path == "/api/ready":   # the page is drawn with your games: the start-up screen may go
+            try:
+                (Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "glyph-games.ready").write_text("1\n")
+            except OSError:
+                pass
+            return self.reply(200, {"ok": True})
         if path == "/api/power":   # Arcade's own power menu
             what = data.get("what")
             gs = which("glyph-shutdown")
@@ -1176,14 +1182,6 @@ def webkit_window(url):
     win.fullscreen()
     view = WebKit2.WebView()
     view.get_settings().set_enable_developer_extras(True)
-    # tell the start-up screen (boot-choice) that Arcade is on screen, so it can go
-    def ready(v, ev):
-        if ev == WebKit2.LoadEvent.FINISHED:
-            try:
-                (Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "glyph-games.ready").write_text("1\n")
-            except OSError:
-                pass
-    view.connect("load-changed", ready)
     view.load_uri(url)
     win.add(view)
     win.connect("destroy", Gtk.main_quit)

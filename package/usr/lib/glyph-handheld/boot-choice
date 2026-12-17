@@ -243,8 +243,10 @@ class Choice(Gtk.Window):
             cr.rectangle(0, y, W, 1)
         cr.fill()
         nl = self.nl
-        y = H * 0.24
-        y += self.text(cr, "GLYPH", f"IBM Plex Mono Bold {max(40, min(72, W // 16))}px", rgb(COL["text"]), W / 2, y, spacing=14)
+        # sizes grow with the screen (the RP6: 1280 x 720 for apps)
+        u = max(1.0, min(W / 960, H / 540))
+        y = H * 0.2
+        y += self.text(cr, "GLYPH", f"IBM Plex Mono Bold {int(64 * u)}px", rgb(COL["text"]), W / 2, y, spacing=16 * u)
         name = [c[2 if nl else 1] for c in CHOICES][self.sel]
         if self.started:
             sub = ("BEZIG MET " if nl else "STARTING ") + name
@@ -252,11 +254,11 @@ class Choice(Gtk.Window):
             sub = ("START " if nl else "STARTING ") + name
         else:
             sub = "KIES" if nl else "CHOOSE"
-        y += 10
-        y += self.text(cr, sub, "IBM Plex Mono SemiBold 15px", rgb(COL["label"]), W / 2, y, spacing=2)
+        y += 10 * u
+        y += self.text(cr, sub, f"IBM Plex Mono SemiBold {int(18 * u)}px", rgb(COL["label"]), W / 2, y, spacing=2 * u)
         # the bar: fills in 3 s while counting; full once started; stands still once you chose to choose
-        bw, bh = min(420, W * 0.5), 12
-        bx, by = (W - bw) / 2, y + 22
+        bw, bh = W * 0.42, int(14 * u)
+        bx, by = (W - bw) / 2, y + 24 * u
         cr.set_source_rgba(*rgb(COL["lo"]))
         cr.rectangle(bx, by, bw, bh)
         cr.fill()
@@ -273,9 +275,9 @@ class Choice(Gtk.Window):
         cr.rectangle(bx + 2, by + 2, max(0, (bw - 4) * part), bh - 4)
         cr.fill()
         # the three choices
-        cw, ch, gap = min(220, W * 0.2), 54, 18
+        cw, ch, gap = W * 0.22, int(66 * u), int(22 * u)
         total = cw * len(CHOICES) + gap * (len(CHOICES) - 1)
-        cx0, cy = (W - total) / 2, by + bh + 46
+        cx0, cy = (W - total) / 2, by + bh + 52 * u
         self.boxes = []
         for i, c in enumerate(CHOICES):
             x = cx0 + i * (cw + gap)
@@ -292,10 +294,10 @@ class Choice(Gtk.Window):
             cr.rectangle(x + .5, cy + .5, cw - 1, ch - 1)
             cr.stroke()
             label = c[2 if nl else 1] + ("  ✓" if c[0] == self.want else "")
-            self.text(cr, label, "IBM Plex Mono Bold 16px", rgb(COL["tink"] if on else COL["text"]), x + cw / 2, cy + ch / 2 - 11, spacing=2)
+            self.text(cr, label, f"IBM Plex Mono Bold {int(20 * u)}px", rgb(COL["tink"] if on else COL["text"]), x + cw / 2, cy + ch / 2 - 14 * u, spacing=2 * u)
         hint = ("◀ ▶ kiezen · A / B / Enter starten · ✓ = Opstarten in (aan/uit-menu van Arcade)" if nl
                 else "◀ ▶ choose · A / B / Enter start · ✓ = Boot into (Arcade's power menu)")
-        self.text(cr, hint, "IBM Plex Mono 13px", rgb(COL["label"]), W / 2, cy + ch + 28, spacing=1)
+        self.text(cr, hint, f"IBM Plex Mono {int(15 * u)}px", rgb(COL["label"]), W / 2, cy + ch + 32 * u, spacing=1)
         return False
 
 
