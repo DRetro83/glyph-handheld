@@ -407,7 +407,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 .kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
 </style>
 </head>
-<body class="compact">
+<body class="compact shelf">
 <div id="app">
   <div class="titlebar">
     <span class="tlabel">Arcade</span>
@@ -697,6 +697,8 @@ async function load(keepId) {
   if (demo) toast(t("Demo: start glyph-games to see your own games"));
   loadVersions();
   loadRunning();
+  /* drawn with your games: the start-up screen (boot-choice) may go now */
+  if (!demo && !window._told) { window._told = true; requestAnimationFrame(() => requestAnimationFrame(() => api("ready", {}).catch(() => {}))); }
 }
 
 /* ---------- categories ---------- */
