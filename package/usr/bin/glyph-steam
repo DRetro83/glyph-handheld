@@ -42,6 +42,8 @@ Big Picture: the gamepad belongs to Steam then.
 
 Lutris finds Steam and its games through the command steam (/usr/games/steam starts this).
 GLYPH_STEAM_ROOT puts Steam elsewhere (for tests).
+Steam's own scale is 1.0 (STEAM_FORCE_DESKTOPUI_SCALING; GLYPH_STEAM_SCALE sets another): with
+the screen's 1.5 on top its pages did not fit the RP6's screen.
 Steam's own pages draw without the GPU (-cef-disable-gpu, -cef-disable-gpu-compositing):
 with it they came out green and wrong on the RP6. GLYPH_STEAM_CEF_GPU=1 gives it back.
 """
@@ -573,6 +575,10 @@ def env_for_steam():
     env = dict(os.environ)
     paths = [str(OWN_LIB), str(CLIENT.parent)] + [p for p in env.get("LD_LIBRARY_PATH", "").split(":") if p]
     env["LD_LIBRARY_PATH"] = ":".join(paths)
+    # Steam took the screen's scale (1.5 on the RP6: 1280 x 720 for apps) on top of its own, so its
+    # pages had about 850 points of width and the store (about 1000 at least) fell off on the right.
+    # Steam's own scale 1.0 makes it fit; GLYPH_STEAM_SCALE sets another (e.g. 1.25).
+    env.setdefault("STEAM_FORCE_DESKTOPUI_SCALING", os.environ.get("GLYPH_STEAM_SCALE", "1"))
     return env
 
 
