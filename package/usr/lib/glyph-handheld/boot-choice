@@ -1,22 +1,28 @@
 #!/usr/bin/python3
 """Glyph handheld: the start-up choice, right after the login (labwc's autostart).
 
-A screen in Arcade's look, over everything, so the desktop does not flash by:
-GLYPH, a bar that fills in 3 seconds, and below it three choices:
+The start-up screen (Plymouth's Glyph theme) as it ends, drawn again over everything
+(same pictures, same places, the bar full), so the desktop does not flash by; under it
+three small choices:
 
     DESKTOP      the Glyph desktop
     ARCADE       Arcade opens, over the desktop
     CONSOLE      Arcade opens and comes back by itself when it closes
 
 The one of Start-up (Arcade's power menu: Boot into; games_autostart in glyph.conf)
-is lit. When the bar is full it goes on with that one. Left/right (D-pad, stick or
+is lit; a thin line under it fills in 3 seconds, then it goes on with that one.
+Arcade already starts behind this screen meanwhile (faster); the gamepad is held
+here (grab) so Arcade behind it does not react, and Arcade gets the focus after. Left/right (D-pad, stick or
 arrow keys) stops the bar; Enter, A or B starts the lit one; Esc goes on with Start-up.
 Select held while it starts: the desktop, this time (the way out of Console).
 
 The choice is for this start only; Start-up changes in Arcade's power menu.
 For Arcade and Console the screen stays until Arcade's window is there.
 """
+import glob
+import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -32,17 +38,79 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
+import cairo  # noqa: E402
 
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 PAUSE = RUN / "glyph-padmouse.pause"      # the gamepad mouse rests while this is open
 READY = RUN / "glyph-games.ready"          # glyph-games writes it when its page is drawn
 UP = RUN / "glyph-boot-choice.up"          # this screen is drawn: the desktop may start under it
+LOG = RUN / "glyph-boot-choice.log"        # how long each step took (for slow starts)
+THEME = Path("/usr/share/plymouth/themes/glyph")   # the start-up screen this one looks like
 WAIT = 3.0                                 # seconds before it goes on by itself
 CHOICES = [("off", "DESKTOP", "BUREAUBLAD"), ("always", "ARCADE", "ARCADE"), ("console", "CONSOLE", "CONSOLE")]
 # the design's colours (Arcade keeps its own, whatever the Glyph theme is)
 COL = {"lo": "#0c0b0a", "panel": "#1a1714", "win": "#2c2925", "hi": "#57514a", "tan": "#a8957c",
        "tanlo": "#6e5f4c", "text": "#e6dac4", "label": "#c7bba6", "amber": "#ffb340", "tink": "#0c0b0a"}
+
+
+T0 = time.monotonic()
+
+
+def log(what):
+    try:
+        with LOG.open("a") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} +{time.monotonic() - T0:5.2f}s {what}\n")
+    except OSError:
+        pass
+
+
+def floats(txt):
+    try:
+        v = [float(x) for x in txt.split(",")]
+        return (*v, 1.0) if len(v) == 3 else None
+    except ValueError:
+        return None
+
+
+def boot_look():
+    """The Plymouth theme's pictures, font size and colours (see glyph's extras/boot)."""
+    try:
+        s = (THEME / "glyph.script").read_text()
+    except OSError:
+        s = ""
+    look = {"bg": (0, 0, 0, 1), "text": rgb(COL["text"]), "dim": rgb(COL["label"]), "tan": rgb(COL["tan"]), "fs": 0}
+    m = re.search(r"^fs = (\d+);", s, re.M)
+    if m:
+        look["fs"] = int(m.group(1))
+    m = re.search(r"SetBackgroundTopColor\(([^)]*)\)", s)
+    if m and floats(m.group(1)):
+        look["bg"] = floats(m.group(1))
+    for key, pat in (("text", r'"GLYPH", ([^"]*?), 1, "'), ("dim", r'"D E B I A N[^"]*", ([^"]*?), 1, "'),
+                     ("tan", r'"Starting …", ([^"]*?), 1, "')):
+        m = re.search(pat, s)
+        if m and floats(m.group(1)):
+            look[key] = floats(m.group(1))
+    for name in ("logo", "sub", "seg_on", "seg_off", "starting"):
+        try:
+            look[name] = cairo.ImageSurface.create_from_png(str(THEME / f"{name}.png"))
+        except Exception:
+            look[name] = None
+    return look
+
+
+def panel_size():
+    """The screen in pixels, lying (Plymouth draws in these): (wide, high), or None."""
+    for st in sorted(glob.glob("/sys/class/drm/card*-*/status")):
+        try:
+            if open(st).read().strip() != "connected":
+                continue
+            w, h = open(os.path.join(os.path.dirname(st), "modes")).readline().strip().split("x")[:2]
+            w, h = int(w), int(re.match(r"\d+", h).group())
+            return max(w, h), min(w, h)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
 
 
 def kv(path):
@@ -97,6 +165,9 @@ class Choice(Gtk.Window):
         self.t0 = time.monotonic()
         self.counting = True
         self.started = None          # the choice made, once made
+        self.proc, self.proc_mode = None, None   # Arcade, started behind this screen
+        self.look = boot_look()
+        self.ps = panel_size()
         self.boxes = []              # where the three choices are drawn (for touch)
         self.area = Gtk.DrawingArea()
         self.area.connect("draw", self.draw)
@@ -107,6 +178,30 @@ class Choice(Gtk.Window):
         self.connect("touch-event", lambda w, e: e.type == Gdk.EventType.TOUCH_END and self.tap(e.x, e.y))
         GLib.timeout_add(40, self.tick)
         threading.Thread(target=self.gamepad, daemon=True).start()
+
+    # ---------- Arcade behind this screen ----------
+    def spawn(self, mode):
+        self.stop_arcade()
+        try:
+            READY.unlink()
+        except OSError:
+            pass
+        args = ["glyph-games"] + (["--console"] if mode == "console" else [])
+        try:
+            self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, start_new_session=True)
+            self.proc_mode = mode
+            log(f"Arcade starts ({mode})")
+        except OSError:
+            self.proc = None
+
+    def stop_arcade(self):
+        if self.proc and self.proc.poll() is None:
+            try:
+                os.kill(self.proc.pid, signal.SIGUSR1)   # Arcade closes and stays closed (also Console)
+            except OSError:
+                pass
+        self.proc, self.proc_mode = None, None
 
     # ---------- what happens ----------
     def move(self, d):
@@ -122,18 +217,14 @@ class Choice(Gtk.Window):
         self.started = CHOICES[self.sel][0]
         self.counting = False
         self.area.queue_draw()
+        log(f"chosen: {self.started}")
         if self.started == "off":
+            self.stop_arcade()
             Gtk.main_quit()
             return False
-        try:
-            READY.unlink()
-        except OSError:
-            pass
-        args = ["glyph-games"] + (["--console"] if self.started == "console" else [])
-        try:
-            subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError:
+        if self.proc_mode != self.started or not self.proc or self.proc.poll() is not None:
+            self.spawn(self.started)
+        if not self.proc:
             Gtk.main_quit()
             return False
         self.since = time.monotonic()
@@ -143,6 +234,7 @@ class Choice(Gtk.Window):
         if self.started:
             # stay until Arcade's page is drawn (at most 25 s)
             if READY.exists() or time.monotonic() - self.since > 25:
+                log("Arcade ready" if READY.exists() else "Arcade not ready after 25 s")
                 Gtk.main_quit()
                 return False
         elif self.counting and time.monotonic() - self.t0 >= WAIT:
@@ -191,6 +283,11 @@ class Choice(Gtk.Window):
                 break
         if not pad:
             return
+        try:
+            pad.grab()       # Arcade, starting behind this screen, must not see these presses
+        except OSError:
+            pass
+        self.pad = pad
         stick = 0
         try:
             for ev in pad.read_loop():
@@ -232,72 +329,78 @@ class Choice(Gtk.Window):
     def draw(self, w, cr):
         if not getattr(self, "up", False):   # the first picture: the desktop may start under this now
             self.up = True
+            log("choice on screen")
             GLib.idle_add(lambda: (UP.write_text("1\n") if UP.parent.is_dir() else None, False)[1])
+            if self.want != "off":           # Arcade loads behind this screen meanwhile
+                GLib.timeout_add(150, lambda: (self.started or self.proc or self.spawn(self.want), False)[1])
         a = self.get_allocation()
         W, H = a.width, a.height
-        cr.set_source_rgba(*rgb(COL["lo"]))
+        L = self.look
+        # Plymouth draws in the screen's own pixels: draw in those too, scaled to ours
+        PW = (self.ps[0] if W >= H else self.ps[1]) if self.ps else (1920 if W >= H else 1080)
+        k = W / PW
+        PH = H / k
+        fs = L["fs"] or max(16, min(40, int(PH) // 54))
+        cr.set_source_rgba(*L["bg"])
         cr.paint()
-        # scanlines, as Arcade
-        cr.set_source_rgba(0, 0, 0, .14)
-        for y in range(0, H, 3):
-            cr.rectangle(0, y, W, 1)
-        cr.fill()
+        cr.save()
+        cr.scale(k, k)
+
+        def pic(img, txt, font, colour, x_mid, y, spacing=0):
+            if img:
+                cr.set_source_surface(img, x_mid - img.get_width() / 2, y)
+                cr.paint()
+                return img.get_height()
+            return self.text(cr, txt, font, colour, x_mid, y, spacing)
+        # as glyph.script places them
+        y0 = PH / 2 - fs * 6
+        lh = pic(L["logo"], "GLYPH", f"IBM Plex Mono Bold {fs * 3}px", L["text"], PW / 2, y0, 2)
+        pic(L["sub"], "DEBIAN 13 · LABWC", f"IBM Plex Mono {int(fs * 0.7)}px", L["dim"], PW / 2, y0 + lh + fs / 3, int(fs * 0.35))
+        n, gap = 24, 2
+        on = L["seg_on"]
+        sw, sh = (on.get_width(), on.get_height()) if on else (fs, int(fs * 0.6))
+        total = n * sw + (n - 1) * gap
+        x0, by = PW / 2 - total / 2, PH / 2 + fs
+        for i in range(n):            # the bar full, as the start-up screen ended
+            if on:
+                cr.set_source_surface(on, x0 + i * (sw + gap), by)
+                cr.paint()
+            else:
+                cr.set_source_rgba(*L["tan"])
+                cr.rectangle(x0 + i * (sw + gap), by, sw, sh)
+                cr.fill()
+        sy = by + sh + fs
+        sth = pic(L["starting"], "Starting …", f"IBM Plex Mono {int(fs * 0.8)}px", L["tan"], PW / 2, sy)
+        # the three choices, small, under it
         nl = self.nl
-        # sizes grow with the screen (the RP6: 1280 x 720 for apps)
-        u = max(1.0, min(W / 960, H / 540))
-        y = H * 0.2
-        y += self.text(cr, "GLYPH", f"IBM Plex Mono Bold {int(64 * u)}px", rgb(COL["text"]), W / 2, y, spacing=16 * u)
-        name = [c[2 if nl else 1] for c in CHOICES][self.sel]
-        if self.started:
-            sub = ("BEZIG MET " if nl else "STARTING ") + name
-        elif self.counting:
-            sub = ("START " if nl else "STARTING ") + name
-        else:
-            sub = "KIES" if nl else "CHOOSE"
-        y += 10 * u
-        y += self.text(cr, sub, f"IBM Plex Mono SemiBold {int(18 * u)}px", rgb(COL["label"]), W / 2, y, spacing=2 * u)
-        # the bar: fills in 3 s while counting; full once started; stands still once you chose to choose
-        bw, bh = W * 0.42, int(14 * u)
-        bx, by = (W - bw) / 2, y + 24 * u
-        cr.set_source_rgba(*rgb(COL["lo"]))
-        cr.rectangle(bx, by, bw, bh)
-        cr.fill()
-        cr.set_source_rgba(*rgb(COL["hi"]))
-        cr.set_line_width(1)
-        cr.rectangle(bx + .5, by + .5, bw - 1, bh - 1)
-        cr.stroke()
-        if self.started:
-            part = 1.0
-        else:
-            part = min(1.0, (time.monotonic() - self.t0) / WAIT) if self.counting else getattr(self, "part", 0)
-            self.part = part
-        cr.set_source_rgba(*rgb(COL["amber"]))
-        cr.rectangle(bx + 2, by + 2, max(0, (bw - 4) * part), bh - 4)
-        cr.fill()
-        # the three choices
-        cw, ch, gap = W * 0.22, int(66 * u), int(22 * u)
-        total = cw * len(CHOICES) + gap * (len(CHOICES) - 1)
-        cx0, cy = (W - total) / 2, by + bh + 52 * u
+        bw_all = max(total, fs * 27)
+        g = fs * 0.8
+        cw, ch = (bw_all - 2 * g) / 3, fs * 1.9
+        cx0, cy = PW / 2 - bw_all / 2, sy + sth + fs * 1.6
+        hi, panel = rgb(COL["hi"]), rgb(COL["panel"])
         self.boxes = []
         for i, c in enumerate(CHOICES):
-            x = cx0 + i * (cw + gap)
-            on = i == self.sel
-            self.boxes.append((x, cy, cw, ch))
-            cr.set_source_rgba(0, 0, 0, .55)
-            cr.rectangle(x + 4, cy + 4, cw, ch)
-            cr.fill()
-            cr.set_source_rgba(*rgb(COL["tan"] if on else COL["panel"]))
+            x = cx0 + i * (cw + g)
+            lit = i == self.sel
+            self.boxes.append((x * k, cy * k, cw * k, ch * k))
+            cr.set_source_rgba(*(L["tan"] if lit else panel))
             cr.rectangle(x, cy, cw, ch)
             cr.fill()
-            cr.set_source_rgba(*rgb(COL["amber"] if on else COL["hi"]))
-            cr.set_line_width(2 if on else 1)
+            cr.set_source_rgba(*(rgb(COL["amber"]) if lit else hi))
+            cr.set_line_width(2 if lit else 1)
             cr.rectangle(x + .5, cy + .5, cw - 1, ch - 1)
             cr.stroke()
-            label = c[2 if nl else 1] + ("  ✓" if c[0] == self.want else "")
-            self.text(cr, label, f"IBM Plex Mono Bold {int(20 * u)}px", rgb(COL["tink"] if on else COL["text"]), x + cw / 2, cy + ch / 2 - 14 * u, spacing=2 * u)
-        hint = ("◀ ▶ kiezen · A / B / Enter starten · ✓ = Opstarten in (aan/uit-menu van Arcade)" if nl
-                else "◀ ▶ choose · A / B / Enter start · ✓ = Boot into (Arcade's power menu)")
-        self.text(cr, hint, f"IBM Plex Mono {int(15 * u)}px", rgb(COL["label"]), W / 2, cy + ch + 32 * u, spacing=1)
+            label = c[2 if nl else 1] + (" ✓" if c[0] == self.want else "")
+            self.text(cr, label, f"IBM Plex Mono Bold {int(fs * 0.8)}px", L["bg"] if lit else L["text"],
+                      x + cw / 2, cy + ch / 2 - fs * 0.6, spacing=1)
+            if lit and self.counting:  # a thin line fills under the lit one: then it goes on
+                part = min(1.0, (time.monotonic() - self.t0) / WAIT)
+                cr.set_source_rgba(*rgb(COL["amber"]))
+                cr.rectangle(x, cy + ch + fs * 0.3, cw * part, max(2, fs * 0.15))
+                cr.fill()
+        hint = "◀ ▶ kiezen · A starten" if nl else "◀ ▶ choose · A start"
+        self.text(cr, hint, f"IBM Plex Mono {int(fs * 0.7)}px", L["dim"], PW / 2, PH - fs * 2.5)
+        cr.restore()
         return False
 
 
@@ -312,6 +415,8 @@ def start_first():
         return  # Select held: the desktop, this time
     # the screens as set in Settings -> Display first (the RP6's panel turned to lying): this line
     # comes before Glyph's own 'glyph-screens apply', and the choice came up standing (RP6, 17 Dec)
+    LOG.write_text("") if LOG.parent.is_dir() else None
+    log("start")
     if shutil.which("glyph-screens") and shutil.which("wlr-randr"):
         try:
             subprocess.run(["glyph-screens", "apply"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -321,8 +426,30 @@ def start_first():
     subprocess.Popen([sys.executable, os.path.abspath(__file__)], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     t = time.monotonic()
+    log("screens turned")
     while not UP.exists() and time.monotonic() - t < 4:
         time.sleep(0.05)
+    log("desktop starts")
+
+
+def focus_arcade():
+    """Arcade's window came while this screen held the keyboard: give it the focus, so it reads the
+    gamepad and the gamepad mouse rests (the D-pad and buttons did nothing, RP6 17 Dec)."""
+    if not shutil.which("glyph-toplevel"):
+        return
+    for _ in range(10):
+        try:
+            tops = json.loads(subprocess.run(["glyph-toplevel", "list"], capture_output=True, text=True,
+                                             timeout=5).stdout or "[]")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            tops = []
+        t = next((t for t in tops if "glyph-games" in str(t.get("app_id", "")).lower()), None)
+        if t:
+            subprocess.run(["glyph-toplevel", "focus", t["app_id"], t.get("title", "")],
+                           capture_output=True, timeout=5)
+            log("Arcade focused")
+            return
+        time.sleep(0.3)
 
 
 def main():
@@ -343,6 +470,19 @@ def main():
     w.show_all()
     try:
         Gtk.main()
+        chosen = w.started
+        w.destroy()                  # the screen goes first, then the keyboard is free
+        while Gtk.events_pending():
+            Gtk.main_iteration()
+        pad = getattr(w, "pad", None)
+        if pad:
+            try:
+                pad.ungrab()
+            except OSError:
+                pass
+        if chosen in ("always", "console"):
+            focus_arcade()
+            time.sleep(0.4)          # Arcade's own pause line comes with its focus
     finally:
         for f in (UP,):
             try:
