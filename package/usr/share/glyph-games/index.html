@@ -68,7 +68,12 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 .handle.lt{position:absolute;left:calc(-1 * var(--mainx,0px));top:auto;bottom:12px;margin:0;z-index:12}
 /* in Covers the power and search tabs are bigger and stand a bit higher, clear of the info bar */
 body.shelf .handle.pw{bottom:28px;height:auto}
-body.shelf #hsearch{margin:0}   /* an older rule gave it 16 px on the left: it touches the edge */
+body.shelf #hsearch{margin:0}
+/* the small tabs (power, search, back on the large cover) in the theme, as the design: the striped tan
+   of the tabs with a dark sign, no black box inside */
+.handle.pw>span{background:none;border:0;box-shadow:none;color:var(--tink);font-weight:700}
+.handle.pw svg{color:var(--tink)}
+.handle.pw:hover>span,.handle.pw:focus-visible>span{color:var(--tink)}   /* an older rule gave it 16 px on the left: it touches the edge */
 body.shelf .handle.pw>span{padding:8px 9px;font-size:calc(20px * var(--fs))}
 body.shelf .handle.pw svg{width:20px;height:20px}
 .handle.lt>span{transform:none}
