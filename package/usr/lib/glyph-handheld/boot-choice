@@ -214,6 +214,9 @@ def select_held():
     return False
 
 
+TURN = None
+
+
 def start_first():
     """boot-choice --start: the first line of the autostart. Becomes the choice itself (fork, before
     GTK is loaded: loading it twice was 0.85 s of black, RP6 18 Dec) and waits until it is drawn
@@ -232,7 +235,10 @@ def start_first():
         fd = os.open(os.devnull, os.O_RDWR)
         for n in (0, 1, 2):
             os.dup2(fd, n)
-        sys.argv = [sys.argv[0]]
+        sys.argv = [sys.argv[0], "--checked"]   # Select was looked at already
+        global TURN              # the screens turn while GTK loads
+        TURN = threading.Thread(target=turn_screens, daemon=True)
+        TURN.start()
         return                   # the child: the choice
     t = time.monotonic()
     while not UP.exists() and time.monotonic() - t < 4:
@@ -252,6 +258,8 @@ gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
 import cairo  # noqa: E402
+
+log("GTK loaded")
 
 
 class Choice(Gtk.Window):
@@ -540,7 +548,7 @@ def main():
     if "--help" in sys.argv[1:]:
         print(__doc__)
         return
-    if select_held():
+    if "--checked" not in sys.argv[1:] and select_held():
         return  # Select held: the desktop, this time
     try:
         PAUSE.write_text(f"{os.getpid()} arcade\n")   # the gamepad mouse rests: this reads the gamepad
@@ -549,9 +557,12 @@ def main():
     # the screens as set in Settings -> Display first (the RP6's panel turned to lying), while GTK
     # and the pictures load: the start-up screen's picture stays on the panel until this one comes
     log("choice runs")
-    turn = threading.Thread(target=turn_screens, daemon=True)
-    turn.start()
+    turn = TURN
+    if not turn:
+        turn = threading.Thread(target=turn_screens, daemon=True)
+        turn.start()
     w = Choice()
+    log("choice made")
     turn.join(timeout=8)
     log("screens turned")
     w.connect("destroy", Gtk.main_quit)
