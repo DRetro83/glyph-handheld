@@ -1173,7 +1173,7 @@ def webkit_window(url):
             gi.require_version("WebKit2", "4.1")
         except ValueError:
             gi.require_version("WebKit2", "4.0")
-        from gi.repository import Gtk, WebKit2
+        from gi.repository import Gdk, Gtk, WebKit2
     except (ImportError, ValueError):
         return False
     win = Gtk.Window(title="Arcade")
@@ -1184,6 +1184,16 @@ def webkit_window(url):
     win.set_decorated(False)
     win.fullscreen()
     view = WebKit2.WebView()
+    # dark until the page draws (white for a moment after the start-up choice, RP6 18 Dec)
+    try:
+        css = Gtk.CssProvider()
+        css.load_from_data(b"window, .background { background-color: #0c0b0a; }")
+        win.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        dark = Gdk.RGBA()
+        dark.parse("#0c0b0a")
+        view.set_background_color(dark)
+    except Exception:
+        pass
     view.get_settings().set_enable_developer_extras(True)
     view.load_uri(url)
     win.add(view)
