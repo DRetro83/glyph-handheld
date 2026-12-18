@@ -1197,6 +1197,8 @@ def webkit_window(url):
     view.get_settings().set_enable_developer_extras(True)
     view.load_uri(url)
     win.add(view)
+    view.set_can_focus(True)
+    win.set_focus(view)
     win.connect("destroy", Gtk.main_quit)
     # the gamepad mouse rests while Arcade is in front (Select+Home to the desktop: it works there)
     # A touch on the screen makes the window lose and get the focus for a moment: the mouse woke
@@ -1209,6 +1211,11 @@ def webkit_window(url):
             GLib.source_remove(away["t"])
             away["t"] = None
         mouse_rest("front", True)
+        # WebKit gives the gamepad only to a page whose view has the focus. Opened behind the start-up
+        # choice, the window got the focus later but the view inside it never did: no gamepad in
+        # Arcade, while it worked when Arcade was started by hand (RP6 18 Dec)
+        if not view.has_focus():
+            view.grab_focus()
         return False
 
     def really_away():
