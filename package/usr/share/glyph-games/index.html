@@ -2070,9 +2070,7 @@ function poll(now) {
     /* Select + a button, as on the desktop: Select+Y = the keyboard (Arcade's own, to search),
        Select+A = the quick menu. While Arcade is in front glyph-padmouse leaves these two to Arcade;
        the rest (Select+Home, Select+Back, Select+Start, Select+X) stay glyph-padmouse's. */
-    /* not in front (behind the start-up choice, or another window): the presses are not for Arcade
-       (pressing A on the choice must not start a game behind it) */
-    if (!document.hasFocus()) { for (const k in s) held[k] = s[k]; held.SEL = b(SELECT); requestAnimationFrame(poll); return; }
+    /* (behind the start-up choice the window is not shown at all: glyph-games' GLYPH_GAMES_HOLD) */
     const selNow = b(SELECT);
     if (selNow) {
       if (s.Y && !held.Y) act(modal === "kb" ? "B" : "SEARCH");

@@ -557,6 +557,12 @@ BAR_ARC = "// glyph-games: Arcade is open, the taskbar under the windows"
 STOPPED = threading.Event()   # stopped by the start-up choice (SIGUSR1): Console does not come back
 
 
+# Started behind the start-up choice (boot-choice: GLYPH_GAMES_HOLD=1): the window is made and the
+# page loads, but it shows only on SIGUSR2, once the choice let go of the keyboard. Shown under the
+# choice, the window never got the gamepad (RP6 18 Dec); shown like this it is as when started by hand.
+HOLD, SHOW = threading.Event(), threading.Event()
+
+
 def bar_under(on):
     try:
         t = BAR_CFG.read_text()
@@ -1239,7 +1245,22 @@ def webkit_window(url):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda *_: (STOPPED.set(), Gtk.main_quit(), False)[2])
     except (AttributeError, ImportError):
         pass
-    win.show_all()
+    def show(*_):
+        if not win.get_visible():
+            win.show_all()
+            win.present()
+            view.grab_focus()
+        return False
+    if HOLD.is_set() and not SHOW.is_set():
+        try:
+            import signal
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, show)
+        except (AttributeError, ImportError):
+            pass
+        GLib.timeout_add(30000, show)   # never stays hidden
+        GLib.timeout_add(100, lambda: (show() if SHOW.is_set() else None, not SHOW.is_set() and not win.get_visible())[1])
+    else:
+        show()
     try:
         Gtk.main()
     finally:
@@ -1336,6 +1357,10 @@ def main():
             pass
         return
     padmouse_pause(False)
+    if os.environ.pop("GLYPH_GAMES_HOLD", "") == "1":   # started behind the start-up choice
+        import signal
+        HOLD.set()
+        signal.signal(signal.SIGUSR2, lambda *_: SHOW.set())
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if not (webkit_window(url) or browser_window(url)):
         sys.exit("glyph-games: no window: install gir1.2-webkit2-4.1, chromium or firefox-esr")
