@@ -1920,11 +1920,12 @@ function tabGesture(el, dir, isOpen, open, close) {
     if (x0 === null) return;
     const d = (x - x0) * dir; x0 = null;
     if (padBlocks()) return;
-    if (d > 20) { if (!isOpen()) open(); return; }
-    if (d < -20) { if (isOpen()) close(); return; }
+    /* a finger moves a little while it taps (at the edge more): up to 40 px is still a tap (RP6: two taps on ⏻ were missed) */
+    if (d > 40) { last = 0; if (!isOpen()) open(); return; }
+    if (d < -40) { last = 0; if (isOpen()) close(); return; }
     if (isOpen()) { close(); return; }
     const now = performance.now();
-    if (now - last < 900) { last = 0; open(); return; }   /* two taps within 0.9 s: on the handheld a tap is slower than with a mouse */
+    if (now - last < 1200) { last = 0; open(); return; }   /* two taps within 1.2 s: on the handheld a tap is slower than with a mouse */
     last = now; el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge");
   };
   el._start = x => { x0 = x; };

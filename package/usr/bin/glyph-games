@@ -554,6 +554,9 @@ BAR_CFG = CONF / "waybar" / "config.jsonc"
 BAR_ARC = "// glyph-games: Arcade is open, the taskbar under the windows"
 
 
+STOPPED = threading.Event()   # stopped by the start-up choice (SIGUSR1): Console does not come back
+
+
 def bar_under(on):
     try:
         t = BAR_CFG.read_text()
@@ -1215,6 +1218,8 @@ def webkit_window(url):
         import signal
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *_: (Gtk.main_quit(), False)[1])
+        # SIGUSR1: the start-up choice went to the desktop; Console must not come back then
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda *_: (STOPPED.set(), Gtk.main_quit(), False)[2])
     except (AttributeError, ImportError):
         pass
     win.show_all()
@@ -1321,7 +1326,7 @@ def main():
     _back.set()
     padmouse_pause(False)
     # Console: Arcade comes back by itself, as long as Start-up is still Console
-    if a.console and get_setting("autostart") == "console":
+    if a.console and get_setting("autostart") == "console" and not STOPPED.is_set():   # not when stopped (boot-choice: Desktop)
         time.sleep(1)
         os.execv(sys.executable, [sys.executable] + sys.argv)
 
