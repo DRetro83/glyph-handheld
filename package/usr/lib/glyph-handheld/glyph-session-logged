@@ -35,4 +35,6 @@ systemd-cat -t glyph-volume /usr/lib/glyph-handheld/start-volume &
 # then Plymouth lets go of the screen but leaves its picture, so labwc takes over
 # without a black screen in between (/usr/lib/glyph-handheld/splash)
 sudo -n /usr/lib/glyph-handheld/splash handover >/dev/null 2>&1
+# when it let go: boot-choice logs its steps from here (glyph-boot-choice.log)
+date +%s.%N > "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/glyph-handover.time" 2>/dev/null
 exec systemd-cat -t glyph-session /usr/bin/glyph-session
