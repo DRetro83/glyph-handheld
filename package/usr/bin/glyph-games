@@ -28,6 +28,8 @@ gets a fresh key every start that each action has to send along.
   GET  /api/info         games, Glyph's colours (glyph-theme --print), scanlines,
                          whether Lutris is there
   GET  /api/status       battery
+  GET  /api/notices      {"update": bool}: a newer handheld package (glyph-handheld-update --check,
+                         at most once a day, in the background; the answer of the last check)
   GET  /api/versions     GOG games: {"id": {"version", "latest", "newer"}} (online, once a day);
                          Steam games: "newer" when Steam has an update ready (its own files)
   GET  /api/running      the ids of the games that run now
@@ -561,6 +563,33 @@ STOPPED = threading.Event()   # stopped by the start-up choice (SIGUSR1): Consol
 # page loads, but it shows only on SIGUSR2, once the choice let go of the keyboard. Shown under the
 # choice, the window never got the gamepad (RP6 18 Dec); shown like this it is as when started by hand.
 HOLD, SHOW = threading.Event(), threading.Event()
+
+
+UPDATE_STAMP = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "glyph-games" / "update-ready"
+_upd_busy = threading.Lock()
+
+
+def update_ready():
+    """Is there a newer handheld package? The last answer (a day old at most); when older, a new
+    check starts in the background (glyph-handheld-update --check: exit 0 = something newer)."""
+    try:
+        fresh = time.time() - UPDATE_STAMP.stat().st_mtime < 86400
+        ready = UPDATE_STAMP.read_text().strip() == "1"
+    except OSError:
+        fresh, ready = False, False
+    if not fresh and which("glyph-handheld-update") and _upd_busy.acquire(blocking=False):
+        def check():
+            try:
+                r = subprocess.run(["glyph-handheld-update", "--check"], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+                UPDATE_STAMP.parent.mkdir(parents=True, exist_ok=True)
+                UPDATE_STAMP.write_text("1\n" if r.returncode == 0 else "0\n")
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            finally:
+                _upd_busy.release()
+        threading.Thread(target=check, daemon=True).start()
+    return ready
 
 
 def native_pad(push):
@@ -1137,6 +1166,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {str(k): v for k, v in versions().items()})
         if path == "/api/status":
             return self.reply(200, battery())
+        if path == "/api/notices":
+            return self.reply(200, {"update": update_ready()})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):

@@ -180,3 +180,6 @@ Off: your Steam and GOG games that are not installed show too, darker; A opens L
 Search (keyboard) = Zoeken (toetsenbord)
 Console = Console
 What the handheld starts into. Console: Arcade comes back by itself when it closes. At the start you can choose another one for that time. = Waarmee de handheld start. Console: Arcade komt vanzelf terug als het sluit. Bij het opstarten kun je die keer iets anders kiezen.
+A new version of the handheld package. = Een nieuwe versie van het handheld-pakket.
+Battery low = Batterij bijna leeg
+%d% left. Plug in the charger or save your game. = Nog %d%. Steek de lader in of bewaar je spel.

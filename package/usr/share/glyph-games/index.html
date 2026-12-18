@@ -387,6 +387,9 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 .ftoast .titlebar{background:repeating-linear-gradient(to bottom,var(--rose) 0 4px,#7a2a3d 4px 6px)}
 .ftoast p{padding:12px 14px;font-size:calc(14px * var(--fs))}
 .ftoast .btns{padding:0 14px 14px}
+.ftoast.note{position:fixed;top:50px;right:20px;z-index:44;animation:noteIn .25s}
+.ftoast.note:not(.low) .titlebar{background:repeating-linear-gradient(to bottom,var(--title) 0 4px,var(--lo) 4px 6px)}
+@keyframes noteIn{from{transform:translateX(30px);opacity:0}to{transform:none;opacity:1}}
 /* the on-screen keyboard (Select, or tap the search field): with @ and ~ */
 .veil.kbv{background:rgba(0,0,0,.5);place-items:end stretch}
 .kbp{background:var(--panel);border-top:1px solid var(--lo);box-shadow:0 -6px 0 rgba(0,0,0,.55);animation:kbup .22s}
@@ -546,6 +549,12 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 </div>
 
 <!-- a game that stopped right away -->
+<!-- notices top right (as the design): Update ready, Battery low; they go by themselves -->
+<div class="ftoast note" id="note" hidden>
+  <div class="titlebar"><span class="tlabel" id="ntitle"></span><span class="tfill"></span></div>
+  <p id="ntext"></p>
+  <div class="btns" id="nbtns" hidden><button class="hint go" id="ngo"><i>X</i><span data-t="Update handheld">Update handheld</span></button></div>
+</div>
 <div class="veil fail" id="vfail">
   <div class="ftoast">
     <div class="titlebar"><span class="tlabel" data-t="Game stopped">Game stopped</span><span class="tfill"></span></div>
@@ -647,7 +656,7 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["Console","Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
+const STRINGS = ["A new version of the handheld package.","Battery low","%d% left. Plug in the charger or save your game.","Console","Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
   "Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one.","Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
@@ -1707,7 +1716,7 @@ function act(k) {
     case "R2": jump(1); return;
     case "VIEW": setView(nextOf(VIEW_ROWS, viewMode)); return;
     case "R1": if (viewMode === "shelf") { zone = "grid"; stepTab(1); markFocus(); return; } setCat(cat + 1); break;
-    case "X": openInstall(); break;
+    case "X": if (noteKind === "update") { hideNote(); updateHandheld(); return; } openInstall(); break;
     case "Y": if (zone === "grid" || zone === "detail") { openZoom(); return; } break;
     case "SEARCH": openKb(); return;
     case "OPTS": if (zone === "grid" || zone === "detail") { openOpts(); return; } break;
@@ -2105,6 +2114,37 @@ function rumble() {
     p && p.vibrationActuator && p.vibrationActuator.playEffect("dual-rumble", {duration:120, strongMagnitude:.5, weakMagnitude:.3}); } catch (e) {}
 }
 
+/* ---------- notices top right: Update ready, Battery low (go by themselves after 8 s) ---------- */
+let noteT, noteKind = "";
+function showNote(kind, title, text) {
+  const n = $("#note");
+  noteKind = kind;
+  $("#ntitle").textContent = title; $("#ntext").textContent = text;
+  n.classList.toggle("low", kind === "battery");
+  $("#nbtns").hidden = kind !== "update";
+  n.hidden = false;
+  clearTimeout(noteT); noteT = setTimeout(hideNote, 8000);
+}
+function hideNote() { $("#note").hidden = true; noteKind = ""; }
+$("#note").addEventListener("click", e => { e.stopPropagation(); if (e.target.closest("#ngo")) updateHandheld(); hideNote(); });
+let updShown = false;
+async function notices() {
+  if (demo || !KEY || updShown) return;
+  try {
+    const r = await api("notices");
+    if (r.update && !modal) { updShown = true; showNote("update", t("Update ready"), t("A new version of the handheld package.")); }
+  } catch (e) {}
+}
+let batWarned = 101;   /* the lowest level warned about: 15 % and again at 5 % */
+function batNote(s) {
+  if (s.charging) { batWarned = 101; return; }
+  const lvl = s.battery <= 5 ? 5 : s.battery <= 15 ? 15 : 101;
+  if (lvl < batWarned) {
+    batWarned = lvl;
+    showNote("battery", t("Battery low"), t("%d% left. Plug in the charger or save your game.").replace("%d", s.battery));
+  }
+}
+
 /* ---------- top right: clock and battery ---------- */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let toastT;
@@ -2118,12 +2158,13 @@ async function status() {
     const b = $("#bat");
     if (s.battery == null) { b.hidden = true; return; }
     b.hidden = false;
+    batNote(s);
     b.innerHTML = `${s.charging ? "⚡" : "▮"} <span class="${s.battery <= 15 && !s.charging ? "low" : ""}">${s.battery}%</span>`;
   } catch (e) {}
 }
 clock(); setInterval(clock, 10000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (away) backInFront(); else load(view[sel] && view[sel].id); } });
-load().then(() => { status(); setInterval(status, 60000); });
+load().then(() => { status(); setInterval(status, 60000); setTimeout(notices, 5000); setInterval(notices, 3600000); });
 </script>
 </body>
 </html>
