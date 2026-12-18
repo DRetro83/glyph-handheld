@@ -698,7 +698,8 @@ async function load(keepId) {
   loadVersions();
   loadRunning();
   /* drawn with your games: the start-up screen (boot-choice) may go now */
-  if (!demo && !window._told) { window._told = true; requestAnimationFrame(() => requestAnimationFrame(() => api("ready", {}).catch(() => {}))); }
+  /* a timer, not requestAnimationFrame: behind the start-up screen WebKit draws no frames, so that never came (RP6 18 Dec: 25 s) */
+  if (!demo && !window._told) { window._told = true; setTimeout(() => api("ready", {}).catch(() => {}), 300); }
 }
 
 /* ---------- categories ---------- */
