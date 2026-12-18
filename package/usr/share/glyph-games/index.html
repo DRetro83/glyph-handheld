@@ -2047,7 +2047,15 @@ const held = {}, again = {};
 let selHeld = false, selOther = false;
 /* only while a controller is there and Arcade is in front: no drawing 60 times a second for nothing */
 let padLoop = false;
-const padsNow = () => (navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []);
+/* The gamepad as Arcade itself reads it (glyph-games: native_pad, pushed while Arcade is in front).
+   WebKit's own Gamepad API lost the gamepad after the start-up choice (RP6 18 Dec); once Arcade
+   has sent this, only this counts (no double presses). */
+let NATIVE = null;
+window.glyphPad = st => {
+  NATIVE = {id: "Arcade (evdev)", mapping: "standard", buttons: st.b.map(v => ({pressed: !!v, value: v})), axes: st.a};
+  startPoll();
+};
+const padsNow = () => NATIVE ? [NATIVE] : (navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []);
 function startPoll() {
   if (!padLoop && !document.hidden && padsNow().length) { padLoop = true; requestAnimationFrame(poll); }
 }
