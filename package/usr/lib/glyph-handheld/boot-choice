@@ -11,8 +11,8 @@ three small choices:
 
 The one of Start-up (Arcade's power menu: Boot into; games_autostart in glyph.conf)
 is lit; a thin line under it fills in 3 seconds, then it goes on with that one.
-Arcade already starts behind this screen meanwhile (faster); the gamepad is held
-here (grab) so Arcade behind it does not react, and Arcade gets the focus after. Left/right (D-pad, stick or
+Arcade already starts behind this screen meanwhile (faster); it ignores the gamepad
+until it is in front, and it gets the focus after. Left/right (D-pad, stick or
 arrow keys) stops the bar; Enter, A or B starts the lit one; Esc goes on with Start-up.
 Select held while it starts: the desktop, this time (the way out of Console).
 
@@ -437,11 +437,8 @@ class Choice(Gtk.Window):
                 break
         if not pad:
             return
-        try:
-            pad.grab()       # Arcade, starting behind this screen, must not see these presses
-        except OSError:
-            pass
-        self.pad = pad
+        # not grabbed: Arcade starting behind this screen then never found the gamepad ("pad: none",
+        # RP6 18 Dec). Arcade ignores the gamepad while it is not in front (document.hasFocus)
         stick = 0
         try:
             for ev in pad.read_loop():
@@ -663,12 +660,6 @@ def main():
         w.destroy()                  # the screen goes first, then the keyboard is free
         while Gtk.events_pending():
             Gtk.main_iteration()
-        pad = getattr(w, "pad", None)
-        if pad:
-            try:
-                pad.ungrab()
-            except OSError:
-                pass
         if chosen in ("always", "console"):
             focus_arcade()
             time.sleep(0.4)          # Arcade's own pause line comes with its focus

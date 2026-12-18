@@ -2007,7 +2007,7 @@ function startDebug() {
     const pressed = p ? p.buttons.map((b, i) => b.pressed ? i + (b.value < 1 ? "(" + b.value.toFixed(2) + ")" : "") : null).filter(x => x !== null).join(" ") : "";
     const axes = p ? p.axes.map(a => a.toFixed(2)).join(" ") : "";
     $("#dbg").textContent = `pad: ${p ? p.id + " · " + (p.mapping || "no mapping") : "none"}\nbuttons down: ${pressed || "-"}\naxes: ${axes}` +
-      `\nmodal ${modal || "-"} · zone ${zone} · pad blocks ${Math.max(0, Math.round(padUntil - performance.now()))} ms\n` + dbgLines.join("\n");
+      `\nmodal ${modal || "-"} · zone ${zone} · front ${document.hasFocus() ? "yes" : "no"} · pad blocks ${Math.max(0, Math.round(padUntil - performance.now()))} ms\n` + dbgLines.join("\n");
     requestAnimationFrame(show);
   })();
 }
@@ -2070,6 +2070,9 @@ function poll(now) {
     /* Select + a button, as on the desktop: Select+Y = the keyboard (Arcade's own, to search),
        Select+A = the quick menu. While Arcade is in front glyph-padmouse leaves these two to Arcade;
        the rest (Select+Home, Select+Back, Select+Start, Select+X) stay glyph-padmouse's. */
+    /* not in front (behind the start-up choice, or another window): the presses are not for Arcade
+       (pressing A on the choice must not start a game behind it) */
+    if (!document.hasFocus()) { for (const k in s) held[k] = s[k]; held.SEL = b(SELECT); requestAnimationFrame(poll); return; }
     const selNow = b(SELECT);
     if (selNow) {
       if (s.Y && !held.Y) act(modal === "kb" ? "B" : "SEARCH");
