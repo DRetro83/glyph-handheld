@@ -232,9 +232,9 @@ class Choice(Gtk.Window):
 
     def tick(self):
         if self.started:
-            # stay until Arcade's page is drawn (at most 25 s)
-            if READY.exists() or time.monotonic() - self.since > 25:
-                log("Arcade ready" if READY.exists() else "Arcade not ready after 25 s")
+            # stay until Arcade's page has your games (at most 12 s)
+            if READY.exists() or time.monotonic() - self.since > 12:
+                log("Arcade ready" if READY.exists() else "Arcade not ready after 12 s")
                 Gtk.main_quit()
                 return False
         elif self.counting and time.monotonic() - self.t0 >= WAIT:
