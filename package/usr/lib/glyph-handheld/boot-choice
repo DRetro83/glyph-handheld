@@ -37,6 +37,8 @@ RUN = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 PAUSE = RUN / "glyph-padmouse.pause"      # the gamepad mouse rests while this is open
 READY = RUN / "glyph-games.ready"          # glyph-games writes it when its page is drawn
 UP = RUN / "glyph-boot-choice.up"          # this screen is drawn: the desktop may start under it
+PRE = RUN / "glyph-boot-choice.pre"        # pid of the choice loaded ahead (--preload)
+GO = RUN / "glyph-boot-choice.go"          # --start to it: the desktop's Wayland name, or "skip"
 LOG = RUN / "glyph-boot-choice.log"        # how long each step took (for slow starts)
 THEME = Path("/usr/share/plymouth/themes/glyph")   # the start-up screen this one looks like
 WAIT = 3.0                                 # seconds before it goes on by itself
@@ -226,10 +228,27 @@ def start_first():
         UP.unlink()
     except OSError:
         pass
+    pre = preloaded()
     if select_held():
+        if pre:
+            GO.write_text("skip\n")
         sys.exit(0)  # Select held: the desktop, this time
-    LOG.write_text("") if LOG.parent.is_dir() else None
+    if not pre:
+        LOG.write_text("") if LOG.parent.is_dir() else None
     log("start")
+    if pre:
+        # the choice loaded ahead, while the start-up screen was still on: it only has to draw now
+        try:
+            GO.write_text(os.environ.get("WAYLAND_DISPLAY", "wayland-0") + "\n")
+        except OSError:
+            pre = None
+        t = time.monotonic()
+        while pre and not UP.exists() and time.monotonic() - t < 4 and Path(f"/proc/{pre}").exists():
+            time.sleep(0.03)
+        if UP.exists():
+            log("desktop starts")
+            sys.exit(0)
+        log("loaded ahead did not come: started here")
     if os.fork() == 0:
         os.setsid()
         fd = os.open(os.devnull, os.O_RDWR)
@@ -247,8 +266,30 @@ def start_first():
     sys.exit(0)
 
 
+def preloaded():
+    """The pid of a choice loaded ahead that is waiting, or None."""
+    try:
+        pid = int(PRE.read_text().split()[0])
+        if b"boot-choice" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            return pid
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 if __name__ == "__main__" and "--start" in sys.argv[1:]:
     start_first()
+if __name__ == "__main__" and "--preload" in sys.argv[1:]:
+    # glyph-session-logged, before labwc: load GTK now, while the start-up screen is on (1.2 s, RP6)
+    LOG.write_text("") if LOG.parent.is_dir() else None
+    try:
+        PRE.write_text(f"{os.getpid()}\n")
+        GO.unlink()
+    except OSError:
+        pass
+    os.environ["GDK_BACKEND"] = "wayland"
+    os.environ.pop("WAYLAND_DISPLAY", None)   # no screen yet: GTK opens it when the desktop is there
+    log("loading ahead")
 
 import gi
 
@@ -544,10 +585,58 @@ def focus_arcade():
         time.sleep(0.3)
 
 
+def wait_for_desktop():
+    """--preload: GTK is loaded; the pictures and fonts too, then wait for --start (labwc's autostart)
+    and open its screen. False: not wanted (Select held, or no --start within 30 s)."""
+    boot_look()
+    try:
+        cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 8, 8))
+        for f in ("IBM Plex Mono Bold 40px", "IBM Plex Mono 14px"):
+            lay = PangoCairo.create_layout(cr)
+            lay.set_font_description(Pango.FontDescription.from_string(f))
+            lay.set_text("GLYPH ◀ ▶", -1)
+            lay.get_pixel_size()
+    except Exception:
+        pass
+    log("loaded ahead, waiting")
+    t = time.monotonic()
+    while not GO.exists():
+        if time.monotonic() - t > 30:
+            return False
+        time.sleep(0.02)
+    try:
+        name = GO.read_text().strip()
+        GO.unlink()
+        PRE.unlink()
+    except OSError:
+        name = ""
+    if not name or name == "skip":
+        return False
+    os.environ["WAYLAND_DISPLAY"] = name
+    global TURN
+    TURN = threading.Thread(target=turn_screens, daemon=True)
+    TURN.start()
+    disp = Gdk.Display.get_default() or Gdk.Display.open(name)
+    if not disp:
+        log("loaded ahead: no screen")
+        return False
+    Gdk.DisplayManager.get().set_default_display(disp)
+    return True
+
+
 def main():
     if "--help" in sys.argv[1:]:
         print(__doc__)
         return
+    if "--preload" in sys.argv[1:]:
+        if not wait_for_desktop():
+            try:
+                if preloaded() == os.getpid():
+                    PRE.unlink()
+            except OSError:
+                pass
+            return
+        sys.argv.append("--checked")
     if "--checked" not in sys.argv[1:] and select_held():
         return  # Select held: the desktop, this time
     try:
