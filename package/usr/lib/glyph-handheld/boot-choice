@@ -129,14 +129,20 @@ def pic_colour(img):
 
 
 def panel_size():
-    """The screen in pixels, lying (Plymouth draws in these): (wide, high), or None."""
+    """The screen as Plymouth draws on it, lying: (wide, high), or None. Plymouth draws at scale 2
+    on a sharp screen (its own rule: the panel's height 1200 pixels or more, and many dots per inch):
+    on the RP6 (1080 x 1920, 6 inch) everything is twice as large as at scale 1 (photo, 18 Dec).
+    GLYPH_BOOT_SCALE=1 or 2 overrides."""
     for st in sorted(glob.glob("/sys/class/drm/card*-*/status")):
         try:
             if open(st).read().strip() != "connected":
                 continue
             w, h = open(os.path.join(os.path.dirname(st), "modes")).readline().strip().split("x")[:2]
             w, h = int(w), int(re.match(r"\d+", h).group())
-            return max(w, h), min(w, h)
+            env = os.environ.get("GLYPH_BOOT_SCALE", "")
+            # a standing panel this high is a handheld's: small and sharp
+            s = int(env) if env in ("1", "2") else (2 if h >= 1200 and w < h else 1)
+            return max(w, h) / s, min(w, h) / s
         except (OSError, ValueError, AttributeError):
             continue
     return None
@@ -442,20 +448,12 @@ def start_first():
         pass
     if select_held():
         return  # Select held: the desktop, this time
-    # the screens as set in Settings -> Display first (the RP6's panel turned to lying): this line
-    # comes before Glyph's own 'glyph-screens apply', and the choice came up standing (RP6, 17 Dec)
+    # the choice turns the screens itself (glyph-screens apply) before it shows, see main()
     LOG.write_text("") if LOG.parent.is_dir() else None
     log("start")
-    if shutil.which("glyph-screens") and shutil.which("wlr-randr"):
-        try:
-            subprocess.run(["glyph-screens", "apply"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=8)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
     subprocess.Popen([sys.executable, os.path.abspath(__file__)], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     t = time.monotonic()
-    log("screens turned")
     while not UP.exists() and time.monotonic() - t < 4:
         time.sleep(0.05)
     log("desktop starts")
@@ -493,7 +491,19 @@ def main():
         PAUSE.write_text(f"{os.getpid()} arcade\n")   # the gamepad mouse rests: this reads the gamepad
     except OSError:
         pass
+    # the screens as set in Settings -> Display first (the RP6's panel turned to lying), while GTK
+    # and the pictures load: the start-up screen's picture stays on the panel until this one comes
+    turn = None
+    if shutil.which("glyph-screens") and shutil.which("wlr-randr"):
+        turn = subprocess.Popen(["glyph-screens", "apply"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
     w = Choice()
+    if turn:
+        try:
+            turn.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            pass
+        log("screens turned")
     w.connect("destroy", Gtk.main_quit)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *a: (Gtk.main_quit(), False)[1])
     w.show_all()
