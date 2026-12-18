@@ -96,7 +96,36 @@ def boot_look():
             look[name] = cairo.ImageSurface.create_from_png(str(THEME / f"{name}.png"))
         except Exception:
             look[name] = None
+    # the image build filled in no colours: glyph.script says 0, 0, 0 (black text on black, RP6 18 Dec).
+    # The colours of the pictures instead; the design's when there is none
+    for key, name, fall in (("text", "logo", "text"), ("dim", "sub", "label"), ("tan", "starting", "tan")):
+        c = pic_colour(look[name])
+        if c:
+            look[key] = c
+        elif sum(look[key][:3]) < 0.15:
+            look[key] = rgb(COL[fall])
     return look
+
+
+def pic_colour(img):
+    """The colour of the most opaque pixel of a text picture (cairo: BGRA, premultiplied)."""
+    if not img:
+        return None
+    try:
+        img.flush()
+        data, stride = img.get_data(), img.get_stride()
+        best, colour = 0, None
+        for y in range(img.get_height()):
+            for x in range(img.get_width()):
+                i = y * stride + x * 4
+                b, g, r, a = data[i], data[i + 1], data[i + 2], data[i + 3]
+                if a > best:
+                    best, colour = a, (r / a, g / a, b / a, 1.0)
+                    if a == 255:
+                        return colour
+        return colour
+    except Exception:
+        return None
 
 
 def panel_size():
