@@ -34,6 +34,8 @@ systemd-cat -t glyph-volume /usr/lib/glyph-handheld/start-volume &
 # the start-up screen: still on the screen (it stays until Glyph draws); the bar full,
 # then Plymouth lets go of the screen but leaves its picture, so labwc takes over
 # without a black screen in between (/usr/lib/glyph-handheld/splash)
+# the start-up choice loads ahead now (GTK: 1.2 s), so it only has to draw when Glyph starts
+[ -x /usr/lib/glyph-handheld/boot-choice ] && setsid /usr/lib/glyph-handheld/boot-choice --preload >/dev/null 2>&1 < /dev/null &
 sudo -n /usr/lib/glyph-handheld/splash handover >/dev/null 2>&1
 # when it let go: boot-choice logs its steps from here (glyph-boot-choice.log)
 date +%s.%N > "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/glyph-handover.time" 2>/dev/null
