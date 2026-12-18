@@ -563,6 +563,87 @@ STOPPED = threading.Event()   # stopped by the start-up choice (SIGUSR1): Consol
 HOLD, SHOW = threading.Event(), threading.Event()
 
 
+def native_pad(push):
+    """Read the built-in gamepad straight from evdev (not grabbed: glyph-padmouse and games read it
+    too) and push its state, in the Gamepad API's standard order, to push(buttons, axes).
+    WebKit's own Gamepad API did not find the gamepad after the start-up choice ('pad: none',
+    RP6 18 Dec); this always does. Order as the page's PAD (Nintendo layout, as glyph-padmouse):
+    0 B (south), 1 A (east), 2 Y (west), 3 X (north), 4 L1, 5 R1, 6 L2, 7 R2, 8 Select, 9 Start,
+    10 L3, 11 R3, 12-15 up down left right, 16 Home; axes: left stick x y, right stick x y."""
+    try:
+        import select
+        import evdev
+        from evdev import ecodes as E
+    except ImportError:
+        return
+    BTN = {E.BTN_SOUTH: 0, E.BTN_EAST: 1, E.BTN_WEST: 2, E.BTN_NORTH: 3, E.BTN_TL: 4, E.BTN_TR: 5,
+           E.BTN_TL2: 6, E.BTN_TR2: 7, E.BTN_SELECT: 8, E.BTN_START: 9, E.BTN_THUMBL: 10, E.BTN_THUMBR: 11,
+           E.BTN_DPAD_UP: 12, E.BTN_DPAD_DOWN: 13, E.BTN_DPAD_LEFT: 14, E.BTN_DPAD_RIGHT: 15, E.BTN_MODE: 16}
+    AX = {E.ABS_X: 0, E.ABS_Y: 1, E.ABS_RX: 2, E.ABS_RY: 3}
+    TRIG = {E.ABS_Z: 6, E.ABS_RZ: 7, E.ABS_HAT2Y: 6, E.ABS_HAT2X: 7}
+
+    def find():
+        for path in evdev.list_devices():
+            try:
+                d = evdev.InputDevice(path)
+                caps = d.capabilities()
+                if "gamepad" in d.name.lower() and E.ABS_X in dict(caps.get(E.EV_ABS, [])) \
+                        and E.BTN_SOUTH in caps.get(E.EV_KEY, []):
+                    return d
+                d.close()
+            except OSError:
+                continue
+        return None
+    while True:
+        pad = find()
+        if not pad:
+            time.sleep(2)
+            continue
+        info = dict(pad.capabilities().get(E.EV_ABS, []))
+        b, a, trig = [0] * 17, [0.0] * 4, {}
+
+        def norm(code, v):
+            i = info.get(code)
+            if not i or i.max == i.min:
+                return 0.0
+            return max(-1.0, min(1.0, (2 * (v - i.min) / (i.max - i.min)) - 1))
+        try:
+            for code, i in info.items():   # where everything is now
+                if code in AX:
+                    a[AX[code]] = round(norm(code, i.value), 3)
+            push(list(b), list(a))
+            while True:
+                select.select([pad.fd], [], [], 5)
+                changed = False
+                for ev in pad.read():
+                    if ev.type == E.EV_KEY and ev.code in BTN and ev.value in (0, 1):
+                        b[BTN[ev.code]] = ev.value
+                        changed = True
+                    elif ev.type == E.EV_ABS:
+                        if ev.code in AX:
+                            a[AX[ev.code]] = round(norm(ev.code, ev.value), 3)
+                            changed = True
+                        elif ev.code == E.ABS_HAT0X:
+                            b[14], b[15] = int(ev.value < 0), int(ev.value > 0)
+                            changed = True
+                        elif ev.code == E.ABS_HAT0Y:
+                            b[12], b[13] = int(ev.value < 0), int(ev.value > 0)
+                            changed = True
+                        elif ev.code in TRIG:
+                            i = info.get(ev.code)
+                            down = bool(i) and ev.value > i.min + (i.max - i.min) / 2
+                            if trig.get(ev.code) != down:
+                                trig[ev.code] = down
+                                b[TRIG[ev.code]] = int(down)
+                                changed = True
+                if changed:
+                    push(list(b), list(a))
+        except BlockingIOError:
+            continue
+        except OSError:
+            time.sleep(1)       # gone (suspend, docked): look again
+
+
 def bar_under(on):
     try:
         t = BAR_CFG.read_text()
@@ -1235,6 +1316,38 @@ def webkit_window(url):
         return False
     win.connect("focus-in-event", focus_in)
     win.connect("focus-out-event", focus_out)
+
+    # the gamepad, read by Arcade itself (native_pad), to the page while Arcade is in front
+    pad = {"b": [0] * 17, "a": [0.0] * 4, "front": False}
+
+    def js(script):
+        try:
+            view.evaluate_javascript(script, -1, None, None, None, None, None)
+        except (AttributeError, TypeError):
+            try:
+                view.run_javascript(script, None, None, None)
+            except Exception:
+                pass
+
+    def send():
+        b = pad["b"] if pad["front"] else [0] * 17    # not in front: everything let go
+        a = pad["a"] if pad["front"] else [0.0] * 4
+        js(f"window.glyphPad && window.glyphPad({json.dumps({'b': b, 'a': a})})")
+        return False
+
+    def pushed(b, a):
+        pad["b"], pad["a"] = b, a
+        if pad["front"]:
+            GLib.idle_add(send)
+
+    def front(on):
+        if pad["front"] != on:
+            pad["front"] = on
+            send()
+        return False
+    win.connect("focus-in-event", lambda *_: front(True))
+    win.connect("focus-out-event", lambda *_: front(False))
+    threading.Thread(target=native_pad, args=(pushed,), daemon=True).start()
     # the taskbar under the windows while Arcade is open; back when it closes (also on pkill)
     bar_under(True)
     try:
