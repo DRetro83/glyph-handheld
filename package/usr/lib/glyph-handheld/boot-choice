@@ -31,14 +31,6 @@ import threading
 import time
 from pathlib import Path
 
-import gi
-
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-gi.require_version("GtkLayerShell", "0.1")
-gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
-import cairo  # noqa: E402
 
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "glyph"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
@@ -220,6 +212,46 @@ def select_held():
     except Exception:
         pass
     return False
+
+
+def start_first():
+    """boot-choice --start: the first line of the autostart. Becomes the choice itself (fork, before
+    GTK is loaded: loading it twice was 0.85 s of black, RP6 18 Dec) and waits until it is drawn
+    (at most 4 s), so the desktop (background, taskbar), started after it, draws under it.
+    Returns in the child (go on to the choice), exits in the parent."""
+    try:
+        UP.unlink()
+    except OSError:
+        pass
+    if select_held():
+        sys.exit(0)  # Select held: the desktop, this time
+    LOG.write_text("") if LOG.parent.is_dir() else None
+    log("start")
+    if os.fork() == 0:
+        os.setsid()
+        fd = os.open(os.devnull, os.O_RDWR)
+        for n in (0, 1, 2):
+            os.dup2(fd, n)
+        sys.argv = [sys.argv[0]]
+        return                   # the child: the choice
+    t = time.monotonic()
+    while not UP.exists() and time.monotonic() - t < 4:
+        time.sleep(0.05)
+    log("desktop starts")
+    sys.exit(0)
+
+
+if __name__ == "__main__" and "--start" in sys.argv[1:]:
+    start_first()
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
+import cairo  # noqa: E402
 
 
 class Choice(Gtk.Window):
@@ -484,26 +516,6 @@ class Choice(Gtk.Window):
         return False
 
 
-def start_first():
-    """boot-choice --start: the first line of the autostart. Starts this screen and waits until it is
-    drawn (at most 4 s), so the desktop (background, taskbar), started after it, draws under it."""
-    try:
-        UP.unlink()
-    except OSError:
-        pass
-    if select_held():
-        return  # Select held: the desktop, this time
-    # the choice turns the screens itself (glyph-screens apply) before it shows, see main()
-    LOG.write_text("") if LOG.parent.is_dir() else None
-    log("start")
-    subprocess.Popen([sys.executable, os.path.abspath(__file__)], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    t = time.monotonic()
-    while not UP.exists() and time.monotonic() - t < 4:
-        time.sleep(0.05)
-    log("desktop starts")
-
-
 def focus_arcade():
     """Arcade's window came while this screen held the keyboard: give it the focus, so it reads the
     gamepad and the gamepad mouse rests (the D-pad and buttons did nothing, RP6 17 Dec)."""
@@ -528,8 +540,6 @@ def main():
     if "--help" in sys.argv[1:]:
         print(__doc__)
         return
-    if "--start" in sys.argv[1:]:
-        return start_first()
     if select_held():
         return  # Select held: the desktop, this time
     try:
