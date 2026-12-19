@@ -290,6 +290,14 @@ if __name__ == "__main__" and "--preload" in sys.argv[1:]:
     os.environ["GDK_BACKEND"] = "wayland"
     os.environ.pop("WAYLAND_DISPLAY", None)   # no screen yet: GTK opens it when the desktop is there
     log("loading ahead")
+    # it stopped right after 'choice runs' (RP6 18 Dec) without a word: a crash in GTK writes its
+    # place to the log now (faulthandler), a Python error its lines (see the end of this file)
+    try:
+        import faulthandler
+        _crash = open(LOG, "a")
+        faulthandler.enable(file=_crash)
+    except (OSError, ImportError):
+        pass
 
 import gi
 
@@ -692,4 +700,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        log("error: " + traceback.format_exc().strip().replace("\n", "\n    "))
+        raise
