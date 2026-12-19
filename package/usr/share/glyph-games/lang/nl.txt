@@ -183,3 +183,4 @@ What the handheld starts into. Console: Arcade comes back by itself when it clos
 A new version of the handheld package. = Een nieuwe versie van het handheld-pakket.
 Battery low = Batterij bijna leeg
 %d% left. Plug in the charger or save your game. = Nog %d%. Steek de lader in of bewaar je spel.
+Update the game (New), else install a game = Spel bijwerken (Nieuw), anders een spel installeren

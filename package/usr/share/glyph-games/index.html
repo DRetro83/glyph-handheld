@@ -656,7 +656,7 @@ async function translate() {
   document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
   document.title = "Arcade";
 }
-const STRINGS = ["A new version of the handheld package.","Battery low","%d% left. Plug in the charger or save your game.","Console","Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
+const STRINGS = ["Update the game (New), else install a game","A new version of the handheld package.","Battery low","%d% left. Plug in the charger or save your game.","Console","Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
   "Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one.","Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
@@ -751,7 +751,7 @@ function buildCats() {
 }
 
 const VIEW_ROWS = [["shelf","Covers"],["letters","Letters"],["lutris","Lutris pictures"]];
-const KEY_LINES = [["A","Play game"],["B","Back"],["X","Install a game"],["Y","Large cover"],["Start","Options for this game"],["L1","Menu"],["R1","Category"],
+const KEY_LINES = [["A","Play game"],["B","Back"],["X","Update the game (New), else install a game"],["Y","Large cover"],["Start","Options for this game"],["L1","Menu"],["R1","Category"],
   ["L1 · R1 (large cover)","Info · options"],["L2 · R2","Previous or next letter"],["Select","Search"],["Select + X","Handheld or desktop mode"],["Select + Start","Gamepad mouse on or off"],
   ["R3 (press the right stick)","Quick menu"],["Select + A","Quick settings"],["Home","Power"],["Select + Home","To the desktop and back"],["Select + Back","Close the game"]];
 const AUTO_ROWS = [["off","Off"],["handheld","In handheld mode"],["always","Always"],["console","Console"]];
@@ -761,7 +761,7 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
    the buttons) are also reached with left and right. A heading folds its block in or out. */
 const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
 const BTN_GROUPS = [["In Arcade", [["A","Play"],["B","Back"],["Y","Large cover"],["SELECT+Y","Search (keyboard)"],["START","Options for this game"],
-    ["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Install a game"],["L2 · R2","Previous / next letter"]]],
+    ["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Update the game (New), else install a game"],["L2 · R2","Previous / next letter"]]],
   ["Always", [["SELECT+A","Quick menu"],["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
   ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
 function renderButtons() {
@@ -1494,6 +1494,7 @@ function zoomKey(k) {
   if (k === "L1") { zp = "info"; return renderZoom(0); }
   if (k === "R1" || k === "OPTS") { zp = "opts"; zSel = 0; return renderZoom(0); }
   if (k === "A") { closeModal(); return launch(); }
+  if (k === "X" && isNewer(g)) { closeModal(); return openUpdate(); }
   if (k === "B" || k === "Y") return closeModal();
   if (k === "LEFT" || k === "RIGHT") {
     const d = k === "LEFT" ? -1 : 1;
@@ -1716,7 +1717,10 @@ function act(k) {
     case "R2": jump(1); return;
     case "VIEW": setView(nextOf(VIEW_ROWS, viewMode)); return;
     case "R1": if (viewMode === "shelf") { zone = "grid"; stepTab(1); markFocus(); return; } setCat(cat + 1); break;
-    case "X": if (noteKind === "update") { hideNote(); updateHandheld(); return; } openInstall(); break;
+    case "X": if (noteKind === "update") { hideNote(); updateHandheld(); return; }
+      /* a game with a newer version (GOG "New", Steam "Update ready"): X updates it (as the design) */
+      if ((zone === "grid" || zone === "detail") && isNewer(view[sel])) { openUpdate(); return; }
+      openInstall(); break;
     case "Y": if (zone === "grid" || zone === "detail") { openZoom(); return; } break;
     case "SEARCH": openKb(); return;
     case "OPTS": if (zone === "grid" || zone === "detail") { openOpts(); return; } break;
