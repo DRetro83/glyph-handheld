@@ -593,12 +593,17 @@ def update_ready():
 
 
 def native_pad(push):
-    """Read the built-in gamepad straight from evdev (not grabbed: glyph-padmouse and games read it
-    too) and push its state, in the Gamepad API's standard order, to push(buttons, axes).
+    """Read every gamepad straight from evdev (not grabbed: glyph-padmouse and games read them too):
+    the built-in one and any controller plugged in or paired (8BitDo, Xbox, ...), found again every
+    2 s. Their states are merged (a button is down if it is down on any; a stick takes the one moved
+    furthest) and pushed, in the Gamepad API's standard order, to push(buttons, axes, names).
     WebKit's own Gamepad API did not find the gamepad after the start-up choice ('pad: none',
-    RP6 18 Dec); this always does. Order as the page's PAD (Nintendo layout, as glyph-padmouse):
+    RP6 18 Dec); this always does. Order as the page's PAD (Nintendo layout, as glyph-padmouse;
+    by place: south is the bottom button on every controller):
     0 B (south), 1 A (east), 2 Y (west), 3 X (north), 4 L1, 5 R1, 6 L2, 7 R2, 8 Select, 9 Start,
-    10 L3, 11 R3, 12-15 up down left right, 16 Home; axes: left stick x y, right stick x y."""
+    10 L3, 11 R3, 12-15 up down left right, 16 Home; axes: left stick x y, right stick x y.
+    A gamepad is a device with BTN_SOUTH and ABS_X; Steam's virtual gamepads (vendor 28de, a copy
+    of a real one while Steam runs) and glyph-padmouse's own devices (no BTN_SOUTH) are left out."""
     try:
         import select
         import evdev
@@ -610,47 +615,86 @@ def native_pad(push):
            E.BTN_DPAD_UP: 12, E.BTN_DPAD_DOWN: 13, E.BTN_DPAD_LEFT: 14, E.BTN_DPAD_RIGHT: 15, E.BTN_MODE: 16}
     AX = {E.ABS_X: 0, E.ABS_Y: 1, E.ABS_RX: 2, E.ABS_RY: 3}
     TRIG = {E.ABS_Z: 6, E.ABS_RZ: 7, E.ABS_HAT2Y: 6, E.ABS_HAT2X: 7}
+    STEAM_VENDOR = 0x28de
+    pads = {}      # fd -> {"dev", "info", "b", "a", "trig"}
+    tried = {}     # path -> time it was looked at and was no gamepad (looked at again after 30 s)
 
-    def find():
+    def norm(info, code, v):
+        i = info.get(code)
+        if not i or i.max == i.min:
+            return 0.0
+        return max(-1.0, min(1.0, (2 * (v - i.min) / (i.max - i.min)) - 1))
+
+    def scan():
+        """New gamepads in; True if one came."""
+        new = False
+        have = {p["dev"].path for p in pads.values()}
+        now = time.monotonic()
         for path in evdev.list_devices():
+            if path in have or now - tried.get(path, -99) < 30:
+                continue
             try:
                 d = evdev.InputDevice(path)
                 caps = d.capabilities()
-                if "gamepad" in d.name.lower() and E.ABS_X in dict(caps.get(E.EV_ABS, [])) \
-                        and E.BTN_SOUTH in caps.get(E.EV_KEY, []):
-                    return d
+                if E.ABS_X in dict(caps.get(E.EV_ABS, [])) and E.BTN_SOUTH in caps.get(E.EV_KEY, []) \
+                        and d.info.vendor != STEAM_VENDOR:
+                    info = dict(caps.get(E.EV_ABS, []))
+                    a = [0.0] * 4
+                    for code, i in info.items():   # where the sticks are now
+                        if code in AX:
+                            a[AX[code]] = round(norm(info, code, i.value), 3)
+                    pads[d.fd] = {"dev": d, "info": info, "b": [0] * 17, "a": a, "trig": {}}
+                    new = True
+                    continue
                 d.close()
             except OSError:
-                continue
-        return None
+                pass
+            tried[path] = now
+        return new
+
+    def merged():
+        ps = list(pads.values())
+        b = [max((p["b"][i] for p in ps), default=0) for i in range(17)]
+        a = [max((p["a"][i] for p in ps), key=abs, default=0.0) for i in range(4)]
+        return b, a, [p["dev"].name for p in ps]
+
+    def drop(fd):
+        p = pads.pop(fd, None)
+        if p:
+            try:
+                p["dev"].close()
+            except OSError:
+                pass
+
+    last_scan = 0.0
     while True:
-        pad = find()
-        if not pad:
+        if time.monotonic() - last_scan > 2:
+            last_scan = time.monotonic()
+            if scan():
+                push(*merged())
+        if not pads:
             time.sleep(2)
             continue
-        info = dict(pad.capabilities().get(E.EV_ABS, []))
-        b, a, trig = [0] * 17, [0.0] * 4, {}
-
-        def norm(code, v):
-            i = info.get(code)
-            if not i or i.max == i.min:
-                return 0.0
-            return max(-1.0, min(1.0, (2 * (v - i.min) / (i.max - i.min)) - 1))
         try:
-            for code, i in info.items():   # where everything is now
-                if code in AX:
-                    a[AX[code]] = round(norm(code, i.value), 3)
-            push(list(b), list(a))
-            while True:
-                select.select([pad.fd], [], [], 5)
-                changed = False
-                for ev in pad.read():
+            ready, _, _ = select.select(list(pads), [], [], 2)
+        except (OSError, ValueError):
+            for fd in list(pads):
+                drop(fd)
+            continue
+        changed = False
+        for fd in ready:
+            p = pads.get(fd)
+            if not p:
+                continue
+            b, a, info, trig = p["b"], p["a"], p["info"], p["trig"]
+            try:
+                for ev in p["dev"].read():
                     if ev.type == E.EV_KEY and ev.code in BTN and ev.value in (0, 1):
                         b[BTN[ev.code]] = ev.value
                         changed = True
                     elif ev.type == E.EV_ABS:
                         if ev.code in AX:
-                            a[AX[ev.code]] = round(norm(ev.code, ev.value), 3)
+                            a[AX[ev.code]] = round(norm(info, ev.code, ev.value), 3)
                             changed = True
                         elif ev.code == E.ABS_HAT0X:
                             b[14], b[15] = int(ev.value < 0), int(ev.value > 0)
@@ -665,12 +709,13 @@ def native_pad(push):
                                 trig[ev.code] = down
                                 b[TRIG[ev.code]] = int(down)
                                 changed = True
-                if changed:
-                    push(list(b), list(a))
-        except BlockingIOError:
-            continue
-        except OSError:
-            time.sleep(1)       # gone (suspend, docked): look again
+            except BlockingIOError:
+                continue
+            except OSError:
+                drop(fd)          # gone (unplugged, switched off, suspend): its buttons let go
+                changed = True
+        if changed:
+            push(*merged())
 
 
 def bar_under(on):
@@ -1349,7 +1394,7 @@ def webkit_window(url):
     win.connect("focus-out-event", focus_out)
 
     # the gamepad, read by Arcade itself (native_pad), to the page while Arcade is in front
-    pad = {"b": [0] * 17, "a": [0.0] * 4, "front": False}
+    pad = {"b": [0] * 17, "a": [0.0] * 4, "n": [], "front": False}
 
     def js(script):
         try:
@@ -1363,11 +1408,11 @@ def webkit_window(url):
     def send():
         b = pad["b"] if pad["front"] else [0] * 17    # not in front: everything let go
         a = pad["a"] if pad["front"] else [0.0] * 4
-        js(f"window.glyphPad && window.glyphPad({json.dumps({'b': b, 'a': a})})")
+        js(f"window.glyphPad && window.glyphPad({json.dumps({'b': b, 'a': a, 'n': pad['n']})})")
         return False
 
-    def pushed(b, a):
-        pad["b"], pad["a"] = b, a
+    def pushed(b, a, names):
+        pad["b"], pad["a"], pad["n"] = b, a, names
         if pad["front"]:
             GLib.idle_add(send)
 
