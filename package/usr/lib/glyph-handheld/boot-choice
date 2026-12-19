@@ -641,6 +641,22 @@ def wait_for_desktop():
         log("loaded ahead: no screen")
         return False
     Gdk.DisplayManager.get().set_default_display(disp)
+    # GTK was loaded without a screen: PyGObject's own start of GTK failed then, and it keeps that
+    # ('Gtk couldn't be initialized' at Gtk.Window(), RP6 19 Dec). Start GTK now, on this screen,
+    # and tell PyGObject; if it fails, --start starts the choice itself (as before)
+    try:
+        ok = Gtk.init_check(sys.argv[:1])
+        ok = ok[0] if isinstance(ok, tuple) else ok
+    except Exception as e:
+        log(f"loaded ahead: GTK start failed: {e}")
+        return False
+    if not ok:
+        log("loaded ahead: GTK did not start")
+        return False
+    gtk_over = sys.modules.get("gi.overrides.Gtk")
+    if gtk_over is not None:
+        gtk_over.initialized = True
+    log("loaded ahead: GTK started")
     return True
 
 
