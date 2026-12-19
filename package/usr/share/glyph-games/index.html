@@ -2019,8 +2019,8 @@ function startDebug() {
     const p = padsNow()[0];
     const pressed = p ? p.buttons.map((b, i) => b.pressed ? i + (b.value < 1 ? "(" + b.value.toFixed(2) + ")" : "") : null).filter(x => x !== null).join(" ") : "";
     const axes = p ? p.axes.map(a => a.toFixed(2)).join(" ") : "";
-    $("#dbg").textContent = `pad: ${p ? p.id + " · " + (p.mapping || "no mapping") : "none"}\nbuttons down: ${pressed || "-"}\naxes: ${axes}` +
-      `\nmodal ${modal || "-"} · zone ${zone} · front ${document.hasFocus() ? "yes" : "no"} · pad blocks ${Math.max(0, Math.round(padUntil - performance.now()))} ms\n` + dbgLines.join("\n");
+    $("#dbg").textContent = `pad: ${p ? p.id + (NATIVE ? "" : " · WebKit · " + (p.mapping || "no mapping")) : "none"}\nbuttons down: ${pressed || "-"}\naxes: ${axes}` +
+      `\nmodal ${modal || "-"} · zone ${zone} · pad blocks ${Math.max(0, Math.round(padUntil - performance.now()))} ms\n` + dbgLines.join("\n");
     requestAnimationFrame(show);
   })();
 }
@@ -2065,7 +2065,7 @@ let padLoop = false;
    has sent this, only this counts (no double presses). */
 let NATIVE = null;
 window.glyphPad = st => {
-  NATIVE = {id: "Arcade (evdev)", mapping: "standard", buttons: st.b.map(v => ({pressed: !!v, value: v})), axes: st.a};
+  NATIVE = {id: "Arcade (evdev): " + ((st.n || []).join(" + ") || "none"), mapping: "standard", buttons: st.b.map(v => ({pressed: !!v, value: v})), axes: st.a};
   startPoll();
 };
 const padsNow = () => NATIVE ? [NATIVE] : (navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []);
