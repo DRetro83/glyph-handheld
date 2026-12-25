@@ -62,20 +62,18 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
   border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
 .handle.rt::after{left:auto;right:100%}
 .handle.rt>span{transform:none}
-.handle.pw{top:auto;bottom:12px;height:36px}
-.handle.pw>span{writing-mode:horizontal-tb;padding:3px 4px;letter-spacing:0;font-size:calc(16px * var(--fs))}
+.handle.pw{top:auto;bottom:12px;width:50px;height:56px;place-items:stretch}
 /* bottom left, across from the power tab: search with the on-screen keyboard */
 .handle.lt{position:absolute;left:calc(-1 * var(--mainx,0px));top:auto;bottom:12px;margin:0;z-index:12}
-/* in Covers the power and search tabs are bigger and stand a bit higher, clear of the info bar */
-body.shelf .handle.pw{bottom:28px;height:auto}
+/* in Covers the power and search tabs stand a bit higher, clear of the info bar */
+body.shelf .handle.pw{bottom:28px}
 body.shelf #hsearch{margin:0}
-/* the small tabs (power, search, back on the large cover) in the theme, as the design: the striped tan
-   of the tabs with a dark sign, no black box inside */
-.handle.pw>span{background:none;border:0;box-shadow:none;color:var(--tink);font-weight:700}
-.handle.pw svg{color:var(--tink)}
-.handle.pw:hover>span,.handle.pw:focus-visible>span{color:var(--tink)}   /* an older rule gave it 16 px on the left: it touches the edge */
-body.shelf .handle.pw>span{padding:8px 9px;font-size:calc(20px * var(--fs))}
-body.shelf .handle.pw svg{width:20px;height:20px}
+/* the small tabs (power, search, back on the large cover), chosen 25 Dec: as BUTTONS and QUICK MENU, the
+   striped tan with a dark block in it, and an amber sign in the middle of that block. The block runs
+   to the edge of the screen; the tan shows on the side of the page, above and below */
+.handle.pw>span,.zoomv .handle.pw>span{writing-mode:horizontal-tb;display:grid;place-items:center;height:auto;padding:0;margin:5px 0 5px 5px;border-right:0;color:var(--amber)}
+.handle.lt.pw>span{margin:5px 5px 5px 0;border-right:1px solid var(--lo);border-left:0}
+.handle.pw svg{display:block;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.6}
 .handle.lt>span{transform:none}
 .handle.nudge>span{animation:nudge .45s}
 .handle{touch-action:none;user-select:none;-webkit-user-select:none}
@@ -356,14 +354,13 @@ body.shelf .search{cursor:pointer}
   background:var(--panel);border:1px solid var(--hi);box-shadow:3px 3px 0 var(--lo);cursor:pointer;z-index:3}
 .znav.l{left:calc(50% - var(--zh) * .375 - 70px)}.znav.r{right:calc(50% - var(--zh) * .375 - 70px)}
 .zoomv .handle{position:absolute;top:50%;margin:0;transform:translateY(-50%);height:150px;z-index:6}
-.zoomv .handle.zl{left:0}
+body .zoomv .handle.zl{left:0;margin-left:0}   /* at the edge of the screen */
 .zoomv .handle.zr{right:0;left:auto}
 .zoomv .handle>span{height:132px;justify-content:center;white-space:nowrap}
-.zoomv[data-zp=info] .handle.zl{left:300px;transition:left .16s ease-out}
+body .zoomv[data-zp=info] .handle.zl{left:300px;transition:left .16s ease-out}
 .zoomv[data-zp=opts] .handle.zr{right:360px;transition:right .16s ease-out}
-.zoomv .handle.zb{top:auto;bottom:var(--pw-bottom,12px);transform:none;height:36px;right:0;left:auto}
-.zoomv .handle.zb>span{height:auto;padding:3px 4px}
-.zoomv[data-zp=opts] .handle.zb{right:360px}
+body .zoomv .handle.zb{top:auto;bottom:var(--pw-bottom,12px);transform:none;height:56px;right:0;left:auto}   /* as high as the power tab (openZoom) */
+body .zoomv[data-zp=opts] .handle.zb{right:360px}
 .zback{position:absolute;right:0;bottom:12px;display:grid;place-items:center;width:34px;height:36px;cursor:pointer;z-index:6;
   background:repeating-linear-gradient(to right,var(--title) 0 4px,var(--tanlo) 4px 6px);border:1px solid var(--lo);border-right:0;box-shadow:-4px 4px 0 rgba(0,0,0,.6)}
 .zback span{padding:2px 4px;background:var(--panel);border:1px solid var(--lo);font-size:calc(16px * var(--fs))}
@@ -438,8 +435,8 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
       <button class="handle rq" id="hquick"><span><span data-t="Quick menu">Quick menu</span></span></button>
       <nav class="side" id="qside"></nav>
     </div>
-    <button class="handle rt pw" id="hpower" aria-label="Power" title="Power"><span>&#x23FB;</span></button>
-    <button class="handle lt pw" id="hsearch" aria-label="Search" title="Search"><span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/></svg></span></button>
+    <button class="handle rt pw" id="hpower" aria-label="Power" title="Power"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 6.2a8 8 0 1 0 9.6 0M12 2.5v9"/></svg></span></button>
+    <button class="handle lt pw" id="hsearch" aria-label="Search" title="Search"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M14.8 14.8l6 6"/></svg></span></button>
     <section class="pane">
       <div class="phead">
         <span class="ptitle" id="ptitle"></span>
@@ -531,7 +528,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
   <div class="znav r" data-zn="RIGHT">&#9654;</div>
   <button class="handle zl" id="hinfo"><span><span data-t="INFO">INFO</span></span></button>
   <button class="handle rt zr" id="hopts"><span><span data-t="OPTIONS">OPTIONS</span></span></button>
-  <button class="handle rt pw zb" id="zback" aria-label="Back" title="Back"><span>&#8617;</span></button>
+  <button class="handle rt pw zb" id="zback" aria-label="Back" title="Back"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5L4 9.5l5 5M4.5 9.5H15a5 5 0 0 1 0 10h-4"/></svg></span></button>
   <div class="zpan left" id="zinfo"></div>
   <div class="zpan right" id="zopts"></div>
 </div>
