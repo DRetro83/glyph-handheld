@@ -45,6 +45,7 @@ processes (LUTRIS_GAME_UUID) are gone.
   POST /api/tr           {"strings": [...]}  the words in your language (glyph_lang)
   POST /api/launch       {"id": N}           lutris lutris:rungameid/N (its output in ~/.cache/glyph-games/logs/N.log;
                                              the game's own power mode, if it has one, while it runs)
+  GET  /api/busy         {"what": "game"|"lutris"|"steam"|"update", "id", "secs"} while it starts, else {}
   GET  /api/log?id=N     the end of that log
   POST /api/game         {"id": N, "perf": mode|null} or {"id": N, "fav": bool}: Arcade's own
                          settings per game, in ~/.config/glyph/arcade-games.json (never in Lutris)
@@ -545,6 +546,84 @@ def game_log(gid):
             return f.read().decode("utf-8", "replace")
     except OSError:
         return ""
+
+
+# ---------- busy: STARTING ... until the window is there ----------
+# The bar at the bottom of Arcade ("STARTING ... Final Fantasy X 0:23", as glyph-launching on the
+# desktop). It asks GET /api/busy each second. A game: done when a window comes that is not Arcade,
+# Lutris or the Steam client, or when it stopped. Lutris, Steam, the updater: when their window is there.
+BUSY = {}      # {"what", "id", "t0"} while something starts
+_busy = threading.Lock()
+BUSY_MAX = {"game": 300, "steam": 180}      # seconds; others 60
+
+
+def windows():
+    """The open windows [{"app_id", "title", "state"}], or None when labwc does not say."""
+    try:
+        d = json.loads(_out(["glyph-toplevel", "list"]) or "null")
+        return d if isinstance(d, list) else None
+    except ValueError:
+        return None
+
+
+def window_kind(w):
+    a = str(w.get("app_id") or "").lower()
+    if a.startswith("glyph-games") or not a and not w.get("title"):
+        return "arcade"
+    if "lutris" in a:
+        return "lutris"
+    if a in ("steam", "steamwebhelper") or a.startswith(("com.valvesoftware", "glyph-steam")):
+        return "steam"
+    return "other"
+
+
+def busy_start(what, gid=None):
+    """Something was started: until its window comes, the page shows the bar."""
+    before = {(w.get("app_id"), w.get("title")) for w in windows() or []}
+    with _busy:
+        BUSY.clear()
+        BUSY.update({"what": what, "id": gid, "t0": time.monotonic()})
+        mine = BUSY["t0"]
+    threading.Thread(target=busy_watch, args=(what, before, mine), daemon=True).start()
+
+
+def busy_watch(what, before, mine):
+    want = {"lutris": "lutris", "steam": "steam"}.get(what, "other")
+    seen, blind = None, 0
+    while True:
+        time.sleep(1)
+        now = time.monotonic()
+        with _busy:
+            if BUSY.get("t0") != mine:
+                return                     # something newer was started
+        wins = windows()
+        done = now - mine > BUSY_MAX.get(what, 60)
+        for w in wins or []:
+            new = (w.get("app_id"), w.get("title")) not in before
+            # Lutris or Steam may be open already: then it only comes to the front
+            if window_kind(w) == want and (new or want != "other" and w.get("state") == "on screen"):
+                done = True
+        if what == "game":
+            if game_running() or running_games():
+                seen = seen or now
+                blind = blind + 1 if wins is None else 0
+                done = done or blind > 15  # no list of windows: a while after the game began
+            elif seen or now - mine > 65:  # it stopped, or never came (track_game says which)
+                done = True
+        elif wins is None:
+            done = done or now - mine > 5
+        if done:
+            with _busy:
+                if BUSY.get("t0") == mine:
+                    BUSY.clear()
+            return
+
+
+def busy_state():
+    with _busy:
+        if not BUSY:
+            return {}
+        return {"what": BUSY["what"], "id": BUSY["id"], "secs": int(time.monotonic() - BUSY["t0"])}
 
 
 # ---------- the taskbar under the windows while Arcade is open ----------
@@ -1202,6 +1281,8 @@ class Handler(BaseHTTPRequestHandler):
             last = dict(LAST)
             LAST.clear()
             return self.reply(200, {"running": running_games(), "mode": glyph_mode(), "last": last or None})
+        if path == "/api/busy":
+            return self.reply(200, busy_state())
         if path == "/api/log":
             m = re.search(r"(?:^|&)id=(\d+)", qs)
             return self.reply(200, {"log": game_log(int(m.group(1))) if m else ""})
@@ -1214,6 +1295,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/notices":
             return self.reply(200, {"update": update_ready()})
         self.reply(404, {"error": "not found"})
+
+    @staticmethod
+    def busy(what, ok):
+        if ok:
+            busy_start(what)
+        return ok
 
     def do_POST(self):
         # a key, JSON only and our own host name: other web pages cannot start games here
@@ -1238,15 +1325,22 @@ class Handler(BaseHTTPRequestHandler):
             gid = data.get("id")
             if type(gid) is not int:
                 return self.reply(400, {"error": "id"})
+            b = busy_state()
+            if b.get("what") == "game" and b.get("id") == gid:
+                return self.reply(200, {"ok": True, "already": True})   # pressed twice
+            busy_start("game", gid)        # first: the windows of before the game
             ok = launch_game(gid)
-            if ok:
+            if not ok:
+                with _busy:
+                    BUSY.clear()
+            else:
                 threading.Thread(target=watch_game, daemon=True).start()
             return self.reply(200, {"ok": ok})
         if path == "/api/install":
             slug = str(data.get("slug", "")).strip().lower()
             if not SLUG.match(slug):
                 return self.reply(400, {"error": "slug"})
-            return self.reply(200, {"ok": run_lutris(f"lutris:install/{slug}")})
+            return self.reply(200, {"ok": self.busy("lutris", run_lutris(f"lutris:install/{slug}"))})
         if path == "/api/setting":
             name, v = data.get("name"), data.get("value")
             if name not in SETTINGS or v not in SETTINGS[name]:
@@ -1271,16 +1365,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "update"})
             g = GAMES[gid]
             if how == "steam":
-                ok = open_steam(g["service_id"] if g["service"] == "steam" else "")
+                ok = self.busy("steam", open_steam(g["service_id"] if g["service"] == "steam" else ""))
             elif how == "lutris":
-                ok = run_lutris()
+                ok = self.busy("lutris", run_lutris())
             else:
                 ok = open_folder(gid)
             return self.reply(200, {"ok": ok})
         if path == "/api/handheld-update":   # Glyph handheld's updater, in a terminal
             cmd = "glyph-handheld-update; echo; read -p 'Enter: close ' x"
             ok = bool(which("foot")) and run_detached([which("foot"), "-T", "Glyph handheld", "sh", "-c", cmd])
-            return self.reply(200, {"ok": ok})
+            return self.reply(200, {"ok": self.busy("update", ok)})
         if path == "/api/quick":   # Arcade's quick menu: change one thing, answer with all of it
             what, v = data.get("what"), data.get("value")
             ok = quick_set(what, v)
@@ -1310,10 +1404,10 @@ class Handler(BaseHTTPRequestHandler):
             gp = which("glyph-panel")
             return self.reply(200, {"ok": bool(gp) and run_detached([gp, what])})
         if path == "/api/lutris":
-            return self.reply(200, {"ok": run_lutris()})
+            return self.reply(200, {"ok": self.busy("lutris", run_lutris())})
         if path == "/api/steam":   # Glyph handheld's Steam (Valve's ARM64 client), for the gamepad
             gs = which("glyph-steam")
-            return self.reply(200, {"ok": bool(gs) and run_detached([gs, "--gamepad"])})
+            return self.reply(200, {"ok": self.busy("steam", bool(gs) and run_detached([gs, "--gamepad"]))})
         self.reply(404, {"error": "not found"})
 
 
