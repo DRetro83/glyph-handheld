@@ -215,9 +215,11 @@ body.shelf .handle.pw svg{width:20px;height:20px}
 .wbody{padding:20px;display:grid;gap:16px}
 .wrow{display:flex;align-items:center;gap:16px}
 .wtext{color:var(--label);line-height:1.6}
-.blocks{display:grid;grid-template-columns:repeat(20,1fr);gap:3px;height:14px}
-.blocks i{background:var(--hov)}
-.blocks i.on{background:var(--amber)}
+/* as the desktop's own note (glyph-launching) */
+#busy{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:60;display:none;max-width:80vw;padding:10px 22px;
+  background:var(--amber);color:var(--lo);border:2px solid var(--lo);font-weight:700;font-size:calc(16px * var(--fs));
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#busy.show{display:block}
 .field{height:40px;padding:0 12px;background:var(--lo);border:1px solid var(--amber);outline:0;width:100%}
 .btns{display:flex;gap:8px;justify-content:flex-end}
 
@@ -481,17 +483,8 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
   </div>
 </div>
 
-<!-- starting a game -->
-<div class="veil" id="vlaunch">
-  <div class="win">
-    <div class="titlebar"><span class="tlabel" id="lstate">Starting</span><span class="tfill"></span></div>
-    <div class="wbody">
-      <div class="wrow"><span class="letter big" id="lletter">·</span>
-        <div><div class="dname" id="lname"></div><div class="wtext" data-t="Lutris is starting the game…">Lutris is starting the game…</div></div></div>
-      <div class="blocks" id="blocks"></div>
-    </div>
-  </div>
-</div>
+<!-- starting a game, opening Lutris, Steam or the updater: until its window is there -->
+<div id="busy" role="status"></div>
 
 <!-- installing a game -->
 <div class="veil" id="vinstall">
@@ -673,7 +666,7 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
-  "game","games","never","today","yesterday","days ago","Starting","Started","Could not start","Lutris opened",
+  "game","games","never","today","yesterday","days ago","Starting","STARTING","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
   "Press X to install one, or open Lutris.","Lutris is not installed.",
   "Install it in Software (Games), or in a terminal:","Search","hours","min",
@@ -1281,7 +1274,7 @@ async function doUpdate() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
   const steam = (vOf(g) || {}).kind === "steam";
   try { const r = await api("update", {id:g.id, how:steam ? "steam" : "lutris"});
-        toast(r.ok ? t(steam ? "Steam opened" : "Lutris opened") : t(steam ? "Steam is not installed." : "Lutris is not installed.")); }
+        r.ok ? showBusy({what:steam ? "steam" : "lutris", secs:0}) : toast(t(steam ? "Steam is not installed." : "Lutris is not installed.")); }
   catch (e) { toast(t("Could not start")); }
 }
 async function openFolder() {
@@ -1301,24 +1294,37 @@ async function launch() {
     if (demo) return toast(t("Demo: start glyph-games to see your own games"));
     if (!g.slug) return toast(t("Could not start"));
     toast(t("Lutris opens to install %s").replace("%s", g.name));
-    return api("install", {slug: g.slug}).catch(() => toast(t("Could not start")));
+    return api("install", {slug: g.slug}).then(r => { if (r.ok) showBusy({what:"lutris", secs:0}); }).catch(() => toast(t("Could not start")));
   }
-  modal = "launch";
+  if (busy && busy.what === "game" && busy.id === g.id) return;   /* pressed twice: it is starting */
+  if (demo) return toast(t("Demo: start glyph-games to see your own games"));
   launchedAt = performance.now();
-  $("#lname").textContent = g.name;
-  $("#lletter").textContent = initial(g.name);
-  $("#lstate").textContent = t("Starting");
-  const blocks = $("#blocks");
-  blocks.innerHTML = "<i></i>".repeat(20);
-  $("#vlaunch").classList.add("show");
+  showBusy({what:"game", id:g.id, secs:0});
   rumble();
-  const call = demo ? Promise.resolve({ok:true}) : api("launch", {id:g.id}).catch(() => ({ok:false}));
-  for (let i = 0; i < 20; i++) { blocks.children[i].classList.add("on"); await sleep(70); }
-  const r = await call;
-  $("#lstate").textContent = r.ok ? t("Started") : t("Could not start");
-  await sleep(r.ok ? 900 : 1800);
-  $("#vlaunch").classList.remove("show");
-  modal = null;
+  const r = await api("launch", {id:g.id}).catch(() => ({ok:false}));
+  if (!r.ok) { showBusy(null); toast(t("Could not start")); }
+}
+
+/* ---------- the bar at the bottom: STARTING … until the window is there ---------- */
+let busy = null, busyT = 0;
+const BUSY_NAME = {lutris:"Lutris", steam:"Steam", update:"Update"};
+function showBusy(b) {
+  const was = busy;
+  busy = b && b.what ? b : null;
+  clearTimeout(busyT);
+  $("#busy").classList.toggle("show", !!busy);
+  if (!busy) { if (was && was.what === "game") loadRunning(); return; }   /* it runs now, or it stopped: showFail */
+  const g = busy.what === "game" && ALL_GAMES.find(x => x.id === busy.id);
+  $("#busy").textContent = t("STARTING") + " " + (g ? g.name : t(BUSY_NAME[busy.what] || "")).toUpperCase() + " ...";
+  const d = $("#detail").getBoundingClientRect();   /* just above the line with the game */
+  $("#busy").style.bottom = (d.height ? innerHeight - d.top + 10 : 16) + "px";
+  busyT = setTimeout(askBusy, 1000);
+}
+async function askBusy() {
+  const mine = busy;
+  let b = null;
+  try { b = await api("busy"); } catch (e) { b = null; }
+  if (busy === mine) showBusy(b);   /* else another one was started meanwhile */
 }
 
 function openInstall() {
@@ -1700,21 +1706,21 @@ async function install() {
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(slug)) { $("#slug").focus(); return; }
   closeModal();
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
-  try { const r = await api("install", {slug}); toast(r.ok ? t("Lutris opened") : t("Lutris is not installed.")); }
+  try { const r = await api("install", {slug}); r.ok ? showBusy({what:"lutris", secs:0}) : toast(t("Lutris is not installed.")); }
   catch (e) { toast(t("Could not start")); }
 }
 async function updateHandheld() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
-  try { const r = await api("handheld-update", {}); if (!r.ok) toast(t("Could not start")); } catch (e) { toast(t("Could not start")); }
+  try { const r = await api("handheld-update", {}); r.ok ? showBusy({what:"update", secs:0}) : toast(t("Could not start")); } catch (e) { toast(t("Could not start")); }
 }
 async function openSteamApp() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
-  try { const r = await api("steam", {}); toast(r.ok ? t("Steam opened") : t("Could not start")); }
+  try { const r = await api("steam", {}); r.ok ? showBusy({what:"steam", secs:0}) : toast(t("Could not start")); }
   catch (e) { toast(t("Could not start")); }
 }
 async function openLutris() {
   if (demo) return toast(t("Demo: start glyph-games to see your own games"));
-  try { const r = await api("lutris", {}); toast(r.ok ? t("Lutris opened") : t("Lutris is not installed.")); }
+  try { const r = await api("lutris", {}); r.ok ? showBusy({what:"lutris", secs:0}) : toast(t("Lutris is not installed.")); }
   catch (e) { toast(t("Could not start")); }
 }
 
@@ -1729,7 +1735,7 @@ function act(k) {
   if (modal === "opts") { optsKey(k); return; }
   if (modal === "fail") { if (k === "A") openLog(failId); else if (k === "B") closeModal(); return; }
   if (modal === "kb") { kbKey(k); return; }
-  if (modal === "launch" || modal === "test") return;
+  if (modal === "test") return;
   if (modal === "update") {
     if (k === "A") doUpdate(); else if (k === "B") closeModal();
     return;
