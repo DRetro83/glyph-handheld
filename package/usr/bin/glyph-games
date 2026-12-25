@@ -549,7 +549,7 @@ def game_log(gid):
 
 
 # ---------- busy: STARTING ... until the window is there ----------
-# The bar at the bottom of Arcade ("STARTING ... Final Fantasy X 0:23", as glyph-launching on the
+# The note at the bottom of Arcade ("STARTING FINAL FANTASY X ...", as glyph-launching on the
 # desktop). It asks GET /api/busy each second. A game: done when a window comes that is not Arcade,
 # Lutris or the Steam client, or when it stopped. Lutris, Steam, the updater: when their window is there.
 BUSY = {}      # {"what", "id", "t0"} while something starts

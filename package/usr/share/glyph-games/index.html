@@ -215,14 +215,11 @@ body.shelf .handle.pw svg{width:20px;height:20px}
 .wbody{padding:20px;display:grid;gap:16px}
 .wrow{display:flex;align-items:center;gap:16px}
 .wtext{color:var(--label);line-height:1.6}
-#busy{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:14px;
-  width:max-content;max-width:min(680px,72vw);height:44px;padding:0 16px;background:var(--lo);border:1px solid var(--amber);
-  box-shadow:6px 6px 0 rgba(0,0,0,.5);font-size:calc(15px * var(--fs));white-space:nowrap;pointer-events:none}
-#busy.show{display:flex}
-#busy i{flex:none;width:12px;height:12px;background:var(--amber);animation:kblink 1s steps(1) infinite}
-#busy b{flex:none;color:var(--amber);letter-spacing:.06em;text-transform:uppercase}
-#busy span{overflow:hidden;text-overflow:ellipsis}
-#busy u{flex:none;margin-left:auto;padding-left:10px;text-decoration:none;color:var(--dim);font-variant-numeric:tabular-nums}
+/* as the desktop's own note (glyph-launching) */
+#busy{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:60;display:none;max-width:80vw;padding:10px 22px;
+  background:var(--amber);color:var(--lo);border:2px solid var(--lo);font-weight:700;font-size:calc(16px * var(--fs));
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#busy.show{display:block}
 .field{height:40px;padding:0 12px;background:var(--lo);border:1px solid var(--amber);outline:0;width:100%}
 .btns{display:flex;gap:8px;justify-content:flex-end}
 
@@ -487,7 +484,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 </div>
 
 <!-- starting a game, opening Lutris, Steam or the updater: until its window is there -->
-<div id="busy" role="status"><i></i><b id="bwhat"></b><span id="bname"></span><u id="bsecs"></u></div>
+<div id="busy" role="status"></div>
 
 <!-- installing a game -->
 <div class="veil" id="vinstall">
@@ -669,7 +666,7 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
-  "game","games","never","today","yesterday","days ago","Starting","Opening Lutris","Opening Steam","Opening update","Could not start","Lutris opened",
+  "game","games","never","today","yesterday","days ago","Starting","STARTING","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
   "Press X to install one, or open Lutris.","Lutris is not installed.",
   "Install it in Software (Games), or in a terminal:","Search","hours","min",
@@ -1309,26 +1306,19 @@ async function launch() {
 }
 
 /* ---------- the bar at the bottom: STARTING … until the window is there ---------- */
-let busy = null, busyAt = 0, busyT = 0;
-const BUSY_TEXT = {lutris:"Opening Lutris", steam:"Opening Steam", update:"Opening update"};
+let busy = null, busyT = 0;
+const BUSY_NAME = {lutris:"Lutris", steam:"Steam", update:"Update"};
 function showBusy(b) {
   const was = busy;
   busy = b && b.what ? b : null;
   clearTimeout(busyT);
   $("#busy").classList.toggle("show", !!busy);
   if (!busy) { if (was && was.what === "game") loadRunning(); return; }   /* it runs now, or it stopped: showFail */
-  busyAt = performance.now() - busy.secs * 1000;
   const g = busy.what === "game" && ALL_GAMES.find(x => x.id === busy.id);
-  $("#bwhat").textContent = t(BUSY_TEXT[busy.what] || "Starting") + " …";
-  $("#bname").textContent = g ? g.name : "";
+  $("#busy").textContent = t("STARTING") + " " + (g ? g.name : t(BUSY_NAME[busy.what] || "")).toUpperCase() + " ...";
   const d = $("#detail").getBoundingClientRect();   /* just above the line with the game */
   $("#busy").style.bottom = (d.height ? innerHeight - d.top + 10 : 16) + "px";
-  busyClock();
   busyT = setTimeout(askBusy, 1000);
-}
-function busyClock() {
-  const s = Math.round((performance.now() - busyAt) / 1000);
-  $("#bsecs").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 async function askBusy() {
   const mine = busy;
