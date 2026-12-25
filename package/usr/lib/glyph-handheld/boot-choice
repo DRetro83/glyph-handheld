@@ -38,7 +38,8 @@ PAUSE = RUN / "glyph-padmouse.pause"      # the gamepad mouse rests while this i
 READY = RUN / "glyph-games.ready"          # glyph-games writes it when its page is drawn
 UP = RUN / "glyph-boot-choice.up"          # this screen is drawn: the desktop may start under it
 PRE = RUN / "glyph-boot-choice.pre"        # pid of the choice loaded ahead (--preload)
-GO = RUN / "glyph-boot-choice.go"          # --start to it: the desktop's Wayland name, or "skip"
+GO = RUN / "glyph-boot-choice.go"          # --start to it: the desktop's Wayland name (and environment), or "skip"
+DESK = {}                                  # the desktop's environment, from --start (hand_over)
 LOG = RUN / "glyph-boot-choice.log"        # how long each step took (for slow starts)
 THEME = Path("/usr/share/plymouth/themes/glyph")   # the start-up screen this one looks like
 WAIT = 3.0                                 # seconds before it goes on by itself
@@ -239,7 +240,7 @@ def start_first():
     if pre:
         # the choice loaded ahead, while the start-up screen was still on: it only has to draw now
         try:
-            GO.write_text(os.environ.get("WAYLAND_DISPLAY", "wayland-0") + "\n")
+            hand_over()
         except OSError:
             pre = None
         t = time.monotonic()
@@ -264,6 +265,29 @@ def start_first():
         time.sleep(0.05)
     log("desktop starts")
     sys.exit(0)
+
+
+def hand_over():
+    """To the choice loaded ahead: the desktop is there, and everything labwc gives its programs
+    (DISPLAY for X11 and Windows games, the theme ...). That choice started before labwc and has
+    none of it; Arcade, started by it, passed the lack on to Lutris and so to the game (RP6 25 Dec:
+    games only started when Lutris was already open on the desktop). In one go (replace), as the
+    other side reads the file as soon as it is there."""
+    tmp = GO.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.write_text(os.environ.get("WAYLAND_DISPLAY", "wayland-0") + "\n" + json.dumps(dict(os.environ)))
+    tmp.replace(GO)
+
+
+def arcade_env():
+    """What Arcade starts with: the same as a program started on the desktop (not this screen's own
+    GDK_BACKEND), and its window waits (reveal)."""
+    env = dict(DESK or os.environ)
+    if not DESK:
+        env.pop("GDK_BACKEND", None)
+    env["WAYLAND_DISPLAY"] = os.environ.get("WAYLAND_DISPLAY", env.get("WAYLAND_DISPLAY", "wayland-0"))
+    env["GLYPH_GAMES_HOLD"] = "1"
+    return env
 
 
 def preloaded():
@@ -352,7 +376,7 @@ class Choice(Gtk.Window):
         try:
             self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, start_new_session=True,
-                                         env={**os.environ, "GLYPH_GAMES_HOLD": "1"})   # its window waits (reveal)
+                                         env=arcade_env())
             self.proc_mode = mode
             log(f"Arcade starts ({mode})")
         except OSError:
@@ -625,7 +649,12 @@ def wait_for_desktop():
             return False
         time.sleep(0.02)
     try:
-        name = GO.read_text().strip()
+        name, _, desk = GO.read_text().partition("\n")
+        name = name.strip()
+        try:
+            DESK.update(json.loads(desk) if desk.strip() else {})
+        except ValueError:
+            log("loaded ahead: no environment of the desktop")
         GO.unlink()
         PRE.unlink()
     except OSError:
