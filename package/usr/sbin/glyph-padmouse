@@ -37,12 +37,15 @@ the screen: Ctrl+Alt+J, labwc's WarpCursor (user-config puts that keybind in rc.
 It rests by itself while a game runs: as long as /run/user/UID/glyph-padmouse.pause
 (UID: the user glyph) holds the number of a program that still runs. Arcade
 (glyph-games) writes it when it starts a Lutris game and takes it away afterwards.
-The mouse on/off button takes it away too, and the mouse is on again.
+It also looks itself, every 2 seconds, for a game that Lutris started, so a game you
+start in Lutris on the desktop is left alone as well (not Lutris' installers: those
+need the mouse). The mouse on/off button brings the mouse back while a game runs
+(a launcher or settings window to click); the next press makes it rest again.
 
 It reads the gamepad (and gpio-keys for M1/M2) without taking them away from games,
 and writes to a virtual mouse and keyboard (uinput).
 """
-import os, pwd, select, signal, subprocess, sys, time
+import os, pwd, select, signal, subprocess, sys, threading, time
 import evdev
 from evdev import ecodes as E, UInput
 
@@ -131,6 +134,37 @@ def pause_active():
         return False
     except PermissionError:
         return True
+
+def is_lutris_game(env):
+    """The environment of a process (bytes): of a game that Lutris runs? Lutris gives everything
+    it starts LUTRIS_GAME_UUID, also installers and winecfg; only a game gets GAME_NAME too. Not
+    Steam: its client stays open after the game (glyph-steam watches Steam's games)."""
+    v = env.split(b"\0")
+    names = {x.split(b"=", 1)[0] for x in v}
+    return b"LUTRIS_GAME_UUID" in names and b"GAME_NAME" in names and not any(x.lower() == b"store=steam" for x in v)
+
+def lutris_game(proc="/proc"):
+    """A game that Lutris started runs, also when Arcade did not start it."""
+    for d in os.listdir(proc):
+        if d.isdigit():
+            try:
+                with open(f"{proc}/{d}/environ", "rb") as fh:
+                    if is_lutris_game(fh.read()):
+                        return True
+            except OSError:
+                pass
+    return False
+
+game_on = threading.Event()   # kept by watch_lutris
+
+def watch_lutris():
+    """On its own thread: reading every process takes a moment, and the pointer must not stutter."""
+    while True:
+        try:
+            (game_on.set if lutris_game() else game_on.clear)()
+        except Exception as e:
+            print("glyph-padmouse: looking for games:", e, flush=True)
+        time.sleep(2)
 
 def arcade_front():
     """Arcade is in front (no game): its pause file says "arcade"."""
@@ -260,6 +294,7 @@ axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
 held = set()
 on = True
 paused = False        # a game runs (the pause file); "on" is Select+Start
+by_hand = False       # a game runs, but the mouse button brought the mouse back
 desk = False          # a game runs, but "to the desktop" sent it away: the mouse works
 next_check = 0.0
 def release_all():
@@ -326,7 +361,7 @@ def center_pointer():
 
 def do_press(act):
     """What the press of a button does; returns what its release must end."""
-    global on, paused, active, desk
+    global on, paused, active, desk, by_hand
     if act == "desktop":
         # also while a game runs: the game to the background (and back); meanwhile
         # the mouse works on the desktop
@@ -347,7 +382,9 @@ def do_press(act):
         combo("alt+f4"); return None
     if act == "mouse":
         if paused:   # by hand while a game "runs": mouse back, the pause is over
-            pause_clear(); paused = False; on = True
+            pause_clear(); paused = False; on = True; by_hand = game_on.is_set()
+        elif by_hand and on:                     # and once more: the game has the gamepad again
+            by_hand = False; paused = True; desk = False
         else:
             on = not on
         active = on and (not paused or desk)
@@ -356,7 +393,7 @@ def do_press(act):
             hide_pointer()
         else:
             center_pointer()
-        print("glyph-padmouse:", "on" if on else "off", flush=True)
+        print("glyph-padmouse:", "on" if active else "off", flush=True)
         return None
     # Arcade in front: Select+Y and Select+A are Arcade's own (its keyboard, its quick menu)
     if act in ("quick", "osk") and paused and arcade_front():
@@ -435,12 +472,16 @@ def button(name, value):
 TRIG = {c: n for c, n in ((E.ABS_Z, "L2"), (E.ABS_RZ, "R2"), (E.ABS_HAT2Y, "L2"), (E.ABS_HAT2X, "R2")) if c in absinfo}
 trig_down = set()
 
+threading.Thread(target=watch_lutris, daemon=True).start()
+
 last = time.monotonic()
 while True:
     t = time.monotonic()
     if t >= next_check:
         next_check = t + 0.5
-        p = pause_active()
+        if by_hand and not game_on.is_set():
+            by_hand = False
+        p = (pause_active() or game_on.is_set()) and not by_hand
         if p != paused:
             paused = p
             desk = False
@@ -455,7 +496,7 @@ while True:
     if reset_at is not None and t >= reset_at:
         reset_at = None
         reset_conf(); lookup = load_map(); lookup_mtime = conf_mtime()
-        on = True; paused = False; pause_clear()
+        on = True; paused = False; pause_clear(); by_hand = game_on.is_set()
         print("glyph-padmouse: every button back to the standard", flush=True)
         notify("Alle knoppen staan terug op de standaard.", "Every button is back to the standard.")
     active = on and (not paused or desk)
