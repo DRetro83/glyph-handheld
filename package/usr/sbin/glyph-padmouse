@@ -76,8 +76,8 @@ def as_glyph(tag, cmd):
     print(f"glyph-padmouse: {tag}: {' '.join(cmd)}", flush=True)
 
 def osk_toggle():
-    """Show or hide the on-screen keyboard: wvkbd toggles on SIGRTMIN. When it
-    is not running, start it (shown) in the session of the user glyph.
+    """Show or hide the on-screen keyboard: Glyph's own, or else wvkbd; both toggle on
+    SIGRTMIN. When neither is running, start wvkbd (shown) in the session of the user glyph.
     Docked (a monitor, the touchpad on this screen: glyph-dock writes
     $XDG_RUNTIME_DIR/glyph-docked with its number), glyph-dock shows it instead,
     above its touchpad (SIGUSR1, Glyph 1.0.20)."""
@@ -88,6 +88,18 @@ def osk_toggle():
         print("glyph-padmouse: keyboard via glyph-dock", flush=True)
         return
     except (OSError, ValueError, KeyError):
+        pass
+    # Glyph's own keyboard (glyph-keyboard, Glyph 1.0.30): glyph-osk shows and hides it
+    try:
+        with open(f"/run/user/{uid}/glyph-keyboard.pid") as fh:
+            pid = int(fh.read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            ours = b"glyph-osk" in fh.read()
+        if ours:
+            os.kill(pid, signal.SIGRTMIN)
+            print("glyph-padmouse: keyboard toggled (Glyph's own)", flush=True)
+            return
+    except (OSError, ValueError, UnboundLocalError):
         pass
     r = subprocess.run(["pkill", "--signal", "RTMIN", "-x", "wvkbd-mobintl"], capture_output=True)
     if r.returncode == 0:
