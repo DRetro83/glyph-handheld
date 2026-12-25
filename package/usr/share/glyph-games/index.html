@@ -390,21 +390,24 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 .ftoast.note{position:fixed;top:50px;right:20px;z-index:44;animation:noteIn .25s}
 .ftoast.note:not(.low) .titlebar{background:repeating-linear-gradient(to bottom,var(--title) 0 4px,var(--lo) 4px 6px)}
 @keyframes noteIn{from{transform:translateX(30px);opacity:0}to{transform:none;opacity:1}}
-/* the on-screen keyboard (Select, or tap the search field): with @ and ~ */
+/* the on-screen keyboard (Select+Y, or tap the search field), as glyph-keyboard */
 .veil.kbv{background:rgba(0,0,0,.5);place-items:end stretch}
 .kbp{background:var(--panel);border-top:1px solid var(--lo);box-shadow:0 -6px 0 rgba(0,0,0,.55);animation:kbup .22s}
 .kbp::before{content:"";display:block;height:6px;background:repeating-linear-gradient(to bottom,var(--title) 0 2px,var(--tanlo) 2px 3px);border-bottom:1px solid var(--lo)}
 @keyframes kbup{from{transform:translateY(40px);opacity:0}}
-.kbin{padding:10px 24px 14px}
-.klab{margin:0 0 4px;font-size:calc(12px * var(--fs));font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--label)}
-.kfield{margin:0 0 12px;background:var(--lo);border:1px solid var(--amber);padding:9px 12px;font-size:calc(17px * var(--fs));min-height:44px}
-.kfield i{display:inline-block;width:9px;height:18px;background:var(--amber);vertical-align:middle;animation:kblink 1s steps(1) infinite}
+.kbin{padding:6px}
+.kfield{display:flex;align-items:center;margin:0 0 5px;background:var(--panel);border:1px solid var(--amber);padding:0 14px;font-size:calc(20px * var(--fs));height:calc(42px * var(--fs));white-space:pre;overflow:hidden}
+.kfield i{flex:none;width:2px;height:60%;margin-left:1px;background:var(--amber);animation:kblink 1s steps(1) infinite}
+.kfield b{margin-left:auto;padding-left:14px;font-weight:400;font-size:calc(15px * var(--fs));color:var(--dim)}
 @keyframes kblink{50%{opacity:0}}
-.kr{display:flex;gap:6px;justify-content:center;margin-bottom:6px}
-.k{flex:1 1 0;height:calc(46px * var(--fs));background:var(--win);border:1px solid var(--hi);display:grid;place-items:center;font-size:calc(17px * var(--fs));cursor:pointer}
-.k.w{flex:2.5 1 0;font-size:calc(13px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.kr{display:flex;gap:5px;margin-bottom:5px}
+.kr:last-child{margin-bottom:0}
+.k{flex:1 1 0;min-width:0;height:calc(46px * var(--fs));background:var(--win);border:1px solid var(--hi);display:grid;place-items:center;font-size:calc(21px * var(--fs));font-weight:500;cursor:pointer}
+.k.w{background:var(--panel);color:var(--tanhi);font-size:calc(17px * var(--fs))}
+.k.big{font-size:calc(26px * var(--fs));color:var(--text)}
+.k.kgap{flex:.5 1 0;cursor:default}
+.k.on{background:var(--amber);color:var(--lo)}
 .k.cur{background:var(--tan);color:var(--tink);font-weight:700;border-color:var(--tan);outline:2px solid var(--amber);outline-offset:1px}
-.kr:last-child{padding:0 calc((100% - 6px * 9) * .15)}
 /* the buttons, all of them, in the menu */
 .kline{display:flex;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--hov);font-size:calc(14px * var(--fs))}
 .kline i{font-style:normal;flex:none;width:128px;white-space:nowrap;color:var(--tanhi);font-weight:700}
@@ -1579,46 +1582,79 @@ document.querySelectorAll("[data-fk]").forEach(b => b.addEventListener("click", 
 }));
 $("#vfail").addEventListener("click", e => { if (e.target === $("#vfail")) closeModal(); });
 
-/* ---------- the on-screen keyboard: search, with @ and ~ ---------- */
-const KROWS = ["1234567890", "qwertyuiop", "asdfghjkl@", "zxcvbnm.-~"];
-const KEYS9 = [...KROWS.join(""), "⌫", "clear", "space", "OK"];
-let kSel = 11, typed = "";
+/* ---------- the on-screen keyboard: search ----------
+   The same keys in the same places as Glyph's own keyboard (glyph-keyboard): letters, ?123 and
+   éè. This one is Arcade's, so the gamepad can walk over it. [name, width] is a key that is not
+   one character; "" a filler next to a and l. In place of Enter and ▼: Clear and OK. */
+const KNUM = [..."1234567890"], KBS = ["⌫", 1.5], KSH = ["⇧", 1.5];
+const KEND = [["clear", 1.35], ["OK", 1.35]];
+const KPAGES = {
+  abc: [KNUM, [..."qwertyuiop"], ["", ..."asdfghjkl", ""], [KSH, ..."zxcvbnm", KBS],
+        [["?123", 1.5], "@", ",", ["space", 3.8], ".", ...KEND]],
+  sym: [KNUM, [..."~/:-_'\"?!="], [..."()[]{}#&*+"], [["éè", 1.5], ..."<>|\\$%;", KBS],
+        [["ABC", 1.5], "@", ",", ["space", 3.8], ".", ...KEND]],
+  acc: [KNUM, [..."éèêëçàâùûü"], [..."ïîôöñß€£°§"], [KSH, ..."`^´¨«»µ", KBS],
+        [["ABC", 1.5], ["?123", 1], ",", ["space", 3.8], ".", ...KEND]]};
+const KGO = {"?123": "sym", "éè": "acc", "ABC": "abc"};
+let kPage = "abc", kShift = 0, kKeys = [], kSel = 0, typed = "", kDrawn = "";
+/* the keys of this page, each with its row and its middle (0..1), to walk up and down */
+function kbPage(page, on) {
+  kPage = page; kKeys = [];
+  KPAGES[page].forEach((row, r) => {
+    const w = row.map(k => k === "" ? .5 : typeof k === "string" ? 1 : k[1]), all = w.reduce((a, b) => a + b);
+    let x = 0;
+    row.forEach((k, i) => {
+      if (k !== "") kKeys.push({k: typeof k === "string" ? k : k[0], wide: typeof k !== "string", r, x: (x + w[i] / 2) / all});
+      x += w[i];
+    });
+  });
+  kSel = Math.max(0, kKeys.findIndex(k => k.k === on));
+}
+const kCap = c => kShift && !"ßµ".includes(c) ? c.toUpperCase() : c;
 function openKb() {
   if (modal) return;
-  $("#kbin").innerHTML = "";   /* drawn fresh once, in the language of now */
-  modal = "kb"; kSel = 11; typed = query;
+  kDrawn = "";   /* drawn fresh once, in the language of now */
+  modal = "kb"; kShift = 0; kbPage("abc", "q"); typed = query;
   showVeil("#vkb", renderKb);
 }
 function renderKb() {
-  const keys = $("#kbin").querySelectorAll("[data-kk]");
-  if (keys.length === KEYS9.length) {
-    keys.forEach(k => k.classList.toggle("cur", +k.dataset.kk === kSel));
-    $("#kbin .kfield").innerHTML = `${esc(typed)}<i></i>`;
+  if (kDrawn === kPage + kShift) {
+    $("#kbin").querySelectorAll("[data-kk]").forEach(k => k.classList.toggle("cur", +k.dataset.kk === kSel));
+    $("#kbin .kfield span").textContent = typed;
     return;
   }
+  kDrawn = kPage + kShift;
   let i = 0;
-  $("#kbin").innerHTML = `<div class="klab">${esc(t("Search"))}</div><div class="kfield">${esc(typed)}<i></i></div>` +
-    KROWS.map(r => `<div class="kr">` + [...r].map(c => `<div class="k${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c)}</div>`).join("") + `</div>`).join("") +
-    `<div class="kr">` + ["⌫", "clear", "space", "OK"].map(c => `<div class="k w${i === kSel ? " cur" : ""}" data-kk="${i++}">${esc(c === "space" ? t("space") : c === "clear" ? t("Clear") : c)}</div>`).join("") + `</div>`;
+  const name = c => c === "space" ? t("space") : c === "clear" ? t("Clear") : c === "⇧" && kShift === 2 ? "⇪" : c;
+  $("#kbin").innerHTML = `<div class="kfield"><span>${esc(typed)}</span><i></i><b>${esc(t("Search"))}</b></div>` +
+    KPAGES[kPage].map(row => `<div class="kr">` + row.map(k => {
+      if (k === "") return `<div class="k kgap"></div>`;
+      const wide = typeof k !== "string", c = wide ? k[0] : k, n = i++;
+      return `<div class="k${wide ? " w" : ""}${c === "⇧" || c === "⌫" ? " big" : ""}${c === "⇧" && kShift ? " on" : ""}${n === kSel ? " cur" : ""}"` +
+        ` data-kk="${n}"${wide ? ` style="flex-grow:${k[1]}"` : ""}>${esc(wide ? name(c) : kCap(c))}</div>`;
+    }).join("") + `</div>`).join("");
 }
 function kbType(c) {
+  if (KGO[c]) { kShift = 0; kbPage(KGO[c], KGO[c] === "abc" ? "?123" : "ABC"); renderKb(); return; }
+  if (c === "⇧") { kShift = (kShift + 1) % 3; renderKb(); return; }
   if (c === "⌫") typed = typed.slice(0, -1);
   else if (c === "clear") typed = "";   /* everything at once */
   else if (c === "OK") { closeModal(); zone = "grid"; markFocus(); return; }
-  else if (c === "space") typed += " ";
-  else if (typed.length < 32) typed += c;
+  else if (typed.length < 32) { typed += c === "space" ? " " : kCap(c); if (kShift === 1) kShift = 0; }
   query = typed.toLowerCase().trim(); $("#q").value = typed;
   applyFilter();
   if (modal === "kb") renderKb();
 }
 function kbKey(k) {
-  const n = KEYS9.length;
+  const here = kKeys[kSel];
   if (k === "LEFT") kSel = Math.max(0, kSel - 1);
-  else if (k === "RIGHT") kSel = Math.min(n - 1, kSel + 1);
-  /* the bottom row has 4 wide keys (⌫ clear space OK) under the 10 keys of the row above */
-  else if (k === "DOWN") kSel = kSel < 30 ? kSel + 10 : kSel < 40 ? 40 + Math.min(3, Math.floor((kSel - 30) / 2.5)) : kSel;
-  else if (k === "UP") kSel = kSel >= 40 ? 30 + Math.round((kSel - 40) * 2.5 + 1) : Math.max(0, kSel - 10);
-  else if (k === "A") return kbType(KEYS9[kSel]);
+  else if (k === "RIGHT") kSel = Math.min(kKeys.length - 1, kSel + 1);
+  else if (k === "DOWN" || k === "UP") {
+    /* the key in the next row whose middle is closest */
+    const row = kKeys.filter(o => o.r === here.r + (k === "DOWN" ? 1 : -1));
+    if (row.length) kSel = kKeys.indexOf(row.reduce((a, b) => Math.abs(b.x - here.x) < Math.abs(a.x - here.x) - 1e-6 ? b : a));
+  }
+  else if (k === "A") return kbType(here.k);
   else if (k === "X") return kbType("⌫");
   else if (k === "Y") return kbType("space");
   else if (k === "B" || k === "SEARCH" || k === "OPTS") { closeModal(); zone = "grid"; markFocus(); return; }
@@ -1634,11 +1670,11 @@ $("#kbin").addEventListener("touchend", e => {
   const key = k && k.closest && k.closest("[data-kk]"); if (!key) return;
   if (e.cancelable) e.preventDefault();
   kbTouchAt = performance.now();
-  kSel = +key.dataset.kk; kbType(KEYS9[kSel]);
+  kSel = +key.dataset.kk; kbType(kKeys[kSel].k);
 }, {passive:false});
 $("#kbin").addEventListener("click", e => {
   e.stopPropagation(); if (padBlocks() || performance.now() < kbTouchAt + 700) return;
-  const k = e.target.closest("[data-kk]"); if (!k) return; kSel = +k.dataset.kk; kbType(KEYS9[kSel]);
+  const k = e.target.closest("[data-kk]"); if (!k) return; kSel = +k.dataset.kk; kbType(kKeys[kSel].k);
 });
 $("#vkb").addEventListener("click", e => { if (e.target === $("#vkb")) { closeModal(); zone = "grid"; markFocus(); } });
 $("#q").addEventListener("click", () => { if (!padBlocks()) openKb(); });
