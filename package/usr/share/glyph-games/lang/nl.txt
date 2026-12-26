@@ -190,3 +190,9 @@ The game's window fills the screen when it starts. Turn it off for a game that s
 Buttons in games = Knoppen in spellen
 Automatic: as in the quick menu. = Automatisch: zoals in het snelmenu.
 Nintendo: the A of the game is the button marked A. Xbox: by place, the A of the game is the lowest button. = Nintendo: de A van het spel is de knop met A erop. Xbox: volgens de plaats, de A van het spel is de onderste knop.
+Systems = Systemen
+Open = Openen
+No old games yet. = Nog geen oude spellen.
+Put them on the handheld in the folder of their console: = Zet ze op de handheld in de map van hun console:
+Open / play = Openen / spelen
+Back to the systems = Terug naar de systemen
