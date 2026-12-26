@@ -3,5 +3,7 @@
 # with it Wine (XInput), Steam and emulators, did not see a game controller.
 # glyph-padmouse reads the device itself and is not affected.
 SUBSYSTEM=="input", ATTRS{phys}=="rsinput-gamepad*", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
+# the copy of it that games use (glyph-pad-layout)
+SUBSYSTEM=="input", ATTRS{phys}=="glyph-pad-layout", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_JOYSTICK}="1", TAG+="uaccess"
 # the volume buttons (gpio-keys) are no joystick: games would take them for the first one
 SUBSYSTEM=="input", ATTRS{name}=="gpio-keys", ENV{ID_INPUT_JOYSTICK}=""

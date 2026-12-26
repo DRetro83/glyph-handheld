@@ -481,7 +481,8 @@ class Choice(Gtk.Window):
                 continue
             if "gamepad" in d.name.lower() and not d.name.startswith("Glyph"):
                 pad = d
-                break
+                if d.phys == "glyph-pad-layout":   # the copy (the real one is silent then)
+                    break
         if not pad:
             return
         # not grabbed: Arcade starting behind this screen then never found the gamepad ("pad: none",

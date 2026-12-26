@@ -1,0 +1,17 @@
+[Unit]
+Description=Glyph: the gamepad's buttons as games expect them
+Before=glyph-padmouse.service greetd.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=8
+ExecStart=/usr/sbin/glyph-pad-layout
+ExecStopPost=/usr/sbin/glyph-pad-layout --restore
+Restart=on-failure
+RestartSec=2
+# between your thumb and the game: before other work
+Nice=-15
+
+[Install]
+WantedBy=multi-user.target
