@@ -1991,7 +1991,9 @@ function renderQuick() {
        (PKG ? `<div class="qhelp">Glyph handheld ${esc(PKG)}</div>` : "") + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
   $("#qside").innerHTML = h;
-  const cur = zone === "quick" && $("#qside .brow.cur"); keepIn(cur); unshift();
+  const cur = zone === "quick" && $("#qside .brow.cur"), help = cur && cur.nextElementSibling;
+  if (help && help.classList.contains("qhelp")) keepIn(help);   /* its explanation in sight too */
+  keepIn(cur); unshift();
   topBar();
 }
 function quickKey(k) {
