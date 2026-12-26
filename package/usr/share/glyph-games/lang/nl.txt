@@ -184,3 +184,6 @@ A new version of the handheld package. = Een nieuwe versie van het handheld-pakk
 Battery low = Batterij bijna leeg
 %d% left. Plug in the charger or save your game. = Nog %d%. Steek de lader in of bewaar je spel.
 Update the game (New), else install a game = Spel bijwerken (Nieuw), anders een spel installeren
+INSTALLING = INSTALLEREN
+Full screen = Volledig scherm
+The game's window fills the screen when it starts. Turn it off for a game that shows wrong then. = Het venster van het spel vult het scherm als het start. Zet dit uit voor een spel dat dan fout staat.

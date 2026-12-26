@@ -261,6 +261,7 @@ body.shelf #grid,body.shelf #ptitle,body.shelf #count{display:none}
 body.shelf #shelf{display:block}
 body.shelf #ctabs{display:flex}
 body.shelf .tbox.qs{display:flex}
+.tbox[hidden],body.shelf .tbox.qs[hidden]{display:none}
 body.shelf #app{grid-template-rows:auto 1fr auto auto;background-color:var(--view);
   background-image:repeating-linear-gradient(to bottom,var(--scan) 0,var(--scan) 1px,transparent 1px,transparent 3px)}
 body.compact.shelf #app{grid-template-rows:auto 1fr auto}
@@ -338,6 +339,13 @@ body.shelf .dname{font-size:calc(20px * var(--fs))}
 ::-webkit-scrollbar-thumb{background:repeating-linear-gradient(to right,var(--tan) 0 3px,var(--tanlo) 3px 4px);border:1px solid var(--lo)}
 ::-webkit-scrollbar-thumb:hover{background:var(--amber)}
 ::-webkit-scrollbar-corner{background:var(--lo)}
+/* being installed: how far, on the cover */
+.g .prog{position:absolute;left:0;right:0;bottom:0;height:34px;z-index:2;display:flex;align-items:center;gap:9px;padding:0 9px;
+  background:var(--lo);border-top:1px solid var(--amber);color:var(--amber);font-style:normal;font-weight:700;font-size:calc(14px * var(--fs));white-space:nowrap}
+.g .prog u{flex:1;height:10px;background:var(--win);border:1px solid var(--hi);text-decoration:none}
+.g .prog i{display:block;height:100%;background:var(--amber);transition:width .6s linear}
+.g.prg .ni,.g.prg .fav{display:none}
+.g.prg.notin{filter:none}
 .g .fav{position:absolute;right:7px;bottom:calc(23% + 6px);color:var(--amber);font-weight:700;font-size:16px;line-height:1;text-shadow:1px 1px 0 #000}
 .g.pic .fav{bottom:8px}
 body.shelf .search{cursor:pointer}
@@ -421,6 +429,7 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
     <span class="tlabel">Arcade</span>
     <span class="tfill"></span>
     <span class="tbox" id="count"></span>
+    <span class="tbox qs" id="tmon" hidden data-t="MONITOR">MONITOR</span>
     <span class="tbox qs" id="twifi">WIFI</span>
     <span class="tbox qs" id="tbt">BT</span>
     <span class="tbox qs" id="tperf"></span>
@@ -666,7 +675,8 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
-  "game","games","never","today","yesterday","days ago","Starting","STARTING","Could not start","Lutris opened",
+  "game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen",
+  "The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
   "Press X to install one, or open Lutris.","Lutris is not installed.",
   "Install it in Software (Games), or in a terminal:","Search","hours","min",
@@ -678,6 +688,7 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Lutris can install updates for GOG games: in Lutris, right-click the game and choose the updates.",
   "Lutris cannot update this game. Download the new version from the shop and install it again into the same folder. Back up your saves first."];
 
+const shownGame = g => shownAll || g.installed !== false || !!progOf(g);
 async function load(keepId) {
   try {
     if (!KEY) throw new Error("no key");
@@ -686,7 +697,7 @@ async function load(keepId) {
     applyMode(info.mode);
     PKG = info.package || "";
     ALL_GAMES = info.games; shownAll = info.shown === "all";
-    games = ALL_GAMES.filter(g => shownAll || g.installed !== false);
+    games = ALL_GAMES.filter(shownGame);
     lutris = info.lutris; demo = false; OWN = info.own || {};
     if (info.debug) startDebug();
     viewMode = VIEW_ROWS.some(r => r[0] === info.look) ? info.look : "shelf";
@@ -1058,12 +1069,16 @@ function renderShelf() {
     `<small>${esc(srcShort(g) || runnerName(g.runner))}</small>` +
     (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") +
     (g.installed === false ? `<em class="ni">${esc(t("Not installed"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + (isFav(g) ? `<b class="fav">★</b>` : "") + `</div>`).join(""));
+  drawProgress();
   sizeShelf();
   select(sel, true);
 }
 function sizeShelf() {
   const sh = $("#shelf"), H = sh.clientHeight || 300;
-  const ch = Math.max(120, Math.round(H * .74)), cw = Math.round(ch * .75);
+  /* on a monitor (docked): smaller for its height, so more covers stand next to each other */
+  const wide = innerWidth > 1500;
+  document.body.classList.toggle("docked", wide); $("#tmon").hidden = !wide;
+  const ch = Math.max(120, Math.round(wide ? Math.min(H * .74, innerWidth * .22) : H * .74)), cw = Math.round(ch * .75);
   sh.style.setProperty("--ch", ch + "px"); sh.style.setProperty("--cw", cw + "px");
   sh.style.setProperty("--ctop", Math.round((H - ch) / 2 + 8) + "px");
 }
@@ -1222,6 +1237,39 @@ function applyMode(m) {
   placeHandle();
   if (view.length) select(sel, true);
 }
+/* ---------- what Lutris and Steam install now: on the cover, every 3 seconds ---------- */
+let PROG = [];
+const progOf = g => g && PROG.find(p => p.id === g.id || (p.slug && p.slug === g.slug));
+function drawProgress() {
+  $("#shelf").querySelectorAll(".g").forEach(e => {
+    const p = progOf(view[+e.dataset.i]);
+    let b = e.querySelector(".prog");
+    e.classList.toggle("prg", !!p);
+    if (!p) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("em"); b.className = "prog"; e.appendChild(b); }
+    const kind = p.pct === null ? "w" : "p";
+    if (b.dataset.k !== kind) { b.dataset.k = kind; b.innerHTML = kind === "p" ? `<u><i></i></u><span></span>` : `<span></span>`; }
+    if (kind === "p") b.querySelector("i").style.width = p.pct + "%";
+    b.querySelector("span").textContent = kind === "p" ? p.pct + "%" : t("INSTALLING") + " ...";
+  });
+}
+const progKey = l => l.map(p => p.id + "/" + p.slug).sort().join();
+async function loadProgress() {
+  if (demo || document.hidden || !KEY) return;
+  let l;
+  try { l = await api("progress"); } catch (e) { return; }
+  if (!Array.isArray(l)) return;
+  const was = progKey(PROG); PROG = l;
+  if (progKey(l) !== was) {
+    const keep = view[sel] && view[sel].id;
+    /* one is ready: Lutris' list again; one began: its cover comes, also with "Installed only" on */
+    if (was && was.split(",").some(k => !progKey(l).split(",").includes(k))) return load(keep);
+    games = ALL_GAMES.filter(shownGame); buildCats(); applyFilter(keep);
+  }
+  drawProgress();
+}
+setInterval(loadProgress, 3000);
+
 async function loadRunning() {
   if (demo || document.hidden) return;
   let r = [];
@@ -1382,7 +1430,7 @@ const perfName = m => m ? t(MODE_NAMES[m] || m) : t("Automatic");
 function gameOpts(g) {
   const o = [["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["lutris", "Open in Lutris", t("settings")]];
   if (isNewer(g)) o.push(["upd", "Update", (vOf(g) || {}).latest || ""]);
-  o.push(["log", "View log", ""], ["fav", isFav(g) ? "Remove from favourites" : "Add to favourites", isFav(g) ? "★" : "☆"]);
+  o.push(["full", "Full screen", own(g).nofull ? t("off") : t("on")], ["log", "View log", ""], ["fav", isFav(g) ? "Remove from favourites" : "Add to favourites", isFav(g) ? "★" : "☆"]);
   return o;
 }
 async function setOwn(g, key, value) {
@@ -1402,6 +1450,7 @@ function toggleFav(g) {
 /* one row chosen: the same for the large cover's OPTIONS and the Start window */
 function doOpt(g, it, d) {
   if (it === "perf") { cyclePerf(g, d || 1); return true; }
+  if (it === "full") { setOwn(g, "nofull", !own(g).nofull); return true; }
   if (d) return false;
   if (it === "lutris") { closeModal(); openLutris(); toast(t("Lutris opens. Select+Home takes you back to Arcade.")); return false; }
   if (it === "upd") { closeModal(); openUpdate(); return false; }
@@ -1424,6 +1473,7 @@ function renderOpts() {
   $("#obody").innerHTML = `<div class="box">` + rows.map(([k, label, right], i) =>
     `<button class="brow${i === oSel ? " cur" : ""}" data-o="${i}"><span>${esc(t(label))}</span><span class="c">${esc(right)}</span></button>`).join("") +
     `<div class="ohelp">${esc(it === "perf" ? t("Automatic = your own mode from the quick menu. Arcade sets this game's mode when it starts and puts yours back when it stops.")
+      : it === "full" ? t("The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.")
       : it === "lutris" ? t("Opens Lutris, for the Wine version, DXVK and the rest.") : t("Arcade itself writes nothing to Lutris."))}</div></div>`;
 }
 function optsKey(k) {
@@ -1432,6 +1482,7 @@ function optsKey(k) {
   else if (k === "DOWN") oSel = Math.min(rows.length - 1, oSel + 1);
   else if (k === "B" || k === "OPTS") return closeModal();
   else if ((k === "LEFT" || k === "RIGHT") && it === "perf") cyclePerf(g, k === "LEFT" ? -1 : 1);
+  else if ((k === "LEFT" || k === "RIGHT") && it === "full") doOpt(g, it, 1);
   else if (k === "A") {
     if (it === "play") { closeModal(); return launch(); }
     if (it === "cancel") return closeModal();
@@ -1494,6 +1545,7 @@ function zoomKey(k) {
     if (k === "UP") zSel = Math.max(0, zSel - 1);
     else if (k === "DOWN") zSel = Math.min(O.length - 1, zSel + 1);
     else if ((k === "LEFT" || k === "RIGHT") && it === "perf") cyclePerf(g, k === "LEFT" ? -1 : 1);
+    else if ((k === "LEFT" || k === "RIGHT") && it === "full") doOpt(g, it, 1);
     else if (k === "A") { doOpt(g, it, 0); if (modal !== "zoom") return; }
     else if (k === "B" || k === "R1" || k === "OPTS") zp = null;
     else if (k === "L1") zp = "info";

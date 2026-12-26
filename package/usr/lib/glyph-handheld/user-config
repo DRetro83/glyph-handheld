@@ -106,6 +106,10 @@ fi
 if [ -f "$AS" ] && command -v glyph-handheld-update >/dev/null && ! grep -q "glyph-handheld-update --notify" "$AS"; then
   printf '\n# Glyph handheld: a message when a newer package is on GitHub (once a day)\n(sleep 30; glyph-handheld-update --notify) >/dev/null 2>&1 &\n' >> "$AS"
 fi
+# games open full screen, from Arcade and from Lutris on the desktop
+if [ -f "$AS" ] && ! grep -q "glyph-handheld/game-fullscreen" "$AS"; then
+  printf '\n# Glyph handheld: games open full screen (per game off in Arcade: Start)\n/usr/lib/glyph-handheld/game-fullscreen 2>&1 | systemd-cat -t glyph-fullscreen &\n' >> "$AS"
+fi
 # Super+G: Arcade (with a keyboard on USB or a dock)
 if [ -f "$RC" ] && command -v glyph-games >/dev/null && ! grep -q 'command="glyph-games"' "$RC"; then
   sed -i 's|</keyboard>|  <!-- Glyph handheld: Games -->\n    <keybind key="W-g"><action name="Execute" command="glyph-games" /></keybind>\n  </keyboard>|' "$RC"
