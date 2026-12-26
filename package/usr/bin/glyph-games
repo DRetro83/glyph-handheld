@@ -764,7 +764,8 @@ _upd_busy = threading.Lock()
 
 def update_ready():
     """Is there a newer handheld package? The last answer (a day old at most); when older, a new
-    check starts in the background (glyph-handheld-update --check: exit 0 = something newer)."""
+    check starts in the background (glyph-handheld-update --check: exit 0 = something newer, 1 = nothing).
+    Without internet (exit 2) nothing is written down, so the next look, an hour later, asks again."""
     try:
         fresh = time.time() - UPDATE_STAMP.stat().st_mtime < 86400
         ready = UPDATE_STAMP.read_text().strip() == "1"
@@ -775,8 +776,9 @@ def update_ready():
             try:
                 r = subprocess.run(["glyph-handheld-update", "--check"], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
-                UPDATE_STAMP.parent.mkdir(parents=True, exist_ok=True)
-                UPDATE_STAMP.write_text("1\n" if r.returncode == 0 else "0\n")
+                if r.returncode in (0, 1):
+                    UPDATE_STAMP.parent.mkdir(parents=True, exist_ok=True)
+                    UPDATE_STAMP.write_text("1\n" if r.returncode == 0 else "0\n")
             except (OSError, subprocess.TimeoutExpired):
                 pass
             finally:

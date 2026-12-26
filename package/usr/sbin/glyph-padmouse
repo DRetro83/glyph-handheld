@@ -42,7 +42,11 @@ start in Lutris on the desktop is left alone as well (not Lutris' installers: th
 need the mouse). The mouse on/off button brings the mouse back while a game runs
 (a launcher or settings window to click); the next press makes it rest again.
 
-It reads the gamepad (and gpio-keys for M1/M2) without taking them away from games,
+Other controllers (8BitDo, Xbox ..., on a cable or Bluetooth) do the same as the handheld's
+own gamepad, also plugged in later: they are looked for every 2 seconds. Buttons go by place,
+as in Arcade. Not Steam's virtual gamepads (copies of a real one while Steam runs).
+
+It reads the gamepads (and gpio-keys for M1/M2) without taking them away from games,
 and writes to a virtual mouse and keyboard (uinput).
 """
 import os, pwd, select, signal, subprocess, sys, threading, time
@@ -256,8 +260,49 @@ if extra:
     print("glyph-padmouse: M1/M2:", extra.name, extra.path, flush=True)
 lookup = load_map(); lookup_mtime = conf_mtime()
 
-absinfo = {code: info for code, info in pad.capabilities(absinfo=True)[E.EV_ABS]}
-def norm(code, value):
+STEAM_VENDOR = 0x28de
+class Pad:
+    """One controller: the handheld's own (main) or another one."""
+    def __init__(self, dev, main=False):
+        self.dev, self.main = dev, main
+        self.abs = dict(dev.capabilities(absinfo=True).get(E.EV_ABS, []))
+        self.axes = {}            # stick axis -> -1 .. 1
+        self.down = set()         # names of the buttons it holds
+        self.arrows = set()       # arrow keys its D-pad holds
+        # L2/R2 as an axis (analog triggers): down past the middle = pressed
+        self.trig = {c: n for c, n in ((E.ABS_Z, "L2"), (E.ABS_RZ, "R2"), (E.ABS_HAT2Y, "L2"), (E.ABS_HAT2X, "R2"))
+                     if c in self.abs}
+        self.trig_down = set()
+
+pads = {pad.fd: Pad(pad, True)}
+looked = {pad.path: 9}        # path -> times looked at (a device just plugged in may need a moment)
+
+def find_more():
+    """Controllers that came since the last look."""
+    try:
+        there = {"/dev/input/" + n for n in os.listdir("/dev/input") if n.startswith("event")}
+    except OSError:
+        return
+    for path in [p for p in looked if p not in there]:
+        del looked[path]          # gone: the number can come back for another device
+    for path in there:
+        if looked.get(path, 0) >= 3:
+            continue
+        looked[path] = looked.get(path, 0) + 1
+        try:
+            d = evdev.InputDevice(path)
+            caps = d.capabilities()
+            if E.ABS_X in dict(caps.get(E.EV_ABS, [])) and E.BTN_SOUTH in caps.get(E.EV_KEY, []) \
+                    and d.info.vendor != STEAM_VENDOR:
+                pads[d.fd] = Pad(d)
+                looked[path] = 9
+                print("glyph-padmouse: also", d.name, d.path, flush=True)
+            else:
+                d.close()
+        except OSError:
+            pass
+
+def norm(absinfo, code, value):
     i = absinfo.get(code)
     if not i: return 0.0
     mid = (i.max + i.min) / 2.0
@@ -278,7 +323,7 @@ kb = UInput({E.EV_KEY: list(range(E.KEY_ESC, E.KEY_MICMUTE + 1))},
 keys = {E.BTN_DPAD_UP: E.KEY_UP, E.BTN_DPAD_DOWN: E.KEY_DOWN, E.BTN_DPAD_LEFT: E.KEY_LEFT,
         E.BTN_DPAD_RIGHT: E.KEY_RIGHT}
 hat = {E.ABS_HAT0X: (E.KEY_LEFT, E.KEY_RIGHT), E.ABS_HAT0Y: (E.KEY_UP, E.KEY_DOWN)}
-hat_down = set()
+hat_down = set()      # the arrow keys that are down
 # B follows what you used last: after the D-pad it is Enter (it chooses what the arrows
 # selected in Start, a menu or a list; the pointer is not there, so a click did nothing),
 # after the left stick it is a click again
@@ -290,7 +335,10 @@ MOUSE = {"click": E.BTN_LEFT, "right": E.BTN_RIGHT, "middle": E.BTN_MIDDLE, "bac
 KEYS = {"enter": E.KEY_ENTER, "esc": E.KEY_ESC}
 pressed = {}          # button name -> the action its press did (its release ends that)
 reset_at = None       # Select+Start held: the time it resets everything
-axes = {E.ABS_X: 0.0, E.ABS_Y: 0.0, E.ABS_RX: 0.0, E.ABS_RY: 0.0}
+STICKS = (E.ABS_X, E.ABS_Y, E.ABS_RX, E.ABS_RY)
+def stick(code):
+    """Of all controllers the stick that is moved furthest."""
+    return max((p.axes.get(code, 0.0) for p in pads.values()), key=abs, default=0.0)
 held = set()
 on = True
 paused = False        # a game runs (the pause file); "on" is Select+Start
@@ -468,15 +516,72 @@ def button(name, value):
     if act:
         pressed[name] = do_press(act)
 
-# L2/R2 as an axis (analog triggers): down past the middle = pressed
-TRIG = {c: n for c, n in ((E.ABS_Z, "L2"), (E.ABS_RZ, "R2"), (E.ABS_HAT2Y, "L2"), (E.ABS_HAT2X, "R2")) if c in absinfo}
-trig_down = set()
+def pad_button(p, name, value):
+    """A button on one controller. The same one on two controllers is one button: it goes up
+    when the last of them lets go."""
+    if value == 1:
+        p.down.add(name)
+    elif value == 0:
+        p.down.discard(name)
+        if any(name in o.down for o in pads.values()):
+            return
+    button(name, value)
+
+def pad_arrows(p, codes, want):
+    """The D-pad of one controller: the arrow keys among codes that it holds now (want)."""
+    global nav
+    p.arrows = (p.arrows - set(codes)) | want
+    for k in codes:
+        down = any(k in o.arrows for o in pads.values())
+        if not down and k in hat_down:
+            hat_down.discard(k); key(k, 0)
+        elif down and k not in hat_down and k in want and active:
+            hat_down.add(k); key(k, 1); nav = True
+
+def drop(fd):
+    """A controller went away: what it held is let go. The handheld's own: start again."""
+    p = pads.pop(fd)
+    if p.main:
+        sys.exit("glyph-padmouse: the gamepad went away")
+    print("glyph-padmouse:", p.dev.name, "went away", flush=True)
+    for name in list(p.down):
+        pad_button(p, name, 0)
+    pad_arrows(p, list(p.arrows), set())
+    looked.pop(p.dev.path, None)
+    try:
+        p.dev.close()
+    except OSError:
+        pass
+
+def pad_event(p, ev):
+    if ev.type == E.EV_ABS and ev.code in STICKS:
+        p.axes[ev.code] = norm(p.abs, ev.code, ev.value)
+    elif ev.type == E.EV_ABS and ev.code in hat:
+        lo, hi = hat[ev.code]
+        pad_arrows(p, (lo, hi), {lo} if ev.value < 0 else {hi} if ev.value > 0 else set())
+    elif ev.type == E.EV_ABS and ev.code in p.trig:
+        i = p.abs[ev.code]; n = p.trig[ev.code]
+        down = ev.value > (i.min + i.max) / 2
+        if down != (n in p.trig_down):
+            (p.trig_down.add if down else p.trig_down.discard)(n)
+            pad_button(p, n, 1 if down else 0)
+    elif ev.type == E.EV_KEY:
+        if ev.code in keys:                      # the D-pad: always the arrow keys
+            if ev.value in (0, 1):
+                k = keys[ev.code]
+                pad_arrows(p, (k,), {k} if ev.value else set())
+        elif ev.code in PAD_NAME:
+            pad_button(p, PAD_NAME[ev.code], ev.value)
 
 threading.Thread(target=watch_lutris, daemon=True).start()
 
 last = time.monotonic()
+next_look = 0.0
 while True:
     t = time.monotonic()
+    if t >= next_look:
+        next_look = t + 2
+        find_more()
     if t >= next_check:
         next_check = t + 0.5
         if by_hand and not game_on.is_set():
@@ -500,7 +605,7 @@ while True:
         print("glyph-padmouse: every button back to the standard", flush=True)
         notify("Alle knoppen staan terug op de standaard.", "Every button is back to the standard.")
     active = on and (not paused or desk)
-    fds = [pad.fd] + ([extra.fd] if extra else [])
+    fds = list(pads) + ([extra.fd] if extra else [])
     r, _, _ = select.select(fds, [], [], TICK)
     if extra and extra.fd in r:
         try:
@@ -509,43 +614,25 @@ while True:
                     button(EXTRA_NAME[ev.code], ev.value)
         except OSError:
             extra = None
-    if pad.fd in r:
+    for fd in r:
+        if fd not in pads:
+            continue
+        p = pads[fd]
         try:
-            events = list(pad.read())
+            events = list(p.dev.read())
+        except BlockingIOError:
+            continue
         except OSError:
-            sys.exit("glyph-padmouse: the gamepad went away")
+            drop(fd)
+            continue
         for ev in events:
-            if ev.type == E.EV_ABS and ev.code in axes:
-                axes[ev.code] = norm(ev.code, ev.value)
-            elif ev.type == E.EV_ABS and ev.code in hat:
-                lo, hi = hat[ev.code]
-                want = {lo} if ev.value < 0 else {hi} if ev.value > 0 else set()
-                for k in (lo, hi):
-                    if k in hat_down and k not in want:
-                        hat_down.discard(k); key(k, 0)
-                    elif k in want and k not in hat_down and active:
-                        hat_down.add(k); key(k, 1); nav = True
-            elif ev.type == E.EV_ABS and ev.code in TRIG:
-                i = absinfo[ev.code]; n = TRIG[ev.code]
-                down = ev.value > (i.min + i.max) / 2
-                if down != (n in trig_down):
-                    (trig_down.add if down else trig_down.discard)(n)
-                    button(n, 1 if down else 0)
-            elif ev.type == E.EV_KEY:
-                # the D-pad: always the arrow keys
-                if ev.code in keys:
-                    if active and ev.value in (0, 1):
-                        key(keys[ev.code], ev.value)
-                        if ev.value == 1: nav = True
-                    continue
-                if ev.code in PAD_NAME:
-                    button(PAD_NAME[ev.code], ev.value)
+            pad_event(p, ev)
     now = time.monotonic(); dt = now - last; last = now
     if not active: continue
     # a curve: small pushes for precision, full tilt for speed
-    ax, ay = axes[E.ABS_X], axes[E.ABS_Y]
+    ax, ay = stick(E.ABS_X), stick(E.ABS_Y)
     fx += SPEED * dt * ax * abs(ax); fy += SPEED * dt * ay * abs(ay)
-    sx += SCROLL * dt * axes[E.ABS_RX]; sy += SCROLL * dt * axes[E.ABS_RY]
+    sx += SCROLL * dt * stick(E.ABS_RX); sy += SCROLL * dt * stick(E.ABS_RY)
     mx, my = int(fx), int(fy); fx -= mx; fy -= my
     wy, wx = int(sy * 120), int(sx * 120)
     wrote = False

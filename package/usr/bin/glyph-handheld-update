@@ -5,7 +5,8 @@
 #   Gecko (the versions the package asks for), and Glyph itself (glyph-update).
 #
 #   glyph-handheld-update            look, and install what is newer (asks your password)
-#   glyph-handheld-update --check    only say what is newer (exit 0: something, 1: nothing)
+#   glyph-handheld-update --check    only say what is newer (exit 0: something, 1: nothing,
+#                                    2: not known, GitHub did not answer)
 #   glyph-handheld-update --notify   at login: at most once a day, a message when there is something
 #
 # The kernel (release glyph-handheld-kernel-SOC): installed when the handheld does not
@@ -103,7 +104,8 @@ case "${1:-}" in
 esac
 
 say ":: Looking on GitHub for updates" ":: Op GitHub kijken naar updates"
-look || { say " ! GitHub cannot be reached. Is there internet?" " ! GitHub is niet bereikbaar. Is er internet?" >&2; exit 1; }
+look || { say " ! GitHub cannot be reached. Is there internet?" " ! GitHub is niet bereikbaar. Is er internet?" >&2
+          [[ "${1:-}" == --check ]] && exit 2; exit 1; }
 if [[ -z "$NEWS" ]]; then
   say " ✓ Glyph handheld, Glyph, Lutris and Wine are up to date" " ✓ Glyph handheld, Glyph, Lutris en Wine zijn bij"
 else
