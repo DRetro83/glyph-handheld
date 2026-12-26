@@ -52,11 +52,13 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
   border:1px solid var(--lo);border-left:0;box-shadow:4px 4px 0 rgba(0,0,0,.6)}
 /* narrow to see, but as easy to tap: an invisible strip next to it takes taps too */
 .handle::after{content:"";position:absolute;top:-12px;bottom:-12px;left:100%;width:18px}
-/* all tabs alike (26 Dec): 50 px wide, a dark block that runs to the edge of the screen, amber on it */
-.handle>span{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;justify-content:center;gap:8px;
-  margin:5px 5px 5px 0;background:var(--panel);border:1px solid var(--lo);color:var(--amber);
+/* all tabs alike (26 Dec): 50 px wide, a dark block that runs to the edge of the screen, amber on it.
+   The block has its own fixed size and place: left to stretch, WebKit drew it as small as its word once
+   the panel opened (Chromium did not) */
+.handle>span{position:absolute;top:5px;left:0;box-sizing:border-box;width:44px;height:148px;writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;justify-content:center;gap:8px;
+  margin:0;padding:0;background:var(--panel);border:1px solid var(--lo);color:var(--amber);
   font-size:calc(16px * var(--fs));line-height:1.2;font-weight:700;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
-.handle.rt>span,.handle.rq>span{margin:5px 0 5px 5px}
+.handle.rt>span,.handle.rq>span{left:auto;right:0}
 .handle.focus>span,.handle:active>span{border-color:var(--amber)}
 /* the tabs on the right, like the Menu tab: Glyph's quick settings (SETTINGS on the taskbar), and a small one for the power menu
    (all three: swipe in from the edge, or tap twice, to open; one tap closes the Menu) */
@@ -73,8 +75,8 @@ body.shelf #hsearch{margin:0}
 /* the small tabs (power, search, back on the large cover), chosen 25 Dec: as BUTTONS and QUICK MENU, the
    striped tan with a dark block in it, and an amber sign in the middle of that block. The block runs
    to the edge of the screen; the tan shows on the side of the page, above and below */
-.handle.pw>span,.zoomv .handle.pw>span{writing-mode:horizontal-tb;display:grid;place-items:center;height:auto;padding:0;margin:5px 0 5px 5px;border-right:0;color:var(--amber)}
-.handle.lt.pw>span{margin:5px 5px 5px 0;border-right:1px solid var(--lo);border-left:0}
+.handle.pw>span,.zoomv .handle.pw>span{writing-mode:horizontal-tb;display:grid;place-items:center;height:44px;border-right:0;color:var(--amber)}
+.handle.lt.pw>span{border-right:1px solid var(--lo);border-left:0}
 .handle.pw svg{display:block;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.6}
 .handle.lt>span{transform:none}
 .handle.nudge>span{animation:nudge .45s}
@@ -248,7 +250,7 @@ body.shelf #hsearch{margin:0}
 body.compact #app{grid-template-rows:1fr auto}
 body.compact #app > .titlebar,body.compact .bar{display:none}
 body.compact .dhints{display:flex}
-body.compact .handle{margin-left:16px}
+body.compact .handle{margin-left:0}   /* against the panel, no gap */
 body.compact .mfoot{gap:6px;padding:10px 12px}
 body.compact .mbtn{height:36px}
 body.compact .detail{padding:8px 14px;gap:12px}
