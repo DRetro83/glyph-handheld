@@ -351,6 +351,7 @@ SETTINGS = {"view": ("letters", "lutris"),                      # games_view= (o
             "sort": ("name", "last", "playtime", "year"),       # games_sort=
             "autostart": ("always", "off", "handheld", "console"),  # games_autostart=: at login (boot-choice):
                                                         # desktop, Arcade (also: only in handheld mode), Console
+            "buttons": ("nintendo", "xbox"),                    # games_buttons=: A and B in games as printed, or by place (glyph-pad-layout)
             "shown": ("installed", "all")}                      # games_shown=: installed only, or also your not installed Steam/GOG games
 
 
@@ -808,6 +809,9 @@ def native_pad(push):
     BTN = {E.BTN_SOUTH: 0, E.BTN_EAST: 1, E.BTN_WEST: 2, E.BTN_NORTH: 3, E.BTN_TL: 4, E.BTN_TR: 5,
            E.BTN_TL2: 6, E.BTN_TR2: 7, E.BTN_SELECT: 8, E.BTN_START: 9, E.BTN_THUMBL: 10, E.BTN_THUMBR: 11,
            E.BTN_DPAD_UP: 12, E.BTN_DPAD_DOWN: 13, E.BTN_DPAD_LEFT: 14, E.BTN_DPAD_RIGHT: 15, E.BTN_MODE: 16}
+    # glyph-pad-layout's copy of the built-in gamepad: A/B and X/Y are changed over in it during a
+    # game; it says so itself (MSC_RAW), so here they are always by place
+    COPY, SWAP = "glyph-pad-layout", {0: 1, 1: 0, 2: 3, 3: 2}
     AX = {E.ABS_X: 0, E.ABS_Y: 1, E.ABS_RX: 2, E.ABS_RY: 3}
     TRIG = {E.ABS_Z: 6, E.ABS_RZ: 7, E.ABS_HAT2Y: 6, E.ABS_HAT2X: 7}
     STEAM_VENDOR = 0x28de
@@ -838,7 +842,12 @@ def native_pad(push):
                     for code, i in info.items():   # where the sticks are now
                         if code in AX:
                             a[AX[code]] = round(norm(info, code, i.value), 3)
-                    pads[d.fd] = {"dev": d, "info": info, "b": [0] * 17, "a": a, "trig": {}}
+                    pads[d.fd] = {"dev": d, "info": info, "b": [0] * 17, "a": a, "trig": {}, "swap": False}
+                    if d.phys == COPY:
+                        try:
+                            pads[d.fd]["swap"] = Path("/run/glyph-pad-layout").read_text().strip() == "nintendo"
+                        except OSError:
+                            pass
                     new = True
                     continue
                 d.close()
@@ -884,8 +893,11 @@ def native_pad(push):
             b, a, info, trig = p["b"], p["a"], p["info"], p["trig"]
             try:
                 for ev in p["dev"].read():
-                    if ev.type == E.EV_KEY and ev.code in BTN and ev.value in (0, 1):
-                        b[BTN[ev.code]] = ev.value
+                    if ev.type == E.EV_MSC and ev.code == E.MSC_RAW and p["dev"].phys == COPY:
+                        p["swap"] = bool(ev.value)
+                    elif ev.type == E.EV_KEY and ev.code in BTN and ev.value in (0, 1):
+                        n = BTN[ev.code]
+                        b[SWAP.get(n, n) if p["swap"] else n] = ev.value
                         changed = True
                     elif ev.type == E.EV_ABS:
                         if ev.code in AX:
@@ -1391,6 +1403,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
                                     "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(), "debug": (CONF / "arcade-debug").exists(),
                                     "autostart": get_setting("autostart"), "shown": get_setting("shown"),
+                                    "buttons": get_setting("buttons"),
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
                                     "package": package_version(), **look()})
         if path == "/api/running":   # every 10 s: the games that run, and the mode (Select+X can change it)
@@ -1473,6 +1486,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": set_game(gid, "perf", data["perf"])})
             if "fav" in data and type(data["fav"]) is bool:
                 return self.reply(200, {"ok": set_game(gid, "fav", data["fav"])})
+            if "buttons" in data and (data["buttons"] is None or data["buttons"] in SETTINGS["buttons"]):   # glyph-padmouse reads it
+                return self.reply(200, {"ok": set_game(gid, "buttons", data["buttons"])})
             if "nofull" in data and type(data["nofull"]) is bool:   # game-fullscreen reads it
                 return self.reply(200, {"ok": set_game(gid, "nofull", data["nofull"])})
             return self.reply(400, {"error": "what"})

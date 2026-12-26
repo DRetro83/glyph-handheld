@@ -143,6 +143,9 @@ if [ "$1" = configure ]; then
   if [ -f "$f" ] && grep -q '/usr/sbin/glyph-padmouse' "$f"; then rm -f "$f"; fi
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
+    # first the gamepad's copy (glyph-pad-layout), then what reads it
+    systemctl enable glyph-pad-layout.service >/dev/null 2>&1 || true
+    systemctl restart glyph-pad-layout.service || true
     systemctl reenable glyph-padmouse.service >/dev/null 2>&1 || true
     systemctl restart glyph-padmouse.service || true
     systemctl enable --now glyph-display-check.timer >/dev/null 2>&1 || true
@@ -152,6 +155,7 @@ if [ "$1" = configure ]; then
   else
     # building an image (no systemd running): only switch it on
     systemctl enable glyph-padmouse.service >/dev/null 2>&1 || true
+    systemctl enable glyph-pad-layout.service >/dev/null 2>&1 || true
     systemctl enable glyph-display-check.timer >/dev/null 2>&1 || true
     systemctl enable glyph-handheld-fan.service >/dev/null 2>&1 || true
   fi
@@ -164,6 +168,7 @@ cat > "$PKG/DEBIAN/prerm" <<'EOF'
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop glyph-padmouse.service || true
+  systemctl disable --now glyph-pad-layout.service >/dev/null 2>&1 || true
   systemctl disable glyph-padmouse.service >/dev/null 2>&1 || true
   systemctl disable --now glyph-display-check.timer >/dev/null 2>&1 || true
   systemctl disable --now glyph-handheld-fan.service >/dev/null 2>&1 || true

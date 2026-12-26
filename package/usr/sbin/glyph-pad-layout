@@ -1,0 +1,239 @@
+#!/usr/bin/python3
+"""glyph-pad-layout - the buttons of the built-in gamepad as games expect them.
+
+The handheld has Nintendo's letters: X on top, A on the right, B below, Y on the left. Most games
+think of an Xbox controller, by place: their A is the lowest button. So "press A" meant the button
+marked B. This program stands between the gamepad and everything else:
+
+  - it takes the real gamepad for itself (grab, and only root can open it), so no game sees two
+  - it makes a copy with the same name and numbers, which all programs use from then on
+  - during a game with the layout "nintendo" the copy has A/B and X/Y changed over, so the
+    letter the game names is the letter on the button; otherwise everything passes unchanged
+
+The copy is there from the start and never goes, so a game never loses its controller. Which layout
+is wanted: glyph-padmouse writes "nintendo" or "xbox" to /run/glyph-pad-want (it knows when a game
+runs; Arcade: quick menu, and per game). A change waits until none of the four buttons is held. It is
+told in the stream itself (EV_MSC MSC_RAW 1 or 0) and in /run/glyph-pad-layout, so glyph-padmouse
+and Arcade can undo it: Select+Y stays Select+Y.
+
+When it stops, the real gamepad is given back (ExecStopPost: glyph-pad-layout --restore).
+"""
+import glob
+import os
+import select
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+import evdev
+from evdev import ecodes as E
+
+PHYS = "glyph-pad-layout"
+WANT, STATE = "/run/glyph-pad-want", "/run/glyph-pad-layout"
+RULE = "/run/udev/rules.d/62-glyph-pad-layout.rules"
+SWAP = {E.BTN_SOUTH: E.BTN_EAST, E.BTN_EAST: E.BTN_SOUTH, E.BTN_NORTH: E.BTN_WEST, E.BTN_WEST: E.BTN_NORTH}
+
+
+def say(*a):
+    print("glyph-pad-layout:", *a, flush=True)
+
+
+def ready():
+    """Tell systemd that the session may start (Type=notify)."""
+    a = os.environ.pop("NOTIFY_SOCKET", "")
+    if a:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.sendto(b"READY=1", "\0" + a[1:] if a[0] == "@" else a)
+        except OSError:
+            pass
+
+
+def find():
+    """The built-in gamepad (ROCKNIX's rsinput driver)."""
+    for path in evdev.list_devices():
+        try:
+            d = evdev.InputDevice(path)
+        except OSError:
+            continue
+        if (d.phys or "").startswith("rsinput-gamepad") and E.BTN_SOUTH in d.capabilities().get(E.EV_KEY, []):
+            return d
+        d.close()
+    return None
+
+
+def nodes(path):
+    """Its device files: /dev/input/eventN and the old jsN."""
+    names = [os.path.basename(p) for p in glob.glob(f"/sys/class/input/{os.path.basename(path)}/device/*")]
+    return [path] + ["/dev/input/" + n for n in names if n.startswith("js")]
+
+
+def lock(files):
+    """Only root may open them. Logging in gives the user access again (an ACL): so this is
+    looked at every half second, next to the udev rule that takes that right away."""
+    for f in files:
+        try:
+            if "system.posix_acl_access" in os.listxattr(f):
+                os.removexattr(f, "system.posix_acl_access")
+            if os.stat(f).st_mode & 0o777 != 0o600:
+                os.chown(f, 0, 0)
+                os.chmod(f, 0o600)
+        except OSError:
+            pass
+
+
+def udev(*a):
+    try:
+        subprocess.run(["udevadm", *a], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def restore():
+    """Everybody may open the real gamepad again."""
+    for f in (RULE, STATE):
+        try:
+            os.unlink(f)
+        except OSError:
+            pass
+    udev("control", "--reload")
+    d = find()
+    if d:
+        for f in nodes(d.path):
+            try:
+                os.chmod(f, 0o660)
+            except OSError:
+                pass
+            udev("trigger", "--action=change", f)
+
+
+def wanted():
+    try:
+        with open(WANT) as fh:
+            return fh.read().strip() == "nintendo"
+    except OSError:
+        return False
+
+
+class Copy:
+    """What passes from the real gamepad to the copy."""
+
+    def __init__(self, out):
+        self.out = out
+        self.swapped = False
+        self.held = set()         # the four buttons, as the real gamepad has them
+
+    def event(self, ev):
+        if ev.type == E.EV_SYN and ev.code != E.SYN_REPORT:
+            return                # SYN_DROPPED is about the real one's queue
+        code = ev.code
+        if ev.type == E.EV_KEY and code in SWAP:
+            (self.held.discard if ev.value == 0 else self.held.add)(code)
+            if self.swapped:
+                code = SWAP[code]
+        self.out.write(ev.type, code, ev.value)
+
+    def turn(self, on):
+        """The other layout, once none of the four is held."""
+        if on == self.swapped or self.held:
+            return False
+        self.swapped = on
+        try:
+            with open(STATE + ".new", "w") as fh:
+                fh.write("nintendo\n" if on else "xbox\n")
+            os.chmod(STATE + ".new", 0o644)
+            os.replace(STATE + ".new", STATE)
+        except OSError:
+            pass
+        self.out.write(E.EV_MSC, E.MSC_RAW, int(on))
+        self.out.syn()
+        say("a game: A = A (nintendo)" if on else "by place (xbox)")
+        return True
+
+
+def rumble(real, out, effects):
+    """Rumble goes the other way: from the game, through the copy, to the real motors."""
+    for ev in out.read():
+        if ev.type == E.EV_UINPUT and ev.code == E.UI_FF_UPLOAD:
+            up = out.begin_upload(ev.value)
+            try:
+                mine = up.effect.id
+                up.effect.id = effects.get(mine, -1)
+                effects[mine] = real.upload_effect(up.effect)
+                up.effect.id = mine
+                up.retval = 0
+            except OSError:
+                up.retval = -1
+            out.end_upload(up)
+        elif ev.type == E.EV_UINPUT and ev.code == E.UI_FF_ERASE:
+            er = out.begin_erase(ev.value)
+            try:
+                if er.effect_id in effects:
+                    real.erase_effect(effects.pop(er.effect_id))
+                er.retval = 0
+            except OSError:
+                er.retval = -1
+            out.end_erase(er)
+        elif ev.type == E.EV_FF:
+            real.write(E.EV_FF, effects.get(ev.code, ev.code), ev.value)
+
+
+def main():
+    real, t0 = find(), time.monotonic()
+    while real is None:
+        if time.monotonic() - t0 > 3:
+            ready()               # the start does not wait for it
+        time.sleep(.2)
+        real = find()
+    caps = real.capabilities()
+    caps.pop(E.EV_SYN, None)
+    caps[E.EV_MSC] = sorted({*caps.get(E.EV_MSC, []), E.MSC_RAW})
+    i = real.info
+    motors = real.ff_effects_count if E.EV_FF in caps else 0
+    if not motors:
+        caps.pop(E.EV_FF, None)
+    out = evdev.UInput(caps, name=real.name, vendor=i.vendor, product=i.product, version=i.version,
+                       bustype=i.bustype, phys=PHYS, **({"max_effects": motors} if motors else {}))
+    copy = Copy(out)
+    # only when the copy stands, the real one goes out of sight
+    os.makedirs(os.path.dirname(RULE), exist_ok=True)
+    with open(RULE, "w") as fh:
+        fh.write('# glyph-pad-layout: games use its copy of the gamepad, not this one\n'
+                 'SUBSYSTEM=="input", ATTRS{phys}=="rsinput-gamepad*", TAG-="uaccess", OWNER="root", GROUP="root", MODE="0600"\n')
+    udev("control", "--reload")
+    files = nodes(real.path)
+    for f in files:
+        udev("trigger", "--action=change", f)
+    real.grab()
+    lock(files)
+    for code, a in caps.get(E.EV_ABS, []):
+        out.write(E.EV_ABS, code, a.value)
+    out.syn()
+    say(real.name, real.path, "-> a copy", "with rumble" if motors else "")
+    ready()
+    effects, last = {}, 0.0
+    while True:
+        r, _, _ = select.select([real.fd] + ([out.fd] if motors else []), [], [], .25)
+        if real.fd in r:
+            for ev in real.read():
+                copy.event(ev)
+        if motors and out.fd in r:
+            rumble(real, out, effects)
+        now = time.monotonic()
+        if now - last >= .25:
+            last = now
+            copy.turn(wanted())
+            lock(files)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--restore"]:
+        restore()
+        sys.exit()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        main()
+    except OSError as e:
+        sys.exit(f"glyph-pad-layout: {e}")

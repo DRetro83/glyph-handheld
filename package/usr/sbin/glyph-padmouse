@@ -49,17 +49,75 @@ as in Arcade. Not Steam's virtual gamepads (copies of a real one while Steam run
 It reads the gamepads (and gpio-keys for M1/M2) without taking them away from games,
 and writes to a virtual mouse and keyboard (uinput).
 """
-import os, pwd, select, signal, subprocess, sys, threading, time
+import json, os, pwd, select, signal, sqlite3, subprocess, sys, threading, time
 import evdev
 from evdev import ecodes as E, UInput
 
 def find_pad():
+    """The built-in gamepad: glyph-pad-layout's copy when it is there (the real one is silent then)."""
+    found = None
     for path in evdev.list_devices():
         d = evdev.InputDevice(path)
         caps = d.capabilities()
         if "gamepad" in d.name.lower() and E.ABS_X in dict(caps.get(E.EV_ABS, [])) and E.BTN_SOUTH in caps.get(E.EV_KEY, []):
-            return d
-    return None
+            if d.phys == COPY:
+                return d
+            found = found or d
+    return found
+
+# ---------- A/B and X/Y in games (glyph-pad-layout, which changes them over in its copy) ----------
+COPY = "glyph-pad-layout"
+PAD_WANT, PAD_STATE = "/run/glyph-pad-want", "/run/glyph-pad-layout"
+SWAP = {E.BTN_SOUTH: E.BTN_EAST, E.BTN_EAST: E.BTN_SOUTH, E.BTN_NORTH: E.BTN_WEST, E.BTN_WEST: E.BTN_NORTH}
+
+def layout_state():
+    try:
+        with open(PAD_STATE) as fh:
+            return fh.read().strip() == "nintendo"
+    except OSError:
+        return False
+
+def layout_wanted():
+    """For the game that runs now: its own choice (Arcade, options of the game), else the one for all
+    games (Arcade's quick menu: games_buttons= in glyph.conf). Standard: nintendo, A is A."""
+    try:
+        home = pwd.getpwnam("glyph").pw_dir
+    except KeyError:
+        return "xbox"
+    conf = os.path.join(home, ".config", "glyph")
+    try:
+        with open(os.path.join(conf, "arcade-games.json")) as fh:
+            own = {int(k): v["buttons"] for k, v in json.load(fh).items() if v.get("buttons") in ("nintendo", "xbox")}
+    except (OSError, ValueError, AttributeError, TypeError):
+        own = {}
+    if own:
+        db = os.path.join(home, ".local/share/lutris/pga.db")
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
+            rows = con.execute("SELECT id, name, service, service_id FROM games").fetchall()
+            con.close()
+        except sqlite3.Error:
+            rows = []
+        for gid, name, service, sid in rows:
+            if gid in own and (name and name == playing.get("name") or
+                               service == "steam" and str(sid) == playing.get("steam")):
+                return own[gid]
+    try:
+        with open(os.path.join(conf, "glyph.conf")) as fh:
+            for line in fh:
+                if line.strip() == "games_buttons=xbox":
+                    return "xbox"
+    except OSError:
+        pass
+    return "nintendo"
+
+def tell_layout(what):
+    try:
+        with open(PAD_WANT + ".new", "w") as fh:
+            fh.write(what + "\n")
+        os.replace(PAD_WANT + ".new", PAD_WANT)
+    except OSError as e:
+        print("glyph-padmouse:", e, flush=True)
 
 def session():
     """(env list, wayland name) of the Wayland session of the user glyph, or None."""
@@ -147,17 +205,26 @@ def is_lutris_game(env):
     names = {x.split(b"=", 1)[0] for x in v}
     return b"LUTRIS_GAME_UUID" in names and b"GAME_NAME" in names and not any(x.lower() == b"store=steam" for x in v)
 
+playing = {}                  # {"name": Lutris' name of the game, "steam": Steam's number} that runs now
+
 def lutris_game(proc="/proc"):
     """A game that Lutris started runs, also when Arcade did not start it."""
+    now = {}
     for d in os.listdir(proc):
         if d.isdigit():
             try:
                 with open(f"{proc}/{d}/environ", "rb") as fh:
-                    if is_lutris_game(fh.read()):
-                        return True
+                    env = fh.read()
+                if is_lutris_game(env):
+                    now["name"] = next(x for x in env.split(b"\0") if x.startswith(b"GAME_NAME="))[10:].decode("utf-8", "replace")
+                with open(f"{proc}/{d}/cmdline", "rb") as fh:
+                    args = fh.read().split(b"\0")
+                if b"SteamLaunch" in args:       # Steam starts each game like this, with AppId=NUMBER
+                    now["steam"] = next((x[6:].decode() for x in args if x.startswith(b"AppId=")), "")
             except OSError:
                 pass
-    return False
+    playing.clear(); playing.update(now)
+    return "name" in now
 
 game_on = threading.Event()   # kept by watch_lutris
 
@@ -275,6 +342,7 @@ class Pad:
         self.trig_down = set()
 
 pads = {pad.fd: Pad(pad, True)}
+swapped = pad.phys == COPY and layout_state()     # the copy has A/B and X/Y changed over now
 looked = {pad.path: 9}        # path -> times looked at (a device just plugged in may need a moment)
 
 def find_more():
@@ -292,8 +360,11 @@ def find_more():
         try:
             d = evdev.InputDevice(path)
             caps = d.capabilities()
+            if d.phys == COPY and pad.phys != COPY:
+                # the copy came later: the one we read is silent from now on. Start again with it
+                sys.exit("glyph-padmouse: the gamepad's copy is there")
             if E.ABS_X in dict(caps.get(E.EV_ABS, [])) and E.BTN_SOUTH in caps.get(E.EV_KEY, []) \
-                    and d.info.vendor != STEAM_VENDOR:
+                    and d.info.vendor != STEAM_VENDOR and not (d.phys or "").startswith("rsinput"):
                 pads[d.fd] = Pad(d)
                 looked[path] = 9
                 print("glyph-padmouse: also", d.name, d.path, flush=True)
@@ -554,6 +625,11 @@ def drop(fd):
         pass
 
 def pad_event(p, ev):
+    global swapped
+    if ev.type == E.EV_MSC:
+        if p.main and ev.code == E.MSC_RAW and p.dev.phys == COPY:
+            swapped = bool(ev.value)
+        return
     if ev.type == E.EV_ABS and ev.code in STICKS:
         p.axes[ev.code] = norm(p.abs, ev.code, ev.value)
     elif ev.type == E.EV_ABS and ev.code in hat:
@@ -571,12 +647,15 @@ def pad_event(p, ev):
                 k = keys[ev.code]
                 pad_arrows(p, (k,), {k} if ev.value else set())
         elif ev.code in PAD_NAME:
-            pad_button(p, PAD_NAME[ev.code], ev.value)
+            # back to what is on the button: Select+Y is Select+Y, also in a game
+            code = SWAP.get(ev.code, ev.code) if p.main and swapped else ev.code
+            pad_button(p, PAD_NAME[code], ev.value)
 
 threading.Thread(target=watch_lutris, daemon=True).start()
 
 last = time.monotonic()
 next_look = 0.0
+told = None           # the layout last asked of glyph-pad-layout
 while True:
     t = time.monotonic()
     if t >= next_look:
@@ -594,6 +673,11 @@ while True:
             if paused:
                 release_all()
                 hide_pointer()
+        # the buttons for a game while one runs (or the mouse is off by hand); Arcade and the desktop by place
+        w = layout_wanted() if (paused or not on) and not desk and not (paused and arcade_front()) else "xbox"
+        if w != told:
+            told = w
+            tell_layout(w)
         m = conf_mtime()
         if m != lookup_mtime:
             lookup_mtime = m; lookup = load_map()

@@ -187,7 +187,8 @@ class Cover(Gtk.Window):
             keys = d.capabilities().get(E.EV_KEY, [])
             if "gamepad" in d.name.lower() and not d.name.startswith("Glyph") and E.BTN_SOUTH in keys:
                 pad = d
-                break
+                if d.phys == "glyph-pad-layout":   # the copy (the real one is silent then)
+                    break
         if not pad:
             return
         try:

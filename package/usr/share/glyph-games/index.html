@@ -620,6 +620,8 @@ const DEMO_GAMES = [
   lastplayed:g[5]?Math.round(Date.now()/1000-g[5]*86400):0}));
 
 /* ---------- state ---------- */
+let gameButtons = "nintendo";
+const padName = b => b === "xbox" ? "Xbox" : "Nintendo";
 let ALL_GAMES = [], shownAll = false;   // every game Lutris knows; shown: installed only, or also not installed (Steam/GOG)
 let games = [], cats = [], cat = 0, view = [], sel = 0, zone = "grid", sideSel = 0;
 let demo = false, lutris = true, modal = null, query = "";
@@ -675,7 +677,8 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
-  "game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen",
+  "game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen","Buttons","Buttons in games","Automatic: as in the quick menu.",
+  "Nintendo: the A of the game is the button marked A. Xbox: by place, the A of the game is the lowest button.",
   "The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
   "Press X to install one, or open Lutris.","Lutris is not installed.",
@@ -696,7 +699,7 @@ async function load(keepId) {
     applyLook(info);
     applyMode(info.mode);
     PKG = info.package || "";
-    ALL_GAMES = info.games; shownAll = info.shown === "all";
+    ALL_GAMES = info.games; shownAll = info.shown === "all"; gameButtons = info.buttons === "xbox" ? "xbox" : "nintendo";
     games = ALL_GAMES.filter(shownGame);
     lutris = info.lutris; demo = false; OWN = info.own || {};
     if (info.debug) startDebug();
@@ -1430,6 +1433,7 @@ const perfName = m => m ? t(MODE_NAMES[m] || m) : t("Automatic");
 function gameOpts(g) {
   const o = [["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["lutris", "Open in Lutris", t("settings")]];
   if (isNewer(g)) o.push(["upd", "Update", (vOf(g) || {}).latest || ""]);
+  o.push(["pad", "Buttons", "◀ " + (own(g).buttons ? padName(own(g).buttons) : t("Automatic")) + " ▶"]);
   o.push(["full", "Full screen", own(g).nofull ? t("off") : t("on")], ["log", "View log", ""], ["fav", isFav(g) ? "Remove from favourites" : "Add to favourites", isFav(g) ? "★" : "☆"]);
   return o;
 }
@@ -1450,6 +1454,10 @@ function toggleFav(g) {
 /* one row chosen: the same for the large cover's OPTIONS and the Start window */
 function doOpt(g, it, d) {
   if (it === "perf") { cyclePerf(g, d || 1); return true; }
+  if (it === "pad") {
+    const L = [undefined, "nintendo", "xbox"], i = L.indexOf(own(g).buttons);
+    setOwn(g, "buttons", L[(i + (d || 1) + 3) % 3] || null); return true;
+  }
   if (it === "full") { setOwn(g, "nofull", !own(g).nofull); return true; }
   if (d) return false;
   if (it === "lutris") { closeModal(); openLutris(); toast(t("Lutris opens. Select+Home takes you back to Arcade.")); return false; }
@@ -1473,6 +1481,7 @@ function renderOpts() {
   $("#obody").innerHTML = `<div class="box">` + rows.map(([k, label, right], i) =>
     `<button class="brow${i === oSel ? " cur" : ""}" data-o="${i}"><span>${esc(t(label))}</span><span class="c">${esc(right)}</span></button>`).join("") +
     `<div class="ohelp">${esc(it === "perf" ? t("Automatic = your own mode from the quick menu. Arcade sets this game's mode when it starts and puts yours back when it stops.")
+      : it === "pad" ? t(PAD_HELP) + " " + t("Automatic: as in the quick menu.")
       : it === "full" ? t("The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.")
       : it === "lutris" ? t("Opens Lutris, for the Wine version, DXVK and the rest.") : t("Arcade itself writes nothing to Lutris."))}</div></div>`;
 }
@@ -1482,7 +1491,7 @@ function optsKey(k) {
   else if (k === "DOWN") oSel = Math.min(rows.length - 1, oSel + 1);
   else if (k === "B" || k === "OPTS") return closeModal();
   else if ((k === "LEFT" || k === "RIGHT") && it === "perf") cyclePerf(g, k === "LEFT" ? -1 : 1);
-  else if ((k === "LEFT" || k === "RIGHT") && it === "full") doOpt(g, it, 1);
+  else if ((k === "LEFT" || k === "RIGHT") && (it === "full" || it === "pad")) doOpt(g, it, k === "LEFT" ? -1 : 1);
   else if (k === "A") {
     if (it === "play") { closeModal(); return launch(); }
     if (it === "cancel") return closeModal();
@@ -1545,7 +1554,7 @@ function zoomKey(k) {
     if (k === "UP") zSel = Math.max(0, zSel - 1);
     else if (k === "DOWN") zSel = Math.min(O.length - 1, zSel + 1);
     else if ((k === "LEFT" || k === "RIGHT") && it === "perf") cyclePerf(g, k === "LEFT" ? -1 : 1);
-    else if ((k === "LEFT" || k === "RIGHT") && it === "full") doOpt(g, it, 1);
+    else if ((k === "LEFT" || k === "RIGHT") && (it === "full" || it === "pad")) doOpt(g, it, k === "LEFT" ? -1 : 1);
     else if (k === "A") { doOpt(g, it, 0); if (modal !== "zoom") return; }
     else if (k === "B" || k === "R1" || k === "OPTS") zp = null;
     else if (k === "L1") zp = "info";
@@ -1935,10 +1944,12 @@ $("#grid").addEventListener("click", e => {
 });
 /* ---------- the quick menu (right): sound, screen, connections, power mode, update, power ---------- */
 let QS = {}, qSel = 0;
+/* A/B and X/Y in games: as printed on this handheld (Nintendo's letters), or by place as an Xbox controller */
+const PAD_HELP = "Nintendo: the A of the game is the button marked A. Xbox: by place, the A of the game is the lowest button.";
 const MODES = ["power-saver", "balanced", "performance"], MODE_NAMES = {"power-saver": "Saver", balanced: "Balanced", performance: "Performance"};
 const MODE_HELP = {"power-saver": "Cool and quiet; on the charger it may still speed up.", balanced: "Speeds up by itself when a game needs it.",
   performance: "Always full speed, also on battery. The fan runs harder."};
-const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off", "install", "lutris", "steam", "view", "sort", "reload", "test", "shown"];
+const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off", "install", "lutris", "steam", "view", "sort", "reload", "test", "shown", "buttons"];
 async function loadQuick() {
   renderQuick();
   try { QS = await api("quick"); } catch (e) { QS = {}; }
@@ -1975,6 +1986,8 @@ function renderQuick() {
        row(13, "Reload", `<span class="c">›</span>`) + row(14, "Test buttons", `<span class="c">›</span>`) +
        row(15, "Installed only", `<span class="c">◀ ${esc(t(shownAll ? "Off" : "On"))} ▶</span>`) +
        (QROWS[qSel] === "shown" ? `<div class="qhelp">${esc(t("Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one."))}</div>` : "") +
+       row(16, "Buttons in games", `<span class="c">◀ ${padName(gameButtons)} ▶</span>`) +
+       (QROWS[qSel] === "buttons" ? `<div class="qhelp">${esc(t(PAD_HELP))}</div>` : "") +
        (PKG ? `<div class="qhelp">Glyph handheld ${esc(PKG)}</div>` : "") + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
   $("#qside").innerHTML = h;
@@ -1996,6 +2009,11 @@ function quickKey(k) {
     if (k === "A" && it === "update") { zone = "grid"; markFocus(); return updateHandheld(); }
     if (k === "A" && it === "off") { zone = "grid"; markFocus(); return openPower(); }
     if (it === "view") { const i = VIEW_ROWS.findIndex(x => x[0] === viewMode); setView(VIEW_ROWS[(i + d + VIEW_ROWS.length) % VIEW_ROWS.length][0]); zone = "quick"; markFocus(); return renderQuick(); }
+    if (it === "buttons") {
+      gameButtons = gameButtons === "xbox" ? "nintendo" : "xbox";
+      if (!demo) api("setting", {name:"buttons", value:gameButtons}).catch(() => toast(t("Could not save")));
+      return renderQuick();
+    }
     if (it === "shown" && (d || k === "A")) { setShown(!shownAll); return renderQuick(); }
     if (it === "sort") { const i = SORT_ROWS.findIndex(x => x[0] === sortMode); setSort(SORT_ROWS[(i + d + SORT_ROWS.length) % SORT_ROWS.length][0]); return renderQuick(); }
     const ACT = {install:"install", lutris:"lutris", steam:"steam", reload:"reload", test:"test"};

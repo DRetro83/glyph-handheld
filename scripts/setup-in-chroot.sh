@@ -86,7 +86,7 @@ if [ -n "${TIMEZONE:-}" ] && [ -f "/usr/share/zoneinfo/$TIMEZONE" ]; then
 fi
 # greetd signs in through PAM (/etc/pam.d/greetd includes login)
 [ -f /etc/pam.d/login ] && [ -f /etc/pam.d/greetd ] || { echo 'no PAM config for greetd' >&2; exit 1; }
-systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-wifi-from-boot.service glyph-padmouse.service glyph-powerd.service
+systemctl enable greetd.service NetworkManager.service glyph-grow-root.service glyph-boot-log.service glyph-wifi-from-boot.service glyph-padmouse.service glyph-pad-layout.service glyph-powerd.service
 # remote access (SSH) is off on a new handheld: everyone has the user glyph with the
 # password glyph. Start -> System -> Remote access (glyph-remote) turns it on.
 systemctl disable ssh.service ssh.socket 2>/dev/null || true
