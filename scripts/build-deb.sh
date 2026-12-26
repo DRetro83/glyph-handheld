@@ -55,7 +55,7 @@ Architecture: all
 Maintainer: DRetro83 <DRetro83@users.noreply.github.com>
 Section: games
 Priority: optional
-Depends: python3, python3-evdev, glyph-desktop, curl, xz-utils, device-tree-compiler, libnotify-bin,
+Depends: python3, python3-evdev, python3-xlib, glyph-desktop, curl, xz-utils, device-tree-compiler, libnotify-bin,
  libgtk2.0-0t64, libsdl3-0, libsdl3-image0, libsdl3-ttf0, libibus-1.0-5, libva2, libopenal1, libvpx9,
  libgl1, libice6, libsm6, libxtst6, libnm0, libavif16, steam-devices, libeatmydata1,
  squashfs-tools, xxhash

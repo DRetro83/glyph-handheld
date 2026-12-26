@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""game-fullscreen - games open full screen, however they were started (Arcade, or Lutris on the desktop).
+
+Started with the session (user-config writes the line in labwc's autostart). Windows games (Wine,
+Proton) and most Linux games are X11 windows: this looks at those every 2 seconds. A window that
+belongs to a game and is large enough to be the game itself is asked once to go full screen, the
+way a program asks it for itself (_NET_WM_STATE). Left alone:
+  - small windows and dialogs (an error, settings), and windows that are full screen already
+  - launchers and installers, by their name
+  - a game with "Full screen" off in Arcade (Start: options for this game)
+What the game does after that stays its own business: it is asked once per window.
+"""
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "glyph" / "arcade-games.json"
+LUTRIS_DB = [Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "lutris" / "pga.db",
+             HOME / ".var/app/net.lutris.Lutris/data/lutris/pga.db"]
+NOT_THE_GAME = re.compile(r"launcher|setup|install|config|settings|updat|crash|redist|explorer\.exe|winecfg|"
+                          r"steamwebhelper|^steam$|lutris", re.I)
+WIDE, HIGH = .45, .5        # of the screen: smaller is a dialog
+
+
+def game_processes(proc="/proc"):
+    """What Lutris runs as a game now: ({its names}, {program names, lower case}). Lutris gives a game
+    LUTRIS_GAME_UUID and GAME_NAME; installers get only the first (as in glyph-padmouse)."""
+    names, programs = set(), set()
+    for d in os.listdir(proc):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"{proc}/{d}/environ", "rb") as fh:
+                env = dict(x.split(b"=", 1) for x in fh.read().split(b"\0") if b"=" in x)
+            if b"LUTRIS_GAME_UUID" not in env or b"GAME_NAME" not in env:
+                continue
+            names.add(env[b"GAME_NAME"].decode("utf-8", "replace"))
+            with open(f"{proc}/{d}/cmdline", "rb") as fh:
+                args = fh.read().split(b"\0")
+            with open(f"{proc}/{d}/comm") as fh:
+                programs.add(fh.read().strip().lower())
+            for a in args[:3]:
+                a = re.split(r"[\\/]", a.decode("utf-8", "replace"))[-1].lower()
+                if a:
+                    programs.add(a)
+        except (OSError, ValueError):
+            pass
+    return names, programs
+
+
+def is_game_window(cls, programs, lutris_runs):
+    """cls: the two names of the window's class. Steam's own games: steam_app_NUMBER."""
+    low = [c.lower() for c in cls if c]
+    if any(re.fullmatch(r"steam_app_[1-9]\d*", c) for c in low):
+        return True
+    if not lutris_runs:
+        return False
+    return any(c.startswith("steam_app_") or c.endswith(".exe") or c in programs for c in low)
+
+
+def left_windowed(cls, names):
+    """Full screen is off for this game in Arcade."""
+    try:
+        own = json.loads(SETTINGS.read_text())
+        off = {int(k) for k, v in own.items() if isinstance(v, dict) and v.get("nofull")}
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not off:
+        return False
+    apps = {m.group(1) for c in cls for m in [re.fullmatch(r"steam_app_(\d+)", c.lower())] if m}
+    for db in LUTRIS_DB:
+        if not db.is_file():
+            continue
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+            rows = con.execute("SELECT id, name, service, service_id FROM games").fetchall()
+            con.close()
+        except sqlite3.Error:
+            continue
+        for gid, name, service, sid in rows:
+            if gid in off and (name in names or service == "steam" and str(sid) in apps):
+                return True
+    return False
+
+
+def main():
+    from Xlib import X, Xatom, display, error, protocol
+    d = display.Display()
+    d.set_error_handler(lambda *_: None)      # a window that is gone just now
+    root = d.screen().root
+    STATE, FULL = d.intern_atom("_NET_WM_STATE"), d.intern_atom("_NET_WM_STATE_FULLSCREEN")
+    before, done = {}, set()
+
+    def look():
+        scr = root.get_geometry()
+        here, ask = {}, []
+        for w in root.query_tree().children:
+            try:
+                a = w.get_attributes()
+                if a.map_state != X.IsViewable or a.override_redirect or a.win_class != X.InputOutput:
+                    continue
+                g = w.get_geometry()
+                here[w.id] = (g.width, g.height)
+                if w.id in done or before.get(w.id) != here[w.id]:
+                    continue                      # still finding its size: the next round
+                cls = w.get_wm_class() or ("", "")
+                title = w.get_wm_name() or ""
+                if g.width < scr.width * WIDE or g.height < scr.height * HIGH or w.get_wm_transient_for():
+                    continue
+                if any(NOT_THE_GAME.search(x) for x in (*cls, title if isinstance(title, str) else "")):
+                    continue
+                st = w.get_full_property(STATE, Xatom.ATOM)
+                if st and FULL in st.value:
+                    done.add(w.id)
+                    continue
+                ask.append((w, cls))
+            except (error.XError, AttributeError):
+                pass
+        before.clear()
+        before.update(here)
+        done.intersection_update(here)
+        if not ask:
+            return
+        names, programs = game_processes()
+        for w, cls in ask:
+            if not is_game_window(cls, programs, bool(names)):
+                continue
+            done.add(w.id)
+            if left_windowed(cls, names):
+                print(f"game-fullscreen: {cls[1]}: off in Arcade", flush=True)
+                continue
+            ev = protocol.event.ClientMessage(window=w, client_type=STATE, data=(32, [1, FULL, 0, 1, 0]))
+            root.send_event(ev, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            print(f"game-fullscreen: {cls[1]}: full screen", flush=True)
+        d.flush()
+
+    while True:
+        try:
+            look()
+        except error.XError:
+            pass
+        time.sleep(2)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except Exception as e:             # the X server went: the session ends
+        sys.exit(f"game-fullscreen: {e}")

@@ -46,6 +46,8 @@ processes (LUTRIS_GAME_UUID) are gone.
   POST /api/launch       {"id": N}           lutris lutris:rungameid/N (its output in ~/.cache/glyph-games/logs/N.log;
                                              the game's own power mode, if it has one, while it runs)
   GET  /api/busy         {"what": "game"|"lutris"|"steam"|"update", "id", "secs"} while it starts, else {}
+  GET  /api/progress     [{"id", "slug", "pct": 0-100 or null, "step": "download"|"install"}] what Lutris
+                         (GOG) and Steam install now, read from their own files
   GET  /api/log?id=N     the end of that log
   POST /api/game         {"id": N, "perf": mode|null} or {"id": N, "fav": bool}: Arcade's own
                          settings per game, in ~/.config/glyph/arcade-games.json (never in Lutris)
@@ -624,6 +626,118 @@ def busy_state():
         if not BUSY:
             return {}
         return {"what": BUSY["what"], "id": BUSY["id"], "secs": int(time.monotonic() - BUSY["t0"])}
+
+
+# ---------- how far an installation is ----------
+# Lutris downloads to ~/.cache/lutris/installer/SLUG/gog/FILE.tmp (or the cache folder set in Lutris).
+# For GOG it makes the file at its full size at once and fills it in pieces, so what is on the card
+# counts (st_blocks), not the length. A game in parts: they come one after the other; the total then
+# comes from what GOG told Lutris (service_games.details). Only read, never written.
+def installer_cache():
+    for f in LUTRIS_CONF:
+        try:
+            m = re.search(r"^\s*pga_cache_path\s*=\s*(\S.*)$", f.read_text(), re.M)
+        except OSError:
+            continue
+        if m and Path(m.group(1).strip()).expanduser().is_dir():
+            return [Path(m.group(1).strip()).expanduser()]
+    return [c / "installer" for c in LUTRIS_CACHE]
+
+
+def gog_total(slug):
+    """{os: bytes} of the installers of this GOG game, English (as Lutris chooses) or the only language."""
+    out = {}
+    for r in service_rows():
+        if r.get("service") != "gog" or slug not in (r.get("lutris_slug"), r.get("slug")):
+            continue
+        try:
+            inst = json.loads(r.get("details") or "{}")["downloads"]["installers"]
+            for os_ in ("windows", "linux"):
+                mine = [i for i in inst if i.get("os") == os_]
+                lang = "en" if any(i.get("language") == "en" for i in mine) else (mine[0].get("language") if mine else "")
+                out[os_] = sum(int(i.get("total_size") or 0) for i in mine if i.get("language") == lang)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+    return out
+
+
+def lutris_progress(slug, folder, now, open_=True):
+    """One game's folder in Lutris' installer cache: (step, percent or None), or None when nothing goes on."""
+    have = full = 0
+    busy, fresh, states, linux = False, 0, set(), False
+    for f in folder.rglob("*"):
+        try:
+            if not f.is_file():
+                continue
+            st = f.stat()
+            if f.name.endswith(".cache_lock"):
+                states.add(json.loads(f.read_text()).get("state"))
+                continue
+            if f.name.endswith(".progress"):
+                continue
+        except (OSError, ValueError, AttributeError):
+            continue
+        fresh = max(fresh, st.st_mtime)
+        size = min(st.st_size, st.st_blocks * 512)
+        have += size
+        full += st.st_size
+        busy = busy or f.name.endswith(".tmp")
+        linux = linux or ".sh" in f.name.lower()
+    if not open_ or not full:
+        return None
+    if not busy:
+        # all there: Lutris unpacks it. Failed or done installers may stay in the folder
+        return ("install", None) if fresh > now - 4 * 3600 and not states & {"failed", "installed"} else None
+    if fresh < now - 90:
+        return None                        # stopped halfway
+    # all parts together, as GOG gave it; or what is on the card now, when that is more (extras) or unknown
+    full = max(full, gog_total(slug).get("linux" if linux else "windows", 0))
+    return "download", max(0, min(99, int(have * 100 / full)))
+
+
+def lutris_open():
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                args = Path(f"/proc/{d}/cmdline").read_bytes().split(b"\0")
+                if any(a.rsplit(b"/", 1)[-1] == b"lutris" for a in args[:2]):
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def progress():
+    out, now = [], time.time()
+    for cache in installer_cache():
+        try:
+            dirs = [d for d in cache.iterdir() if d.is_dir()]
+        except OSError:
+            continue
+        if dirs and lutris_open():
+            for d in dirs:
+                p = lutris_progress(d.name, d, now)
+                if p:
+                    out.append({"id": None, "slug": d.name, "step": p[0], "pct": p[1]})
+    for lib in steam_libraries():
+        try:
+            manifests = list(lib.glob("appmanifest_*.acf"))
+        except OSError:
+            continue
+        for f in manifests:
+            appid = f.stem.split("_")[-1]
+            if not (lib / "downloading" / appid).is_dir():
+                continue
+            try:
+                d = dict(vdf_values(f.read_text(errors="ignore")))
+                have, full = int(d.get("BytesDownloaded") or 0), int(d.get("BytesToDownload") or 0)
+            except (OSError, ValueError):
+                continue
+            if full and have < full and not int(d.get("StateFlags") or 0) & 512:    # 512: paused
+                gid = next((i for i, g in list(GAMES.items()) if g["service"] == "steam" and g["service_id"] == appid), None)
+                if gid is not None:
+                    out.append({"id": gid, "slug": "", "step": "download", "pct": have * 100 // full})
+    return out
 
 
 # ---------- the taskbar under the windows while Arcade is open ----------
@@ -1283,6 +1397,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"running": running_games(), "mode": glyph_mode(), "last": last or None})
         if path == "/api/busy":
             return self.reply(200, busy_state())
+        if path == "/api/progress":
+            return self.reply(200, progress())
         if path == "/api/log":
             m = re.search(r"(?:^|&)id=(\d+)", qs)
             return self.reply(200, {"log": game_log(int(m.group(1))) if m else ""})
@@ -1355,6 +1471,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": set_game(gid, "perf", data["perf"])})
             if "fav" in data and type(data["fav"]) is bool:
                 return self.reply(200, {"ok": set_game(gid, "fav", data["fav"])})
+            if "nofull" in data and type(data["nofull"]) is bool:   # game-fullscreen reads it
+                return self.reply(200, {"ok": set_game(gid, "nofull", data["nofull"])})
             return self.reply(400, {"error": "what"})
         if path == "/api/back":  # the page is in front again: the mouse may come back
             _back.set()
@@ -1453,6 +1571,12 @@ def webkit_window(url):
         pass
     view.get_settings().set_enable_developer_extras(True)
     view.load_uri(url)
+    # on a monitor everything a bit larger; the page then shows more covers (body.docked)
+    def fit(_w, a):
+        z = max(1.0, min(2.5, a.height / 900)) if a.width > 1600 else 1.0
+        if abs(view.get_zoom_level() - z) > .01:
+            view.set_zoom_level(z)
+    view.connect("size-allocate", fit)
     win.add(view)
     view.set_can_focus(True)
     win.set_focus(view)
