@@ -28,15 +28,15 @@ button:focus{outline:none}   /* the page shows its own focus (amber) */
 
 /* ---- the window ---- */
 #app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto auto;background:var(--panel)}
-.titlebar{display:flex;align-items:center;gap:10px;height:34px;padding:0 6px;
+.titlebar{display:flex;align-items:center;gap:10px;height:50px;padding:0 8px;
   background:repeating-linear-gradient(to bottom,var(--title) 0 4px,var(--tanlo) 4px 6px);border-bottom:1px solid var(--lo)}
-.tlabel{display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;background:var(--panel);color:var(--text);
-  border:1px solid var(--lo);font-weight:600;letter-spacing:.12em;font-size:calc(13px * var(--fs));text-transform:uppercase}
-.tlabel::before{content:"";width:8px;height:8px;background:var(--text)}
+.tlabel{display:flex;align-items:center;gap:10px;height:38px;padding:0 14px;background:var(--panel);color:var(--text);
+  border:1px solid var(--lo);font-weight:600;letter-spacing:.12em;font-size:calc(18px * var(--fs));text-transform:uppercase}
+.tlabel::before{content:"";width:11px;height:11px;background:var(--text)}
 .tfill{flex:1}
-.tbox{height:24px;padding:0 10px;display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--lo);
-  font-size:calc(13px * var(--fs));letter-spacing:.08em;white-space:nowrap}
-.tbox.clock{font-weight:700;font-size:calc(15px * var(--fs));letter-spacing:.04em}
+.tbox{height:36px;padding:0 13px;display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--lo);
+  font-size:calc(16px * var(--fs));letter-spacing:.06em;white-space:nowrap}
+.tbox.clock{font-weight:700;font-size:calc(21px * var(--fs));letter-spacing:.04em}
 .tbox .low{color:var(--rose)}
 
 main{position:relative;display:grid;min-height:0;overflow:hidden}
@@ -47,14 +47,16 @@ main{position:relative;display:grid;min-height:0;overflow:hidden}
 .drawer .side{width:340px;height:100%;border-right:1px solid var(--lo)}
 .drawer.open .side{box-shadow:6px 0 0 rgba(0,0,0,.55)}
 /* in the middle of the whole screen, not of the space between the bars (glyph-games sets --handle-top) */
-.handle{position:relative;margin-top:var(--handle-top,200px);display:grid;place-items:center;width:30px;height:130px;padding:0;cursor:pointer;
+.handle{position:relative;margin-top:var(--handle-top,200px);display:grid;place-items:stretch;width:50px;height:160px;padding:0;cursor:pointer;
   background:repeating-linear-gradient(to right,var(--title) 0 4px,var(--tanlo) 4px 6px);
   border:1px solid var(--lo);border-left:0;box-shadow:4px 4px 0 rgba(0,0,0,.6)}
 /* narrow to see, but as easy to tap: an invisible strip next to it takes taps too */
 .handle::after{content:"";position:absolute;top:-12px;bottom:-12px;left:100%;width:18px}
-.handle>span{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;gap:8px;
-  padding:10px 2px;background:var(--panel);border:1px solid var(--lo);color:var(--text);
-  font-size:calc(14px * var(--fs));line-height:1.2;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+/* all tabs alike (26 Dec): 50 px wide, a dark block that runs to the edge of the screen, amber on it */
+.handle>span{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;justify-content:center;gap:8px;
+  margin:5px 5px 5px 0;background:var(--panel);border:1px solid var(--lo);color:var(--amber);
+  font-size:calc(16px * var(--fs));line-height:1.2;font-weight:700;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
+.handle.rt>span,.handle.rq>span{margin:5px 0 5px 5px}
 .handle.focus>span,.handle:active>span{border-color:var(--amber)}
 /* the tabs on the right, like the Menu tab: Glyph's quick settings (SETTINGS on the taskbar), and a small one for the power menu
    (all three: swipe in from the edge, or tap twice, to open; one tap closes the Menu) */
@@ -353,10 +355,9 @@ body.shelf .search{cursor:pointer}
 .znav{position:absolute;top:50%;margin-top:-30px;width:44px;height:60px;display:grid;place-items:center;font-size:20px;
   background:var(--panel);border:1px solid var(--hi);box-shadow:3px 3px 0 var(--lo);cursor:pointer;z-index:3}
 .znav.l{left:calc(50% - var(--zh) * .375 - 70px)}.znav.r{right:calc(50% - var(--zh) * .375 - 70px)}
-.zoomv .handle{position:absolute;top:50%;margin:0;transform:translateY(-50%);height:150px;z-index:6}
+.zoomv .handle{position:absolute;top:50%;margin:0;transform:translateY(-50%);z-index:6}
 body .zoomv .handle.zl{left:0;margin-left:0}   /* at the edge of the screen */
 .zoomv .handle.zr{right:0;left:auto}
-.zoomv .handle>span{height:132px;justify-content:center;white-space:nowrap}
 body .zoomv[data-zp=info] .handle.zl{left:300px;transition:left .16s ease-out}
 .zoomv[data-zp=opts] .handle.zr{right:360px;transition:right .16s ease-out}
 body .zoomv .handle.zb{top:auto;bottom:var(--pw-bottom,12px);transform:none;height:56px;right:0;left:auto}   /* as high as the power tab (openZoom) */
