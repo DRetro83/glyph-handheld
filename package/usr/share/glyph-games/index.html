@@ -302,6 +302,15 @@ body.shelf #app{touch-action:none}
 .g.sys .gn span{font-weight:400;font-size:calc(14px * var(--fs));color:var(--label)}
 /* boxes of old games have all shapes: the whole box, not a part of it */
 .g.old img,.zbig.old img{object-fit:contain;background:color-mix(in srgb,var(--hue,var(--tan)) 30%,var(--lo))}
+.g .sv{position:absolute;left:7px;bottom:calc(23% + 6px);z-index:1;padding:2px 6px;background:var(--amber);color:var(--tink);font-style:normal;font-weight:700;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
+.g.pic .sv{bottom:8px}
+/* your saved old games, each with the screen where you stopped (Home in a game) */
+#vswitch{background:#000}#vswitch.show{display:block}
+#vswitch img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+#swn{position:absolute;top:18px;right:18px;padding:4px 12px;background:var(--lo);border:1px solid var(--hi);font-weight:700}
+.swgo{position:absolute;top:42%;width:58px;height:76px;background:rgba(12,11,10,.8);border:1px solid var(--hi);color:var(--amber);font-size:24px;cursor:pointer}.swgo.l{left:16px}.swgo.r{right:16px}
+.swbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:14px 20px;background:rgba(12,11,10,.92);border-top:2px solid var(--amber)}
+.swbar div{flex:1;min-width:0}.swbar b{display:block;font-size:calc(22px * var(--fs));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.swbar div span{color:var(--label)}.swbar .hint{height:42px;flex:none}
 body.home #shelf::before{display:none}
 #shelf.in{animation:sysin .2s ease-out}#shelf.out{animation:sysout .2s ease-out}
 @keyframes sysin{from{transform:scale(.95);opacity:.2}}@keyframes sysout{from{transform:scale(1.04);opacity:.2}}
@@ -546,6 +555,14 @@ pre.log{margin:0;padding:12px 14px;font:calc(12px * var(--fs))/1.5 var(--font);c
 </div>
 
 <!-- the large cover -->
+<div class="veil" id="vswitch">
+  <img id="swpic" alt=""><span id="swn"></span>
+  <button class="swgo l" data-sw="LEFT" aria-label="Previous">◀</button><button class="swgo r" data-sw="RIGHT" aria-label="Next">▶</button>
+  <div class="swbar"><div><b id="swname"></b><span id="swsub"></span></div>
+    <button class="hint go" data-sw="A"><i>A</i><span data-t="Continue">Continue</span></button>
+    <button class="hint" data-sw="OPTS"><i>START</i><span data-t="Start over">Start over</span></button>
+    <button class="hint" data-sw="B"><i>B</i><span>Arcade</span></button></div>
+</div>
 <div class="veil zoomv" id="vzoom">
   <div class="znav l" data-zn="LEFT">&#9664;</div>
   <div class="zbig" id="zbig"></div>
@@ -691,7 +708,7 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
-  "Systems","Open","No old games yet.","Put them on the handheld in the folder of their console:","game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen","Buttons","Buttons in games","Automatic: as in the quick menu.",
+  "Continue","Start over","Saved","just now","Old games: save, and all your saved games","From the beginning. What you saved in the game itself stays.","%s could not be saved here; save in the game itself.","Systems","Open","No old games yet.","Put them on the handheld in the folder of their console:","game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen","Buttons","Buttons in games","Automatic: as in the quick menu.",
   "Nintendo: the A of the game is the button marked A. Xbox: by place, the A of the game is the lowest button.",
   "The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
@@ -733,7 +750,7 @@ async function load(keepId) {
   loadRunning();
   /* drawn with your games: the start-up screen (boot-choice) may go now */
   /* a timer, not requestAnimationFrame: behind the start-up screen WebKit draws no frames, so that never came (RP6 18 Dec: 25 s) */
-  if (!demo && !window._told) { window._told = true; setTimeout(() => api("ready", {}).catch(() => {}), 300); }
+  if (!demo && !window._told) { window._told = true; setTimeout(() => api("ready", {}).catch(() => {}), 300); lookSwitch(); }
 }
 
 /* ---------- the systems (Covers): first Recent, Steam, Lutris or RetroArch, then its games; for RetroArch
@@ -850,7 +867,7 @@ const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],[
 const BTN_GROUPS = [["In Arcade", [["A","Open / play"],["Y","Large cover"],["SELECT+Y","Search (keyboard)"],["START","Options for this game"],
     ["B","Back to the systems"],["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Update the game (New), else install a game"],["L2 · R2","Previous / next letter"]]],
   ["Always", [["SELECT+A","Quick menu"],["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
-  ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
+  ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["HOME","Old games: save, and all your saved games"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
 function renderButtons() {
   sideRows = [{kind:"btns", key:"btns"}]; sideSel = 0;
   { const h = $("#handle").querySelector("[data-t]"); h.dataset.t = "BUTTONS"; h.textContent = t("BUTTONS"); }
@@ -1073,7 +1090,7 @@ function showDetail(g) {
   const v = vOf(g);
   $("#dupdate").hidden = !isNewer(g);
   $("#dfolder").hidden = !g || !(g.folder || demo);
-  document.querySelectorAll('.hint[data-k="A"] span').forEach(e => { e.textContent = t(g && g.sys ? "Open" : "Play game"); });
+  document.querySelectorAll('.hint[data-k="A"] span').forEach(e => { e.textContent = t(g && g.sys ? "Open" : g && g.saved ? "Continue" : "Play game"); });
   if (g && g.sys) {
     const run = g.id === "recent" && pool.find(x => RUNNING.includes(x.id));
     $("#dtags").innerHTML = [countName(g.n), run ? t("Running now") + ": " + run.name : g.last ? t("Last played") + ": " + g.last.name : ""].filter(Boolean)
@@ -1173,7 +1190,7 @@ function renderShelf() {
     : `<div class="g${g.installed === false ? " notin" : ""}${g.system ? " old" : ""}" data-i="${i}" style="--hue:${HUE[sysOf(g)] || "var(--tan)"}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
     `<small>${esc(g.system ? g.platform : srcShort(g) || runnerName(g.runner))}</small>` +
     (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") +
-    (g.installed === false ? `<em class="ni">${esc(t("Not installed"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + (isFav(g) ? `<b class="fav">★</b>` : "") + `</div>`).join(""));
+    (g.installed === false ? `<em class="ni">${esc(t("Not installed"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + (isFav(g) ? `<b class="fav">★</b>` : "") + (g.saved ? `<em class="sv">${esc(t("Saved"))}</em>` : "") + `</div>`).join(""));
   drawProgress();
   sizeShelf();
   select(sel, true);
@@ -1331,6 +1348,43 @@ function drawTest(p) {
 }
 $("#tclose").addEventListener("click", e => { e.stopPropagation(); closeModal(); });
 
+/* ---------- your saved old games: after Home in a RetroArch game ---------- */
+let swList = [], sw = 0;
+const savedAt = s => { const d = new Date(s * 1000), now = new Date();
+  return now - d < 120000 ? t("just now") : d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"}) : ago(s); };
+async function lookSwitch(tries = 0) {
+  if (demo || !KEY || !CONSOLES) return;
+  let s; try { s = await api("switch"); } catch (e) { return; }
+  if (s.wait && tries < 40) return setTimeout(() => lookSwitch(tries + 1), 250);
+  if (!("id" in s)) return;
+  showBusy(null);
+  await load(view[sel] && view[sel].id);                       /* with the picture that was just made */
+  const g = ALL_GAMES.find(x => x.id === s.id);
+  if (g && !(g.saved > Date.now() / 1000 - 90)) toast(t("%s could not be saved here; save in the game itself.").replace("%s", g.name));
+  openSwitch(s.id);
+}
+function openSwitch(id) {
+  swList = ALL_GAMES.filter(g => g.saved).sort((a, b) => b.saved - a.saved);
+  if (!swList.length) return;
+  if (modal) closeModal();
+  sw = Math.max(0, swList.findIndex(g => g.id === id)); modal = "switch";
+  showVeil("#vswitch", renderSwitch);
+}
+function renderSwitch() {
+  const g = swList[sw], url = `/img/state/${g.id}?k=${encodeURIComponent(KEY)}&t=${g.saved}`, im = $("#swpic");
+  if (im.dataset.u !== url) { im.dataset.u = url; im.style.visibility = "hidden"; im.onload = () => { im.style.visibility = ""; }; im.src = url; }
+  $("#swname").textContent = g.name; $("#swsub").textContent = `${g.platform} · ${t("Saved")}: ${savedAt(g.saved)}`;
+  $("#swn").textContent = `${sw + 1} / ${swList.length}`;
+}
+function switchKey(k) {
+  if (k === "LEFT" || k === "RIGHT") { sw = (sw + (k === "LEFT" ? -1 : 1) + swList.length) % swList.length; renderSwitch(); }
+  else if (k === "A" || k === "OPTS") { closeModal(); launchGame(swList[sw], k === "OPTS"); }
+  else if (k === "B") closeModal();
+}
+$("#vswitch").addEventListener("click", e => { e.stopPropagation(); if (padBlocks()) return;
+  const b = e.target.closest("[data-sw]"); if (b) switchKey(b.dataset.sw); });
+addEventListener("focus", () => lookSwitch());
+
 /* ---------- after a game: back in front ---------- */
 let away = false;   // a game was started and this window lost the focus since
 function backInFront() {
@@ -1453,8 +1507,8 @@ $("#dupdate").addEventListener("click", e => { e.stopPropagation(); if (!padBloc
 $("#dfolder").addEventListener("click", e => { e.stopPropagation(); if (!padBlocks()) openFolder(); });
 
 /* ---------- actions ---------- */
-async function launch() {
-  const g = view[sel];
+function launch() { return launchGame(view[sel]); }
+async function launchGame(g, over) {   /* over: an old game from its beginning, not where you stopped */
   if (!g) return;
   if (g.sys) return enterSys();
   if (g.installed === false) {   /* not installed: Lutris' own install window for it */
@@ -1468,7 +1522,7 @@ async function launch() {
   launchedAt = performance.now();
   showBusy({what:"game", id:g.id, secs:0});
   rumble();
-  const r = await api("launch", {id:g.id}).catch(() => ({ok:false}));
+  const r = await api("launch", over ? {id:g.id, over:true} : {id:g.id}).catch(() => ({ok:false}));
   if (!r.ok) { showBusy(null); toast(t("Could not start")); }
 }
 
@@ -1547,7 +1601,7 @@ $("#vpower").addEventListener("click", e => { if (e.target === $("#vpower")) clo
 const PERFS = [null, "power-saver", "balanced", "performance"];
 const perfName = m => m ? t(MODE_NAMES[m] || m) : t("Automatic");
 function gameOpts(g) {
-  if (g.system) return [["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["log", "View log", ""],
+  if (g.system) return [...(g.saved ? [["over", "Start over", ""]] : []), ["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["log", "View log", ""],
     ["fav", isFav(g) ? "Remove from favourites" : "Add to favourites", isFav(g) ? "★" : "☆"]];   /* an old game: not in Lutris, always full screen, buttons by place */
   const o = [["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["lutris", "Open in Lutris", t("settings")]];
   if (isNewer(g)) o.push(["upd", "Update", (vOf(g) || {}).latest || ""]);
@@ -1578,6 +1632,7 @@ function doOpt(g, it, d) {
   }
   if (it === "full") { setOwn(g, "nofull", !own(g).nofull); return true; }
   if (d) return false;
+  if (it === "over") { closeModal(); launchGame(g, true); return false; }
   if (it === "lutris") { closeModal(); openLutris(); toast(t("Lutris opens. Select+Home takes you back to Arcade.")); return false; }
   if (it === "upd") { closeModal(); openUpdate(); return false; }
   if (it === "log") { openLog(g.id); return false; }
@@ -1590,7 +1645,7 @@ function openOpts() {
   modal = "opts"; oSel = 0;
   showVeil("#vopts", renderOpts);
 }
-function optRows(g) { return [["play", "Play", "A"], ...gameOpts(g), ["cancel", "Cancel", "B"]]; }
+function optRows(g) { return [["play", g.saved ? "Continue" : "Play", "A"], ...gameOpts(g), ["cancel", "Cancel", "B"]]; }
 function renderOpts() {
   const g = view[sel]; if (!g) return;
   const rows = optRows(g); oSel = Math.min(oSel, rows.length - 1);
@@ -1600,6 +1655,7 @@ function renderOpts() {
     `<button class="brow${i === oSel ? " cur" : ""}" data-o="${i}"><span>${esc(t(label))}</span><span class="c">${esc(right)}</span></button>`).join("") +
     `<div class="ohelp">${esc(it === "perf" ? t("Automatic = your own mode from the quick menu. Arcade sets this game's mode when it starts and puts yours back when it stops.")
       : it === "pad" ? t(PAD_HELP) + " " + t("Automatic: as in the quick menu.")
+      : it === "over" ? t("From the beginning. What you saved in the game itself stays.")
       : it === "full" ? t("The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.")
       : it === "lutris" ? t("Opens Lutris, for the Wine version, DXVK and the rest.") : t("Arcade itself writes nothing to Lutris."))}</div></div>`;
 }
@@ -1910,6 +1966,7 @@ $("#q").addEventListener("input", e => { query = e.target.value.toLowerCase().tr
 
 /* ---------- one place for every button ---------- */
 function act(k) {
+  if (modal === "switch") { switchKey(k); return; }
   if (modal === "power") { powerKey(k); return; }
   if (modal === "log") { if (k === "A" || k === "B") closeLog(); else if (k === "UP" || k === "DOWN") $("#logtext").scrollBy(0, k === "UP" ? -120 : 120); return; }
   if (modal === "zoom") { zoomKey(k); return; }

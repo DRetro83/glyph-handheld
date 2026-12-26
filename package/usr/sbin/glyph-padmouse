@@ -11,7 +11,8 @@ again within a second, no restart):
                 (after the D-pad: the click button = Enter, it chooses what the
                 arrows selected; move the left stick and it clicks again)
   Y             Start (the apps; again: closed)
-  Home (the small button bottom left, BTN_MODE)   the power menu (lock, restart, off)
+  Home (the small button bottom left, BTN_MODE)   the power menu (lock, restart, off); in a
+    RetroArch game: save, and all your saved games
   Select+A      quick settings (Wi-Fi, sound, brightness …)
   D-pad         arrow keys (always)     Start   Enter
   L1/R1         back / forward, like the side buttons of a mouse (browser, Files;
@@ -587,6 +588,10 @@ def button(name, value):
         act = lookup.get("Select+" + name)
     if act is None:
         act = lookup.get(name)
+        # Home in a RetroArch game: save it, and Arcade shows your saved games (as Onion's menu button)
+        if name == "Home" and "Select" not in held and paused and not desk and pause_word() == "retro":
+            as_glyph("glyph-retro", ["glyph-retro", "home"])
+            return
     if act:
         pressed[name] = do_press(act)
 

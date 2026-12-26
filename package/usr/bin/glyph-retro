@@ -4,6 +4,7 @@
   glyph-retro                RetroArch's own menu (Start -> RetroArch)
   glyph-retro FILE           play this game; the folder it is in says which console
   glyph-retro update         the emulators ("cores"): missing ones, and newer ones once a month
+  glyph-retro home           the Home button in a game: save, close, and Arcade shows your saved games
   glyph-retro status         what there is
 
 RetroArch comes from Debian, the cores from RetroArch's own server (buildbot.libretro.com, ARM64)
@@ -12,6 +13,9 @@ it does not. glyph-handheld-update calls "glyph-retro update".
 
 Your games: ~/Games/roms/CONSOLE (made here, with the names below). BIOS files: ~/Games/bios.
 What you save: ~/Games/saves and ~/Games/states.
+
+A game goes on where you stopped: RetroArch saves by itself when it closes (Home, Select+Back, its own
+menu) and also when the handheld switches off or restarts: that waits a moment for it (save_at_shutdown).
 
 The first start writes ~/.config/retroarch/retroarch.cfg; after that the file is yours, only the
 folders this program looks after are set again at each start.
@@ -25,6 +29,7 @@ import ctypes
 import email.utils
 import fcntl
 import io
+import json
 import os
 import platform
 import re
@@ -32,6 +37,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -39,6 +45,7 @@ import zipfile
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "lib/glyph-handheld"), "/usr/lib/glyph-handheld"]
+import glyph_retro as retro  # noqa: E402
 from glyph_retro import SYSTEMS  # noqa: E402  (folder -> console, core, file names)
 
 HOME = Path.home()
@@ -172,16 +179,18 @@ FIRST = {       # the first time only: yours to change in RetroArch
     "input_joypad_driver": "udev", "audio_driver": "pulse",
     "input_menu_toggle_gamepad_combo": "2",       # L3+R3
     "autosave_interval": "10",                    # the game's own saves to the card every 10 s
-    "savestate_thumbnail_enable": "true", "sort_savefiles_by_content_enable": "true",
-    "sort_savestates_by_content_enable": "true", "sort_savefiles_enable": "false",
-    "sort_savestates_enable": "false", "menu_show_online_updater": "false",
+    "menu_show_online_updater": "false",
     "menu_show_core_updater": "false", "quit_press_twice": "false",
 }
 
 
 def always():
-    """At each start: the folders glyph-retro looks after."""
-    return {"libretro_directory": CORES, "joypad_autoconfig_dir": RA / "autoconfig",
+    """At each start: the folders glyph-retro looks after, and what the Home button needs."""
+    return {"savestate_auto_save": "true", "savestate_auto_load": "true", "savestate_thumbnail_enable": "true",
+            "sort_savefiles_by_content_enable": "true", "sort_savestates_by_content_enable": "true",
+            "sort_savefiles_enable": "false", "sort_savestates_enable": "false",
+            "savestates_in_content_dir": "false", "savefiles_in_content_dir": "false",
+            "libretro_directory": CORES, "joypad_autoconfig_dir": RA / "autoconfig",
             "input_autodetect_enable": "true", "rgui_browser_directory": ROMS, "system_directory": GAMES / "bios",
             "savefile_directory": GAMES / "saves", "savestate_directory": GAMES / "states"}
 
@@ -302,6 +311,67 @@ def pause(on):
         pass
 
 
+def save_at_shutdown():
+    """Switching off or restarting waits until the game is saved: logind asks everyone who holds a
+    "delay" lock first (5 seconds at most). Without it labwc would be gone before RetroArch could save."""
+    try:
+        from gi.repository import Gio, GLib
+        ctx = GLib.MainContext.new()
+        ctx.push_thread_default()
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        where = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
+        got, fds = bus.call_with_unix_fd_list_sync(
+            *where, "Inhibit", GLib.Variant("(ssss)", ("shutdown", "RetroArch", "saves your game", "delay")),
+            GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 3000, None, None)
+        lock = fds.get(got.unpack()[0])
+
+        def off(*a):
+            if a[5].unpack()[0]:
+                retro.close(4.5)
+                os.close(lock)
+        bus.signal_subscribe(where[0], where[2], "PrepareForShutdown", where[1], None, Gio.DBusSignalFlags.NONE, off)
+        GLib.MainLoop.new(ctx, False).run()
+    except Exception as e:      # no logind: it still saves at every other way out
+        print("glyph-retro: no save when switching off:", e, file=sys.stderr, flush=True)
+
+
+def home():
+    """The Home button (glyph-padmouse): back to Arcade, with your saved games."""
+    lock = open(RUN / "glyph-retro.home", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0                     # pressed twice
+    if not retro.open_now():
+        return 0
+    file = next(iter(retro.running()), "")
+    retro.SWITCH.write_text(file + "\n")       # first: Arcade looks the moment RetroArch's window goes
+    if not retro.close():
+        retro.SWITCH.unlink(missing_ok=True)
+        return 1
+    top = shutil.which("glyph-toplevel")
+    try:
+        wins = json.loads(subprocess.run([top, "list"], capture_output=True, text=True, timeout=5).stdout or "[]") if top else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        wins = []
+    arcade = next((w for w in wins if str(w.get("app_id") or "").startswith("glyph-games")), None)
+    if arcade:
+        subprocess.run([top, "focus", str(arcade["app_id"]), str(arcade.get("title") or "")], timeout=5)
+    elif shutil.which("glyph-games") and not any(b"glyph-games" in x for x in arcade_processes()):
+        subprocess.Popen(["glyph-games"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    return 0
+
+
+def arcade_processes():
+    for d in Path("/proc").iterdir():
+        if d.name.isdigit():
+            try:
+                yield b" ".join((d / "cmdline").read_bytes().split(b"\0")[:2])
+            except OSError:
+                pass
+
+
 def play(args):
     ra = shutil.which("retroarch")
     if not ra:
@@ -342,7 +412,8 @@ def play(args):
     try:
         pause(True)
         ra = subprocess.Popen(cmd + ["--config", str(RA / "retroarch.cfg")])
-        signal.signal(signal.SIGTERM, lambda *_: ra.terminate())
+        signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=retro.close, daemon=True).start())
+        threading.Thread(target=save_at_shutdown, daemon=True).start()
         while True:
             try:
                 return ra.wait(2)
@@ -375,6 +446,8 @@ def main(args):
     if args == ["update"]:
         folders()
         return update()
+    if args == ["home"]:
+        return home()
     if args == ["status"]:
         return status()
     return play(args)
