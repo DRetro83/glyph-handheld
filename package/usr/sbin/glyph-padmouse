@@ -237,14 +237,17 @@ def watch_lutris():
             print("glyph-padmouse: looking for games:", e, flush=True)
         time.sleep(2)
 
-def arcade_front():
-    """Arcade is in front (no game): its pause file says "arcade"."""
+def pause_word():
+    """What rests the mouse: "arcade" (Arcade in front, no game), "retro" (RetroArch), "" (a game)."""
     f = pause_file()
     try:
         with open(f) as fh:
-            return fh.read().split()[1:2] == ["arcade"]
+            return (fh.read().split()[1:2] or [""])[0]
     except (OSError, TypeError):
-        return False
+        return ""
+
+def arcade_front():
+    return pause_word() == "arcade"
 
 def pause_clear():
     f = pause_file()
@@ -673,8 +676,9 @@ while True:
             if paused:
                 release_all()
                 hide_pointer()
-        # the buttons for a game while one runs (or the mouse is off by hand); Arcade and the desktop by place
-        w = layout_wanted() if (paused or not on) and not desk and not (paused and arcade_front()) else "xbox"
+        # the buttons for a game while one runs (or the mouse is off by hand); Arcade and the desktop by
+        # place, RetroArch too: its consoles have the letters where the handheld has them
+        w = layout_wanted() if (paused or not on) and not desk and not (paused and pause_word()) else "xbox"
         if w != told:
             told = w
             tell_layout(w)

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=RetroArch
+GenericName=Old consoles
+GenericName[nl]=Oude consoles
+Comment=Games of old consoles; the first start gets the emulators
+Comment[nl]=Spellen van oude consoles; de eerste start haalt de emulators
+Exec=glyph-retro
+Terminal=false
+Categories=Game;Emulator;
+Keywords=retro;emulator;nintendo;snes;gameboy;playstation;sega;roms;
+StartupWMClass=retroarch
+Icon=applications-games
