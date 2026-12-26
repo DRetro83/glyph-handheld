@@ -4,6 +4,7 @@ SYSTEMS is used by glyph-retro (which emulator) and by Arcade (glyph-games). The
 library() lists the games, covers come from thumbnails.libretro.com by name, and times.json keeps
 when and how long you played. Nothing here touches Lutris or the games' own files.
 """
+import fcntl
 import json
 import lzma
 import os
@@ -23,6 +24,9 @@ from pathlib import Path
 HOME = Path.home()
 GAMES = HOME / "Games"
 ROMS = GAMES / "roms"
+STATES = GAMES / "states"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+SWITCH = RUN / "glyph-retro.switch"      # Home was pressed in a game: Arcade shows the saved games
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "glyph-games"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "glyph-games" / "covers"
 TIMES = DATA / "retro.json"
@@ -134,8 +138,8 @@ def played(rel, secs, start=False):
 
 
 # ---------- which game runs ----------
-def running(proc="/proc"):
-    """{file: pid} of the games RetroArch has open now."""
+def open_now(proc="/proc"):
+    """{pid: arguments} of RetroArch, with or without a game."""
     out = {}
     for d in os.listdir(proc):
         if d.isdigit():
@@ -144,9 +148,66 @@ def running(proc="/proc"):
                     a = fh.read().split(b"\0")
             except OSError:
                 continue
-            if a[0].rsplit(b"/", 1)[-1] == b"retroarch" and b"-L" in a[:-2]:
-                out[os.fsdecode(a[a.index(b"-L") + 2])] = int(d)
+            if a[0].rsplit(b"/", 1)[-1] == b"retroarch":
+                out[int(d)] = a
     return out
+
+
+def running():
+    """{file: pid} of the games RetroArch has open now."""
+    return {os.fsdecode(a[a.index(b"-L") + 2]): pid for pid, a in open_now().items() if b"-L" in a[:-2]}
+
+
+# ---------- saved games ----------
+# RetroArch saves where you are each time a game closes (savestate_auto_save, set by glyph-retro) and
+# goes on from there at the next start. It makes two files: NAME.state.auto and a picture of the screen.
+def state(file):
+    """Where RetroArch keeps this game's place: in a folder with the name of the game's own folder."""
+    f = Path(file)
+    return STATES / f.parent.name / (f.stem + ".state.auto")
+
+
+def saved(file):
+    """When it was saved, or 0."""
+    try:
+        return int(state(file).stat().st_mtime)
+    except OSError:
+        return 0
+
+
+def fresh(file):
+    """Start over: the saved place steps aside (one is kept, NAME.state.auto.before)."""
+    s = state(file)
+    for a in (s, s.with_name(s.name + ".png")):
+        try:
+            a.replace(a.with_name(a.name.replace(".state.auto", ".state.before")))
+        except OSError:
+            pass
+
+
+def close(wait=10):
+    """Close RetroArch; it saves on the way out. Asked once only: a second time it would stop without
+    saving, so whoever comes later (Home twice, switching off) just waits. True when it is closed."""
+    end = time.monotonic() + wait
+    with open(RUN / "glyph-retro.close", "w") as lock:
+        while time.monotonic() < end:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(.1)
+        else:
+            return False
+        pids = open_now()
+        for pid in pids:
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+        while pids and time.monotonic() < end:
+            time.sleep(.05)
+            pids = [p for p in pids if p in open_now()]
+        return not pids
 
 
 # ---------- covers ----------
@@ -275,20 +336,15 @@ def _download():
 
 
 # ---------- start ----------
-def start(g, log):
-    """glyph-retro with this game. Another one that is open closes first (RetroArch saves on the way out)."""
+def start(g, log, over=False):
+    """glyph-retro with this game (over: from its beginning). Another one that is open closes first."""
     exe = shutil.which("glyph-retro")
     if not exe:
         return None
-    for f, pid in running().items():
-        if f == g["file"]:
-            return pid
-        try:
-            os.kill(pid, 15)
-        except OSError:
-            pass
-    end = time.monotonic() + 6
-    while running() and time.monotonic() < end:
-        time.sleep(.2)
+    if open_now():
+        close()
+        time.sleep(.3)            # glyph-retro itself lets go of its lock
+    if over:
+        fresh(g["file"])
     return subprocess.Popen([exe, g["file"]], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                             start_new_session=True)

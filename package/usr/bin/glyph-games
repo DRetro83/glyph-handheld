@@ -45,6 +45,8 @@ processes (LUTRIS_GAME_UUID) are gone.
   POST /api/tr           {"strings": [...]}  the words in your language (glyph_lang)
   POST /api/launch       {"id": N}           lutris lutris:rungameid/N (its output in ~/.cache/glyph-games/logs/N.log;
                                              the game's own power mode, if it has one, while it runs)
+  GET  /api/switch       {"id": N} once, when Home was pressed in a RetroArch game (glyph-retro home):
+                         the page shows the saved games; {"wait": true} while it still saves
   GET  /api/busy         {"what": "game"|"lutris"|"steam"|"update", "id", "secs"} while it starts, else {}
   GET  /api/progress     [{"id", "slug", "pct": 0-100 or null, "step": "download"|"install"}] what Lutris
                          (GOG) and Steam install now, read from their own files
@@ -377,7 +379,7 @@ def retro_games():
         out.append({"id": gid, "slug": "", "name": g["name"], "runner": "retro", "system": g["system"],
                     "platform": retro.SYSTEMS[g["system"]][0], "year": "", "playtime": num(w.get("secs")) / 3600,
                     "lastplayed": int(num(w.get("last"))), "service": "", "favorite": False, "categories": [],
-                    "pics": {"cover": True} if pic else {}, "installed": True, "folder": False})
+                    "saved": retro.saved(g["file"]), "pics": {"cover": True} if pic else {}, "installed": True, "folder": False})
     return out
 
 
@@ -535,11 +537,31 @@ def set_game(gid, key, value):
         return False
 
 
-def launch_retro(gid):
+def retro_switch():
+    """Home was pressed in a RetroArch game a moment ago: {"id": that game}, once. The page then shows
+    the saved games."""
+    if not retro:
+        return None
+    try:
+        if time.time() - retro.SWITCH.stat().st_mtime > 60:
+            retro.SWITCH.unlink()
+            return None
+        file = retro.SWITCH.read_text().strip()
+        if retro.open_now():             # still saving: ask again
+            return {"wait": True}
+        retro.SWITCH.unlink()
+    except OSError:
+        return None
+    with _busy:
+        BUSY.clear()                     # it was starting a moment ago, now it is closed
+    return {"id": next((gid for gid, g in RETRO.items() if g["file"] == file), None)}
+
+
+def launch_retro(gid, over=False):
     """An old console's game, with glyph-retro (that also rests the gamepad mouse). It is open already
     (you went to Arcade with Select+Home): its window comes back."""
     g = RETRO[gid]
-    if g["file"] in retro.running():
+    if g["file"] in retro.running() and not over:
         for w in windows() or []:
             if "retroarch" in str(w.get("app_id") or "").lower():
                 with _busy:
@@ -549,7 +571,7 @@ def launch_retro(gid):
     try:
         LOGS.mkdir(parents=True, exist_ok=True)
         with open(LOGS / f"{gid}.log", "wb") as log:
-            p = retro.start(g, log)
+            p = retro.start(g, log, over)
     except OSError:
         return False
     if not p:
@@ -558,9 +580,9 @@ def launch_retro(gid):
     return True
 
 
-def launch_game(gid):
+def launch_game(gid, over=False):
     if gid in RETRO:
-        return launch_retro(gid)
+        return launch_retro(gid, over)
     cmd = lutris_cmd()
     if not cmd:
         return False
@@ -1468,11 +1490,13 @@ class Handler(BaseHTTPRequestHandler):
         path, _, qs = self.path.partition("?")
         if path in ("/", "/index.html"):
             return self.reply(200, page(), "text/html; charset=utf-8")
-        m = re.fullmatch(r"/img/(banner|cover)/(-?\d+)", path)
+        m = re.fullmatch(r"/img/(banner|cover|state)/(-?\d+)", path)
         if m:  # pictures come from <img>, which cannot send a header: the key is in the address
             if f"k={self.token}" not in qs.split("&"):
                 return self.reply(403, {"error": "key"})
             f = IMAGES.get((m.group(1), int(m.group(2))))
+            if m.group(1) == "state" and int(m.group(2)) in RETRO:      # the screen of a saved game
+                f = Path(str(retro.state(RETRO[int(m.group(2))]["file"])) + ".png")
             if not f:
                 return self.reply(404, {"error": "no picture"})
             ext = f.suffix.lower().lstrip(".")
@@ -1498,6 +1522,8 @@ class Handler(BaseHTTPRequestHandler):
             LAST.clear()
             return self.reply(200, {"running": running_games(), "mode": glyph_mode(), "last": last or None,
                                     "covers": retro.NEW["n"] if retro else 0})
+        if path == "/api/switch":
+            return self.reply(200, retro_switch() or {})
         if path == "/api/busy":
             return self.reply(200, busy_state())
         if path == "/api/progress":
@@ -1548,7 +1574,7 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("what") == "game" and b.get("id") == gid:
                 return self.reply(200, {"ok": True, "already": True})   # pressed twice
             busy_start("game", gid)        # first: the windows of before the game
-            ok = launch_game(gid)
+            ok = launch_game(gid, data.get("over") is True)      # over: an old game from its beginning
             if not ok:
                 with _busy:
                     BUSY.clear()
