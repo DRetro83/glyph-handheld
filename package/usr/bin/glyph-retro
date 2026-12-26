@@ -1,0 +1,364 @@
+#!/usr/bin/python3
+"""glyph-retro - RetroArch on Glyph handheld: old consoles, ready for the gamepad.
+
+  glyph-retro                RetroArch's own menu (Start -> RetroArch)
+  glyph-retro FILE           play this game; the folder it is in says which console
+  glyph-retro update         the emulators ("cores"): missing ones, and newer ones once a month
+  glyph-retro status         what there is
+
+RetroArch comes from Debian, the cores from RetroArch's own server (buildbot.libretro.com, ARM64)
+into ~/.config/retroarch/cores. A new core is tried first (does it load?); the old one stays when
+it does not. glyph-handheld-update calls "glyph-retro update".
+
+Your games: ~/Games/roms/CONSOLE (made here, with the names below). BIOS files: ~/Games/bios.
+What you save: ~/Games/saves and ~/Games/states.
+
+The first start writes ~/.config/retroarch/retroarch.cfg; after that the file is yours, only the
+folders this program looks after are set again at each start.
+
+The buttons: by place, as on the consoles themselves and as printed on the handheld (A right,
+B below, X above, Y left), so nothing is changed over here (glyph-padmouse keeps the gamepad "by
+place" while the pause file says "retro"). The back button (bottom right), or L3+R3 on any
+controller, opens RetroArch's menu.
+"""
+import ctypes
+import email.utils
+import fcntl
+import io
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+HOME = Path.home()
+CFG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+RA = CFG / "retroarch"
+CORES = RA / "cores"
+GAMES = HOME / "Games"
+ROMS = GAMES / "roms"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PAUSE = RUN / "glyph-padmouse.pause"
+URL = os.environ.get("GLYPH_RETRO_URL") or \
+    f"https://buildbot.libretro.com/nightly/linux/{platform.machine()}/latest"
+UA = "glyph-retro (Glyph handheld)"
+MONTH = 30 * 86400
+
+# folder -> (console, core, file names)
+SYSTEMS = {
+    "nes": ("NES", "nestopia", "nes fds unf unif"),
+    "snes": ("Super Nintendo", "snes9x", "sfc smc swc fig bs st"),
+    "gb": ("Game Boy", "gambatte", "gb dmg"),
+    "gbc": ("Game Boy Color", "gambatte", "gbc"),
+    "gba": ("Game Boy Advance", "mgba", "gba"),
+    "megadrive": ("Mega Drive", "genesis_plus_gx", "md gen smd 68k bin"),
+    "psx": ("PlayStation", "pcsx_rearmed", "cue chd pbp m3u ccd iso img bin"),
+    "n64": ("Nintendo 64", "mupen64plus_next", "n64 z64 v64"),
+}
+
+
+def dutch():
+    try:
+        return any(x.startswith("lang=nl") for x in (CFG / "glyph/glyph.conf").read_text().splitlines())
+    except OSError:
+        return False
+
+
+NL = dutch()
+
+
+def say(en, nl, err=False):
+    print(nl if NL else en, file=sys.stderr if err else sys.stdout, flush=True)
+
+
+def needed():
+    return sorted({s[1] for s in SYSTEMS.values()})
+
+
+def core_file(core):
+    return CORES / f"{core}_libretro.so"
+
+
+# ---------- the cores ----------
+def loads(path):
+    """Does this core load here? In a program of its own: a bad one can crash."""
+    r = subprocess.run([sys.executable, os.path.abspath(__file__), "--try", str(path)],
+                       capture_output=True, text=True, timeout=60)
+    return r.returncode == 0, (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+
+
+def fetch(core):
+    """(what happened: new, same, failed; why)"""
+    f = core_file(core)
+    old = f.stat().st_mtime if f.is_file() else 0
+    if old and time.time() - old < MONTH:
+        return "same", ""
+    rq = urllib.request.Request(f"{URL}/{core}_libretro.so.zip", headers={"User-Agent": UA})
+    if old:
+        rq.add_header("If-Modified-Since", email.utils.formatdate(old, usegmt=True))
+    try:
+        with urllib.request.urlopen(rq, timeout=30) as r:
+            data = r.read()
+        with zipfile.ZipFile(io.BytesIO(data)) as z:      # reading checks each file's checksum
+            so = z.read(f"{core}_libretro.so")
+    except urllib.error.HTTPError as e:
+        return ("same", "") if e.code == 304 else ("failed", str(e))
+    except (OSError, KeyError, zipfile.BadZipFile) as e:
+        return "failed", str(e)
+    CORES.mkdir(parents=True, exist_ok=True)
+    new = CORES / f"{core}_libretro.new"
+    try:
+        new.write_bytes(so)
+        ok, why = loads(new)
+        if not ok:
+            return "failed", why
+        new.replace(f)
+        return "new", ""
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "failed", str(e)
+    finally:
+        new.unlink(missing_ok=True)
+
+
+def update():
+    say(":: Emulators for RetroArch", ":: Emulators voor RetroArch")
+    bad = 0
+    for core in needed():
+        names = ", ".join(s[0] for s in SYSTEMS.values() if s[1] == core)
+        what, why = fetch(core)
+        if what == "new":
+            print(f" ✓ {names} ({core})", flush=True)
+        elif what == "failed":
+            kept = core_file(core).is_file()
+            bad += not kept
+            say(f" ! {names} ({core}): {why}" + ("; the one you have stays" if kept else ""),
+                f" ! {names} ({core}): {why}" + ("; de versie die je hebt blijft" if kept else ""), err=True)
+    if not bad:
+        say(" ✓ The emulators are ready", " ✓ De emulators zijn klaar")
+    return 0 if not bad else 1 if bad == len(needed()) else 2      # 2: some, enough to begin with
+
+
+# ---------- settings ----------
+def folders():
+    for d in [ROMS / s for s in SYSTEMS] + [GAMES / "bios", GAMES / "saves", GAMES / "states", RA]:
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def quoted(d):
+    return "".join(f'{k} = "{v}"\n' for k, v in d.items())
+
+
+FIRST = {       # the first time only: yours to change in RetroArch
+    "menu_driver": "ozone", "video_fullscreen": "true", "pause_nonactive": "true",
+    "input_joypad_driver": "udev", "audio_driver": "pulse",
+    "input_menu_toggle_gamepad_combo": "2",       # L3+R3
+    "autosave_interval": "10",                    # the game's own saves to the card every 10 s
+    "savestate_thumbnail_enable": "true", "sort_savefiles_by_content_enable": "true",
+    "sort_savestates_by_content_enable": "true", "sort_savefiles_enable": "false",
+    "sort_savestates_enable": "false", "menu_show_online_updater": "false",
+    "menu_show_core_updater": "false", "quit_press_twice": "false",
+}
+
+
+def always():
+    """At each start: the folders glyph-retro looks after."""
+    return {"libretro_directory": CORES, "joypad_autoconfig_dir": RA / "autoconfig",
+            "input_autodetect_enable": "true", "rgui_browser_directory": ROMS, "system_directory": GAMES / "bios",
+            "savefile_directory": GAMES / "saves", "savestate_directory": GAMES / "states"}
+
+
+def write_config():
+    f = RA / "retroarch.cfg"
+    ours = {k: str(v) for k, v in always().items()}
+    if f.is_file():
+        text = f.read_text(errors="replace")
+    else:
+        try:
+            text = Path("/etc/retroarch.cfg").read_text()       # Debian's: where its files are
+        except OSError:
+            text = ""
+        ours = {**FIRST, **ours}
+    keep = [x for x in text.splitlines()
+            if x.strip() and not x.startswith("#") and x.split("=", 1)[0].strip() not in ours]
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text("\n".join(keep) + "\n" + quoted(ours))
+    tmp.replace(f)
+
+
+def pad_config(name, vendor, product, keys, axes):
+    """RetroArch's file for one controller. It counts buttons and axes in the order of the kernel's
+    numbers (udev_joypad.c), so that is counted here too instead of written down per model."""
+    from evdev import ecodes as E
+    # KEY_UP..KEY_DOWN, then BTN_MISC and up, then the rest
+    order = [k for k in keys if E.KEY_UP <= k <= E.KEY_DOWN] + [k for k in keys if k >= E.BTN_MISC] + \
+            [k for k in keys if k < E.KEY_UP] + [k for k in keys if E.KEY_DOWN < k < E.BTN_MISC]
+    btn = {k: i for i, k in enumerate(order)}
+    axis = {a: i for i, a in enumerate(a for a in axes if a < E.ABS_MISC and not E.ABS_HAT0X <= a <= E.ABS_HAT3Y)}
+    c = {"input_driver": "udev", "input_device": name, "input_vendor_id": vendor, "input_product_id": product}
+    for ra, code in (("b", E.BTN_SOUTH), ("a", E.BTN_EAST), ("x", E.BTN_NORTH), ("y", E.BTN_WEST),
+                     ("l", E.BTN_TL), ("r", E.BTN_TR), ("l3", E.BTN_THUMBL), ("r3", E.BTN_THUMBR),
+                     ("select", E.BTN_SELECT), ("start", E.BTN_START), ("menu_toggle", E.BTN_BACK)):
+        if code in btn:
+            c[f"input_{ra}_btn"] = btn[code]
+    for ra, code, ax in (("l2", E.BTN_TL2, E.ABS_Z), ("r2", E.BTN_TR2, E.ABS_RZ)):
+        if code in btn:
+            c[f"input_{ra}_btn"] = btn[code]
+        elif ax in axis:
+            c[f"input_{ra}_axis"] = f"+{axis[ax]}"
+    for d in ("up", "down", "left", "right"):
+        k = getattr(E, f"BTN_DPAD_{d.upper()}")
+        if k in btn:
+            c[f"input_{d}_btn"] = btn[k]
+        elif E.ABS_HAT0X in axes:
+            c[f"input_{d}_btn"] = f"h0{d}"
+    for ra, ax in (("l_x", E.ABS_X), ("l_y", E.ABS_Y), ("r_x", E.ABS_RX), ("r_y", E.ABS_RY)):
+        if ax in axis:
+            c[f"input_{ra}_plus_axis"] = f"+{axis[ax]}"
+            c[f"input_{ra}_minus_axis"] = f"-{axis[ax]}"
+    return quoted(c)
+
+
+def write_pads():
+    """A file for each controller that is there now."""
+    try:
+        import evdev
+        from evdev import ecodes as E
+    except ImportError:
+        return
+    out = RA / "autoconfig" / "udev"
+    out.mkdir(parents=True, exist_ok=True)
+    for path in evdev.list_devices():
+        try:
+            d = evdev.InputDevice(path)
+            caps = d.capabilities()
+            d.close()
+        except OSError:
+            continue
+        keys = sorted(caps.get(E.EV_KEY, []))
+        axes = sorted(a for a, i in caps.get(E.EV_ABS, []) if i.max > i.min)
+        if E.BTN_SOUTH in keys and E.ABS_X in axes:
+            f = out / ("glyph " + re.sub(r"[^\w .-]", "_", d.name) + ".cfg")
+            f.write_text(pad_config(d.name, d.info.vendor, d.info.product, keys, axes))
+
+
+def hide_debian_entry():
+    """One RetroArch in Start: ours. Debian's own entry skips all of the above."""
+    for f in Path("/usr/share/applications").glob("*etro*rch*.desktop"):
+        own = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "applications" / f.name
+        if f.name != "glyph-retro.desktop" and not own.exists():
+            own.parent.mkdir(parents=True, exist_ok=True)
+            own.write_text("[Desktop Entry]\nType=Application\nName=RetroArch\nExec=retroarch\nNoDisplay=true\n")
+
+
+# ---------- start ----------
+def system_of(f):
+    """The console of a game: the nearest folder with a console's name, else its file name."""
+    for d in f.parents:
+        if d.name.lower() in SYSTEMS:
+            return d.name.lower()
+    hits = [s for s, v in SYSTEMS.items() if f.suffix.lower().lstrip(".") in v[2].split()]
+    return hits[0] if len(hits) == 1 else None
+
+
+def in_terminal(args):
+    """Started from Start: the first download shows in a terminal, then it goes on."""
+    foot = shutil.which("foot")
+    if not foot:
+        return 1
+    close = "Enter: sluiten " if NL else "Enter: close "
+    subprocess.Popen([foot, "-T", "RetroArch", "sh", "-c",
+                      '"$0" update; [ $? != 1 ] && exec setsid -f "$0" "$@" >/dev/null 2>&1; echo; read -p "' + close + '" x',
+                      os.path.abspath(__file__)] + args, start_new_session=True)
+    return 0
+
+
+def pause(on):
+    """The gamepad mouse rests; "retro": the buttons by place."""
+    try:
+        if on:
+            PAUSE.write_text(f"{os.getpid()} retro\n")
+        elif PAUSE.read_text().split()[:1] == [str(os.getpid())]:
+            PAUSE.unlink()
+    except OSError:
+        pass
+
+
+def play(args):
+    ra = shutil.which("retroarch")
+    if not ra:
+        say(" ! RetroArch is not installed; run: glyph-handheld-update",
+            " ! RetroArch is niet geïnstalleerd; doe: glyph-handheld-update", err=True)
+        return 1
+    cmd = [ra]
+    want = needed()
+    if args:
+        f = Path(args[0]).expanduser().absolute()
+        if not f.is_file():
+            say(f" ! Not there: {f}", f" ! Bestaat niet: {f}", err=True)
+            return 1
+        s = system_of(f)
+        if not s:
+            say(f" ! Which console? Put it in one of the folders in {ROMS}",
+                f" ! Welke console? Zet het in een van de mappen in {ROMS}", err=True)
+            return 1
+        want = [SYSTEMS[s][1]]
+        cmd += ["-L", str(core_file(want[0])), str(f)]
+    folders()
+    missing = [c for c in want if not core_file(c).is_file()]
+    if missing and (args or len(missing) == len(want)):
+        if not sys.stdin.isatty():
+            return in_terminal(args)
+        update()
+        if not any(core_file(c).is_file() for c in want):
+            return 1
+    lock = open(RUN / "glyph-retro.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        say(" ! RetroArch is open already", " ! RetroArch is al open", err=True)
+        return 1
+    write_config()
+    write_pads()
+    hide_debian_entry()
+    pause(True)
+    try:
+        return subprocess.run(cmd + ["--config", str(RA / "retroarch.cfg")]).returncode
+    finally:
+        pause(False)
+
+
+def status():
+    print("RetroArch:", shutil.which("retroarch") or "-")
+    for s, (name, core, _) in SYSTEMS.items():
+        f = core_file(core)
+        when = time.strftime("%Y-%m-%d", time.localtime(f.stat().st_mtime)) if f.is_file() else "-"
+        try:
+            n = sum(1 for x in (ROMS / s).rglob("*") if x.is_file())
+        except OSError:
+            n = 0
+        print(f"  {name:18} {core:18} {when:12} {n} in {ROMS / s}")
+    return 0
+
+
+def main(args):
+    if args[:1] == ["--try"]:
+        return 0 if ctypes.CDLL(args[1]).retro_api_version() == 1 else 1
+    if args[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
+    if args == ["update"]:
+        folders()
+        return update()
+    if args == ["status"]:
+        return status()
+    return play(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -149,6 +149,10 @@ if command -v glyph-update >/dev/null; then
   say ":: Glyph" ":: Glyph"
   glyph-update || say " ! Glyph's update did not finish" " ! De update van Glyph is niet gelukt"
 fi
+# the emulators for RetroArch: in your own folder, no password
+if command -v retroarch >/dev/null && command -v glyph-retro >/dev/null; then
+  glyph-retro update || say " ! Not every emulator came; Update handheld tries again" " ! Niet elke emulator is gelukt; Handheld bijwerken probeert opnieuw"
+fi
 mkdir -p "$(dirname "$STAMP")"; touch "$STAMP"
 if [[ -n "$KDEB" ]]; then
   say " ✓ A new kernel is ready: it starts on trial after the restart. If it does not come up, restart (up to 3 times): then the handheld starts the kernel before by itself." \
