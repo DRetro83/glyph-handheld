@@ -66,6 +66,12 @@ downloaded, banners or covers as chosen in Lutris itself; glyph-games never
 downloads or changes anything of Lutris. Lutris from Debian (apt install lutris) and from Flathub
 (net.lutris.Lutris) both work.
 
+The old consoles: the games in ~/Games/roms/CONSOLE (glyph_retro.py). They are not in Lutris:
+Arcade reads the folders, starts them with glyph-retro, gets their covers by name from
+thumbnails.libretro.com (~/.cache/glyph-games/covers; a picture with the game's name next to it
+comes first) and keeps when you played in ~/.local/share/glyph-games/retro.json. Their ids are
+below -4294967296, so they never meet Lutris' numbers.
+
 Controls: D-pad or arrow keys move, A or Start/Enter plays, B back, X install,
 Y search, L1/R1 the category above / below. With glyph-padmouse on, the D-pad,
 Start and L1/R1 already arrive as keys and mouse buttons; the page takes both.
@@ -93,6 +99,12 @@ PAGE_DIRS = [HERE.parent / "share" / "glyph-games", Path("/usr/local/share/glyph
 LUTRIS_DATA = [Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "lutris",
                HOME / ".var/app/net.lutris.Lutris/data/lutris"]
 SLUG = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
+
+try:    # the old consoles (glyph-retro): your games in ~/Games/roms
+    sys.path[:0] = [str(HERE.parent / "lib/glyph-handheld"), "/usr/lib/glyph-handheld"]
+    import glyph_retro as retro
+except ImportError:
+    retro = None
 
 try:
     sys.path[:0] = ["/usr/local/lib/glyph", "/usr/lib/glyph", str(HERE)]
@@ -341,7 +353,31 @@ def games():
         out.append({"id": gid, "slug": slug, "name": r.get("name") or slug, "runner": "steam" if svc == "steam" else "",
                     "platform": "", "year": "", "playtime": 0, "lastplayed": 0, "service": svc,
                     "favorite": False, "categories": [], "pics": pics, "installed": False, "folder": False})
+    out += retro_games()
     out.sort(key=lambda x: x["name"].lower())
+    return out
+
+
+RETRO = {}   # game id -> the game as glyph_retro gives it, filled by games()
+
+
+def retro_games():
+    """Your games for the old consoles, in the same shape as Lutris' ones, with "system"."""
+    RETRO.clear()
+    if not retro:
+        return []
+    out, when = [], retro.times()
+    for g in retro.library():
+        gid, w = g["id"], when.get(g["rel"], {})
+        RETRO[gid] = g
+        pic = retro.cover(g)
+        if pic:
+            IMAGES[("cover", gid)] = pic
+        GAMES[gid] = {"service": "", "service_id": "", "runner": "retro", "directory": ""}
+        out.append({"id": gid, "slug": "", "name": g["name"], "runner": "retro", "system": g["system"],
+                    "platform": retro.SYSTEMS[g["system"]][0], "year": "", "playtime": num(w.get("secs")) / 3600,
+                    "lastplayed": int(num(w.get("last"))), "service": "", "favorite": False, "categories": [],
+                    "pics": {"cover": True} if pic else {}, "installed": True, "folder": False})
     return out
 
 
@@ -412,7 +448,10 @@ def padmouse_pause(on, arcade=False):
 
 
 def game_running():
-    """Lutris gives every game it starts LUTRIS_GAME_UUID; look for a process that has it."""
+    """Lutris gives every game it starts LUTRIS_GAME_UUID; look for a process that has it. Or RetroArch
+    with a game."""
+    if retro and retro.running():
+        return True
     for d in Path("/proc").iterdir():
         if d.name.isdigit():
             try:
@@ -433,6 +472,9 @@ def running_games():
     dirs = sorted(((str(Path(g["directory"])), gid) for gid, g in GAMES.items() if g.get("directory")),
                   key=lambda x: len(x[0]), reverse=True)
     found = set()
+    if retro and RETRO:
+        files = retro.running()
+        found |= {gid for gid, g in RETRO.items() if g["file"] in files}
     for d in Path("/proc").iterdir():
         if not d.name.isdigit():
             continue
@@ -493,7 +535,32 @@ def set_game(gid, key, value):
         return False
 
 
+def launch_retro(gid):
+    """An old console's game, with glyph-retro (that also rests the gamepad mouse). It is open already
+    (you went to Arcade with Select+Home): its window comes back."""
+    g = RETRO[gid]
+    if g["file"] in retro.running():
+        for w in windows() or []:
+            if "retroarch" in str(w.get("app_id") or "").lower():
+                with _busy:
+                    BUSY.clear()
+                return _ok(["glyph-toplevel", "focus", str(w.get("app_id") or ""), str(w.get("title") or "")])
+        return False
+    try:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        with open(LOGS / f"{gid}.log", "wb") as log:
+            p = retro.start(g, log)
+    except OSError:
+        return False
+    if not p:
+        return False
+    threading.Thread(target=track_game, args=(gid, p), daemon=True).start()
+    return True
+
+
 def launch_game(gid):
+    if gid in RETRO:
+        return launch_retro(gid)
     cmd = lutris_cmd()
     if not cmd:
         return False
@@ -514,8 +581,9 @@ def launch_game(gid):
     return True
 
 
-def track_game(gid):
-    """The game's own power mode while it runs (yours back afterwards), and whether it stopped right away."""
+def track_game(gid, proc=None):
+    """The game's own power mode while it runs (yours back afterwards), and whether it stopped right away.
+    proc: glyph-retro, for an old console's game; its play time is kept here (Lutris keeps the others)."""
     LAST.clear()
     perf = game_settings().get(str(gid), {}).get("perf")
     old = None
@@ -524,9 +592,20 @@ def track_game(gid):
         _ok(["powerprofilesctl", "set", perf])
     t0 = time.monotonic()
     seen = None
+    g = RETRO.get(gid)
+    if proc and g:
+        retro.played(g["rel"], 0, start=True)
+    noted = t0
     try:
         while True:
             time.sleep(1.5)
+            if proc:
+                if proc.poll() is not None:
+                    break
+                if time.monotonic() - noted > 60:      # each minute, so a flat battery loses little
+                    retro.played(g["rel"], time.monotonic() - noted)
+                    noted = time.monotonic()
+                continue
             now = gid in running_games() or game_running()
             if now and seen is None:
                 seen = time.monotonic()
@@ -538,6 +617,10 @@ def track_game(gid):
         if old in MODES and old != perf:
             _ok(["powerprofilesctl", "set", old])
     secs = round(time.monotonic() - t0)
+    if proc:     # closed by you is code 0, however short; a terminal that fetches the emulator too
+        retro.played(g["rel"], time.monotonic() - noted)
+        LAST.update({"id": gid, "secs": secs, "failed": proc.returncode != 0})
+        return
     LAST.update({"id": gid, "secs": secs, "failed": seen is None or secs < 20})
 
 
@@ -605,6 +688,9 @@ def busy_watch(what, before, mine):
             new = (w.get("app_id"), w.get("title")) not in before
             # Lutris or Steam may be open already: then it only comes to the front
             if window_kind(w) == want and (new or want != "other" and w.get("state") == "on screen"):
+                done = True
+            # another game in RetroArch: its window may look the same as the one before
+            if what == "game" and "retroarch" in str(w.get("app_id") or "").lower() and now - mine > 8:
                 done = True
         if what == "game":
             if game_running() or running_games():
@@ -1404,18 +1490,20 @@ class Handler(BaseHTTPRequestHandler):
                                     "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(), "debug": (CONF / "arcade-debug").exists(),
                                     "autostart": get_setting("autostart"), "shown": get_setting("shown"),
                                     "buttons": get_setting("buttons"),
+                                    "retro": [[k, v[0]] for k, v in retro.SYSTEMS.items()] if retro else None,
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
                                     "package": package_version(), **look()})
         if path == "/api/running":   # every 10 s: the games that run, and the mode (Select+X can change it)
             last = dict(LAST)
             LAST.clear()
-            return self.reply(200, {"running": running_games(), "mode": glyph_mode(), "last": last or None})
+            return self.reply(200, {"running": running_games(), "mode": glyph_mode(), "last": last or None,
+                                    "covers": retro.NEW["n"] if retro else 0})
         if path == "/api/busy":
             return self.reply(200, busy_state())
         if path == "/api/progress":
             return self.reply(200, progress())
         if path == "/api/log":
-            m = re.search(r"(?:^|&)id=(\d+)", qs)
+            m = re.search(r"(?:^|&)id=(-?\d+)", qs)
             return self.reply(200, {"log": game_log(int(m.group(1))) if m else ""})
         if path == "/api/versions":
             if not GAMES:
@@ -1464,7 +1552,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 with _busy:
                     BUSY.clear()
-            else:
+            elif gid not in RETRO:       # glyph-retro does this itself
                 threading.Thread(target=watch_game, daemon=True).start()
             return self.reply(200, {"ok": ok})
         if path == "/api/install":

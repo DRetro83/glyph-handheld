@@ -273,6 +273,8 @@ body.shelf .search{max-width:240px;height:28px}
 .ctab{flex:none;padding:4px 10px;background:none;border:1px solid transparent;color:var(--label);cursor:pointer;
   font-weight:600;font-size:calc(13px * var(--fs));letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
 .ctab.on{background:var(--tan);color:var(--tink);box-shadow:3px 3px 0 var(--lo)}
+.ctab.where{color:var(--amber);font-weight:700;cursor:default}
+.ctab.crumb{border-color:var(--hi)}.ctab.crumb b{color:var(--amber)}
 .ctab.r1{cursor:default;padding:0 2px}
 .ctab.r1 b{display:inline-grid;place-items:center;height:22px;padding:0 5px;background:var(--lo);border:1px solid var(--hi);color:var(--text);font-size:calc(12px * var(--fs))}
 #shelf{position:relative;min-height:0;overflow:hidden;touch-action:none}
@@ -293,6 +295,16 @@ body.shelf #app{touch-action:none}
   background:rgba(26,23,20,.88);border-top:1px solid var(--hi);color:var(--text);font-weight:600;font-size:calc(13px * var(--fs));line-height:1.2;
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding-top:8px}
 .g.pic .gn,.g.pic .gl{display:none}
+/* the systems (Recent, Steam, Lutris, RetroArch) and the consoles: a picture, the name and how many games */
+.g .gl{background:var(--hue,var(--tan))}
+.g .gl svg{width:56%;fill:none;stroke:var(--tink);stroke-width:1.5}
+.g.sys .gn{font-size:calc(19px * var(--fs));display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:0 12px}
+.g.sys .gn span{font-weight:400;font-size:calc(14px * var(--fs));color:var(--label)}
+/* boxes of old games have all shapes: the whole box, not a part of it */
+.g.old img,.zbig.old img{object-fit:contain;background:color-mix(in srgb,var(--hue,var(--tan)) 30%,var(--lo))}
+body.home #shelf::before{display:none}
+#shelf.in{animation:sysin .2s ease-out}#shelf.out{animation:sysout .2s ease-out}
+@keyframes sysin{from{transform:scale(.95);opacity:.2}}@keyframes sysout{from{transform:scale(1.04);opacity:.2}}
 .g small{position:absolute;top:7px;right:7px;padding:2px 6px;background:var(--tan);color:var(--tink);font-weight:600;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
 .g .run{position:absolute;top:7px;left:7px;padding:2px 6px;background:var(--amber);color:var(--tink);font-style:normal;font-weight:600;font-size:calc(10px * var(--fs));letter-spacing:.08em;text-transform:uppercase}
 .g.notin img,.g.notin .gl{filter:grayscale(1) brightness(.7)}
@@ -618,6 +630,8 @@ const DEMO_GAMES = [
   ["Theme Hospital","dosbox","DOS",1997,8,60],["Dead Cells","linux","Linux",2018,17,5]
 ].map((g,i)=>({id:i+1,slug:"",name:g[0],runner:g[1],platform:g[2],year:g[3],playtime:g[4],service:[1,3,7].includes(i+1)?"gog":"",
   lastplayed:g[5]?Math.round(Date.now()/1000-g[5]*86400):0}));
+[["Cloud Rider","snes","Super Nintendo"],["Moon Garden","snes","Super Nintendo"],["Tiny Tank","gb","Game Boy"],["Lost Relic","psx","PlayStation"]]
+  .forEach((g,i)=>DEMO_GAMES.push({id:-9-i,slug:"",name:g[0],runner:"retro",system:g[1],platform:g[2],year:"",playtime:i,service:"",lastplayed:0}));
 
 /* ---------- state ---------- */
 let gameButtons = "nintendo";
@@ -664,7 +678,7 @@ async function translate() {
   document.title = "Arcade";
 }
 const STRINGS = ["Update the game (New), else install a game","A new version of the handheld package.","Battery low","%d% left. Plug in the charger or save your game.","Console","Search (keyboard)","Installed only","On","Off","Not installed","Lutris opens to install %s",
-  "Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one.","Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
+  "Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one.","Open / play","Back to the systems","Clear","Tab before / after","Info / options","BUTTONS","Buttons","In Arcade","Always","During a game","Search","Large cover: info / options","Install a game","Next category",
   "Previous / next letter","Quick menu","Power (the small tab)","To the desktop and back","To Arcade, the game keeps running","Close the game","Mouse on / off",
   "Games","Open Lutris","Steam","View","Sort","Reload","Test buttons","played","Not played yet","Menu","Large cover","Options","Options for this game","Info","INFO","OPTIONS","Play","Power mode for this game","Open in Lutris","settings",
   "View log","Add to favourites","Remove from favourites","Automatic","Could not save","This one is a favourite in Lutris itself",
@@ -677,7 +691,7 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Power mode","Saver","Balanced","Performance","Update","Update handheld","Power","open","on","off","charging","not connected",
   "No battery","Cool and quiet; on the charger it may still speed up.","Speeds up by itself when a game needs it.",
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
-  "game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen","Buttons","Buttons in games","Automatic: as in the quick menu.",
+  "Systems","Open","No old games yet.","Put them on the handheld in the folder of their console:","game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen","Buttons","Buttons in games","Automatic: as in the quick menu.",
   "Nintendo: the A of the game is the button marked A. Xbox: by place, the A of the game is the lowest button.",
   "The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
@@ -700,15 +714,16 @@ async function load(keepId) {
     applyMode(info.mode);
     PKG = info.package || "";
     ALL_GAMES = info.games; shownAll = info.shown === "all"; gameButtons = info.buttons === "xbox" ? "xbox" : "nintendo";
-    games = ALL_GAMES.filter(shownGame);
+    CONSOLES = info.retro || null;
     lutris = info.lutris; demo = false; OWN = info.own || {};
     if (info.debug) startDebug();
     viewMode = VIEW_ROWS.some(r => r[0] === info.look) ? info.look : "shelf";
     sortMode = SORT_ROWS.some(r => r[0] === info.sort) ? info.sort : "name";
     autoMode = AUTO_ROWS.some(r => r[0] === info.autostart) ? info.autostart : "off";
     picKind = info.picture === "cover" ? "cover" : "banner";
+    setPool(ALL_GAMES.filter(shownGame));
   } catch (e) {
-    games = DEMO_GAMES; demo = true;
+    demo = true; CONSOLES = [["snes","Super Nintendo"],["gb","Game Boy"],["psx","PlayStation"]]; ALL_GAMES = DEMO_GAMES; setPool(DEMO_GAMES);
   }
   await translate();
   buildCats();
@@ -721,8 +736,64 @@ async function load(keepId) {
   if (!demo && !window._told) { window._told = true; setTimeout(() => api("ready", {}).catch(() => {}), 300); }
 }
 
+/* ---------- the systems (Covers): first Recent, Steam, Lutris or RetroArch, then its games; for RetroArch
+   first the console. path: [] the systems, ["retro"] the consoles, ["retro", "snes"] its games ---------- */
+let path = [], pool = [], CONSOLES = null;   // pool: every game that shows; games: those of this screen; CONSOLES: [[folder, name]]
+const memo = {};                             // the chosen one per screen
+const ART = {
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l4 2.5"/>',
+  store:'<path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4 15v5h16v-5"/>',
+  pc:'<path d="M3 4h18v12H3zM3 8h18M12 16v4M9 20h6"/>',
+  stick:'<circle cx="12" cy="5.5" r="3"/><path d="M12 8.5V16M4 16h16v4.5H4zM17 13.5V16"/>',
+  cart:'<path d="M4 8h3V4h10v4h3v12H4zM8.5 7.5h7v6h-7zM8 17h8"/>',
+  pad:'<path d="M2.5 7h19v10h-19zM7 9.8v4.4M4.8 12h4.4"/><circle cx="14.8" cy="13" r="1.1"/><circle cx="18.2" cy="13" r="1.1"/>',
+  hand:'<path d="M6 2.5h12v19H6zM8.5 5h7v6h-7zM9.8 14v4M7.8 16h4"/><circle cx="15" cy="16" r="1.1"/>',
+  wide:'<rect x="2" y="7" width="20" height="10" rx="4"/><path d="M8 9h8v6H8zM5 10.7v2.6M3.7 12h2.6"/><circle cx="19" cy="12" r="1"/>',
+  disc:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.4"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5"/>'};
+const SYS_ART = {recent:"clock", steam:"store", lutris:"pc", retro:"stick", nes:"pad", gb:"hand", gbc:"hand", gba:"wide", psx:"disc", psp:"wide"};
+const HUE = {recent:"var(--tanhi)", steam:"#5f7f96", lutris:"#c08a3e", retro:"var(--rose)", nes:"#b8605a", snes:"#8a7aa8", gb:"#8c9e3a",
+  gbc:"#a08a3a", gba:"#6a6fa8", megadrive:"#4f86a0", psx:"#8f8a80", n64:"#4f8f6a", psp:"#7d8794"};
+const sysOf = g => g.sys ? g.id : g.system || (g.service === "steam" || g.runner === "steam" ? "steam" : "lutris");
+const systems = () => viewMode === "shelf";                       // Letters and Lutris pictures stay one list
+const menuPath = () => systems() && (!path.length || (path[0] === "retro" && path.length === 1));
+const isMenu = () => menuPath() && !query;                        // searching from a menu shows games
+const SYS_NAMES = {recent:"Recent", steam:"Steam", lutris:"Lutris", retro:"RetroArch"};
+const consoleName = id => ((CONSOLES || []).find(c => c[0] === id) || [id, id])[1];
+const sysName = id => SYS_NAMES[id] ? t(SYS_NAMES[id]) : consoleName(id);
+const countName = n => `${n} ${t(n === 1 ? "game" : "games")}`;
+function sysItem(id, list, n) {
+  const last = list.filter(g => g.lastplayed > 0).sort((a, b) => b.lastplayed - a.lastplayed)[0];
+  return {id, sys:true, name:sysName(id), n:n === undefined ? list.length : n, last, news:list.filter(isNewer).length, runner:"", platform:"", playtime:0, lastplayed:0};
+}
+/* the games (or systems) of this screen */
+function scope() {
+  if (!systems()) return pool;
+  const old = pool.filter(g => g.system);
+  if (path[0] === "recent") return pool;
+  if (path[0] === "steam" || path[0] === "lutris") return pool.filter(g => sysOf(g) === path[0]);
+  if (path[1]) return old.filter(g => g.system === path[1]);
+  if (path[0] === "retro") return (CONSOLES || []).map(([id]) => sysItem(id, old.filter(g => g.system === id))).filter(x => x.n);
+  const steam = pool.filter(g => sysOf(g) === "steam"), played = pool.filter(g => g.lastplayed > 0);
+  return [...(played.length ? [sysItem("recent", played, Math.min(played.length, 12))] : []), ...(steam.length ? [sysItem("steam", steam)] : []),
+    sysItem("lutris", pool.filter(g => sysOf(g) === "lutris")), ...(CONSOLES ? [sysItem("retro", old)] : [])];
+}
+function setPool(list) {
+  pool = list;
+  games = scope();
+  while (path.length > 1 && !games.length) { path.pop(); games = scope(); }   /* its last game is gone */
+}
+function openSys(p, back) {
+  if (view[sel] && !query) memo[path.join("/")] = view[sel].id;
+  path = p; query = ""; $("#q").value = ""; cats = []; cat = 0; zone = "grid";
+  games = scope();
+  buildCats(); applyFilter(memo[p.join("/")]); markFocus();
+  const sh = $("#shelf"); sh.classList.remove("in", "out"); void sh.offsetWidth; sh.classList.add(back ? "out" : "in");
+}
+const enterSys = () => { const g = view[sel]; if (g && g.sys) openSys([...path, g.id]); };
+const upSys = () => openSys(path.slice(0, -1), true);
+
 /* ---------- categories ---------- */
-const RUNNER_NAMES = {wine:"Wine",linux:"Linux",steam:"Steam",dosbox:"DOSBox",scummvm:"ScummVM",libretro:"RetroArch",
+const RUNNER_NAMES = {wine:"Wine",linux:"Linux",steam:"Steam",dosbox:"DOSBox",scummvm:"ScummVM",libretro:"RetroArch",retro:"RetroArch",
   mame:"MAME",dolphin:"Dolphin",pcsx2:"PCSX2",ppsspp:"PPSSPP",flatpak:"Flatpak",web:"Web",mednafen:"Mednafen"};
 const runnerName = r => RUNNER_NAMES[r] || (r ? r[0].toUpperCase() + r.slice(1) : "?");
 
@@ -743,6 +814,12 @@ function buildCats() {
   const hasCats = games.some(g => (g.categories || []).length);
   const uncat = games.filter(g => !(g.categories || []).length).length;
   cats = [];
+  if (menuPath()) { cat = 0; return renderSide(); }          /* the systems and the consoles have no tabs */
+  if (systems() && path[0] === "recent") {                   /* of every system */
+    cats = [{g:"lib", id:"recent", name:t("Recent"), n:Math.min(recent, 12)}, {g:"lib", id:"fav", name:t("Favorites"), n:fav}];
+    cat = Math.max(0, cats.findIndex(c => c.id === prevId));
+    return renderSide();
+  }
   const run = RUNNING.filter(id => games.some(g => g.id === id)).length;
   if (run) cats.push({g:"lib", id:"running", name:t("Running now"), n:run});
   if (recent) cats.push({g:"lib", id:"recent", name:t("Recent"), n:Math.min(recent, 12)});
@@ -770,8 +847,8 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
 /* the menu: rows you move through with the D-pad. Rows on one line (the two tiles,
    the buttons) are also reached with left and right. A heading folds its block in or out. */
 const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
-const BTN_GROUPS = [["In Arcade", [["A","Play"],["B","Back"],["Y","Large cover"],["SELECT+Y","Search (keyboard)"],["START","Options for this game"],
-    ["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Update the game (New), else install a game"],["L2 · R2","Previous / next letter"]]],
+const BTN_GROUPS = [["In Arcade", [["A","Open / play"],["Y","Large cover"],["SELECT+Y","Search (keyboard)"],["START","Options for this game"],
+    ["B","Back to the systems"],["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Update the game (New), else install a game"],["L2 · R2","Previous / next letter"]]],
   ["Always", [["SELECT+A","Quick menu"],["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
   ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
 function renderButtons() {
@@ -847,7 +924,7 @@ function setShown(all) {
   shownAll = all;
   if (!demo) api("setting", {name:"shown", value: all ? "all" : "installed"}).catch(() => {});
   const keep = view[sel] && view[sel].id;
-  games = (demo ? games : ALL_GAMES).filter(g => shownAll || g.installed !== false);
+  setPool(ALL_GAMES.filter(g => shownAll || g.installed !== false));
   buildCats(); applyFilter(keep);
 }
 function setCat(i) {
@@ -862,6 +939,7 @@ async function setView(v) {
   if (v === viewMode) return;
   const keep = view[sel] && view[sel].id;
   viewMode = v;
+  path = []; games = scope(); cats = []; buildCats();
   renderSide();
   applyFilter(keep);
   toast(t("View") + ": " + t(VIEW_ROWS.find(x => x[0] === v)[1]));
@@ -898,7 +976,15 @@ const SORTS = {
 function applyFilter(keepId) {
   const c = cats[cat] || {id:"all"};
   let list = games.slice();
-  if (c.id === "recent") list = list.filter(g => g.lastplayed > 0).sort((a, b) => b.lastplayed - a.lastplayed).slice(0, 12);
+  if (menuPath()) {        /* from the systems: search in everything; from the consoles: in all old games */
+    view = query ? pool.filter(g => (!path.length || g.system) && g.name.toLowerCase().includes(query)).sort(byName) : list;
+    const at = keepId != null ? view.findIndex(g => g.id === keepId) : -1;
+    sel = at >= 0 ? at : 0;
+    $("#count").textContent = countName(query ? view.length : path.length ? pool.filter(g => g.system).length : pool.length);
+    return renderGrid();
+  }
+  if (c.id === "recent") list = list.filter(g => g.lastplayed > 0).sort((a, b) => b.lastplayed - a.lastplayed).slice(0, 12)
+    .sort((a, b) => RUNNING.includes(b.id) - RUNNING.includes(a.id));   /* what runs now first */
   else if (c.id === "running") list = list.filter(g => RUNNING.includes(g.id));
   else if (c.id === "fav") list = list.filter(isFav);
   else if (c.id === "uncat") list = list.filter(g => !(g.categories || []).length);
@@ -968,7 +1054,7 @@ function renderGrid() {
 
 function select(i, instant) {
   if (!view.length) return;
-  if (viewMode === "shelf") { sel = (i + view.length) % view.length; drawShelf(); showDetail(view[sel]); return; }
+  if (viewMode === "shelf") { sel = isMenu() && !path.length ? Math.max(0, Math.min(view.length - 1, i)) : (i + view.length) % view.length; drawShelf(); showDetail(view[sel]); return; }
   sel = Math.max(0, Math.min(view.length - 1, i));
   document.querySelectorAll(".tile.cur").forEach(e => e.classList.remove("cur"));
   const el = $("#grid").children[sel];
@@ -987,7 +1073,14 @@ function showDetail(g) {
   const v = vOf(g);
   $("#dupdate").hidden = !isNewer(g);
   $("#dfolder").hidden = !g || !(g.folder || demo);
-  $("#dtags").innerHTML = (g ? [...new Map([g.service !== undefined ? srcName(srcOf(g)) : "", runnerName(g.runner), g.platform, g.year].filter(Boolean).map(x => [String(x).toLowerCase(), x])).values()].map(x => `<span class="tag">${esc(x)}</span>`).join("") : "") +
+  document.querySelectorAll('.hint[data-k="A"] span').forEach(e => { e.textContent = t(g && g.sys ? "Open" : "Play game"); });
+  if (g && g.sys) {
+    const run = g.id === "recent" && pool.find(x => RUNNING.includes(x.id));
+    $("#dtags").innerHTML = [countName(g.n), run ? t("Running now") + ": " + run.name : g.last ? t("Last played") + ": " + g.last.name : ""].filter(Boolean)
+      .map(x => `<span class="tag">${esc(x)}</span>`).join("") + (g.news && g.id !== "recent" ? `<span class="tag new">${esc(t("Update ready"))}: ${g.news}</span>` : "");
+    return;
+  }
+  $("#dtags").innerHTML = (g ? [...new Map([g.service !== undefined && !g.system ? srcName(srcOf(g)) : "", runnerName(g.runner), g.platform, g.year].filter(Boolean).map(x => [String(x).toLowerCase(), x])).values()].map(x => `<span class="tag">${esc(x)}</span>`).join("") : "") +
     (v && v.version ? `<span class="tag">${esc(t("Version"))} ${esc(v.version)}</span>` : "") +
     (isNewer(g) ? `<span class="tag new">${esc(v.kind === "steam" ? t("Update ready") : t("New") + ": " + v.latest)}</span>` : "") +
     (g && RUNNING.includes(g.id) ? `<span class="tag run">▶ ${esc(t("Running now"))}</span>` : "") +
@@ -1024,7 +1117,8 @@ const TAB_GROUPS = ["lib", "run"];
 /* the tabs at the top: Library, your categories, sources and runners; a name only once (Linux is a runner and a platform) */
 function tabCats() {
   const seen = new Set();
-  return cats.map((c, i) => [c, i]).filter(([c, i]) => (["lib", "cat", "src", "run"].includes(c.g) && (c.n > 0 || c.g === "lib") || i === cat)
+  /* a source or runner that every game here has says nothing (Steam within Steam) */
+  return cats.map((c, i) => [c, i]).filter(([c, i]) => (i === cat || !["src", "run"].includes(c.g) || c.n < games.length) && (["lib", "cat", "src", "run"].includes(c.g) && (c.n > 0 || c.g === "lib") || i === cat)
     && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase())).map(([, i]) => i);
 }
 /* L1 / R1 in Covers: the tab before / after, round */
@@ -1035,7 +1129,10 @@ function stepTab(d) {
 }
 function renderTabs() {
   const list = tabCats().map(i => [cats[i], i]);
-  $("#ctabs").innerHTML = `<span class="ctab r1"><b>L1</b></span>` + list.map(([c, i]) => `<button class="ctab${i === cat ? " on" : ""}" data-cat="${i}">${esc(c.name)}</button>`).join("") +
+  const up = path.length || query ? `<button class="ctab crumb" data-up><b>B</b> ${esc(query ? t("Clear") : path.length > 1 ? sysName(path[0]) : t("Systems"))}</button>` : "";
+  const here = `<span class="ctab where">${esc(query ? t("Search") + ": " + query : path.length ? sysName(path[path.length - 1]) : t("Systems"))}</span>`;
+  if (!list.length) { $("#ctabs").innerHTML = up + here; $("#ctabs").scrollLeft = 0; return; }
+  $("#ctabs").innerHTML = up + here + `<span class="ctab r1"><b>L1</b></span>` + list.map(([c, i]) => `<button class="ctab${i === cat ? " on" : ""}" data-cat="${i}">${esc(c.name)}</button>`).join("") +
     `<span class="ctab r1"><b>R1</b></span>`;
   /* the chosen tab into view, by moving only the row of tabs (scrollIntoView also moved the whole page) */
   const on = $("#ctabs .on"), row = $("#ctabs");
@@ -1055,10 +1152,13 @@ function coverColor(g, img) {   /* the colour of the cover, for the glow behind 
 }
 function renderShelf() {
   renderTabs(); unshift();
+  document.body.classList.toggle("home", isMenu() && !path.length);
   const sh = $("#shelf");
   sh.querySelectorAll(".g,.empty").forEach(e => e.remove());
   if (!view.length) {
-    sh.insertAdjacentHTML("beforeend", !lutris
+    sh.insertAdjacentHTML("beforeend", path[0] === "retro" && !query
+      ? `<div class="empty"><b>${esc(t("No old games yet."))}</b>${esc(t("Put them on the handheld in the folder of their console:"))}<br><code>Games/roms/snes</code> · <code>Games/roms/psx</code> · …</div>`
+      : query ? `<div class="empty"><b>${esc(t("No games here."))}</b></div>` : !lutris
       ? `<div class="empty"><b>${esc(t("Lutris is not installed."))}</b>${esc(t("Install it in Software (Games), or in a terminal:"))}<br><code>sudo apt install lutris</code></div>`
       : `<div class="empty"><b>${esc(t("No games here."))}</b>${esc(t("Press X to install one, or open Lutris."))}</div>`);
     $("#glow").style.backgroundColor = "transparent";
@@ -1067,9 +1167,11 @@ function renderShelf() {
     return;
   }
   $("#detail").style.visibility = "";
-  sh.insertAdjacentHTML("beforeend", view.map((g, i) =>
-    `<div class="g${g.installed === false ? " notin" : ""}" data-i="${i}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
-    `<small>${esc(srcShort(g) || runnerName(g.runner))}</small>` +
+  sh.insertAdjacentHTML("beforeend", view.map((g, i) => g.sys
+    ? `<div class="g sys" data-i="${i}" style="--hue:${HUE[g.id] || "var(--tan)"}"><span class="gl"><svg viewBox="0 0 24 24" aria-hidden="true">${ART[SYS_ART[g.id] || "cart"]}</svg></span>` +
+      `<span class="gn">${esc(g.name)}<span>${esc(g.id === "recent" ? t("Last played").toLowerCase() : countName(g.n))}</span></span>${g.news && g.id !== "recent" ? '<i class="upd"></i>' : ""}</div>`
+    : `<div class="g${g.installed === false ? " notin" : ""}${g.system ? " old" : ""}" data-i="${i}" style="--hue:${HUE[sysOf(g)] || "var(--tan)"}"><span class="gl">${esc(initial(g.name))}</span><span class="gn">${esc(g.name)}</span>` +
+    `<small>${esc(g.system ? g.platform : srcShort(g) || runnerName(g.runner))}</small>` +
     (RUNNING.includes(g.id) ? `<em class="run">${esc(t("Running"))}</em>` : "") +
     (g.installed === false ? `<em class="ni">${esc(t("Not installed"))}</em>` : "") + (isNewer(g) ? `<i class="upd"></i>` : "") + (isFav(g) ? `<b class="fav">★</b>` : "") + `</div>`).join(""));
   drawProgress();
@@ -1081,7 +1183,8 @@ function sizeShelf() {
   /* on a monitor (docked): smaller for its height, so more covers stand next to each other */
   const wide = innerWidth > 1500;
   document.body.classList.toggle("docked", wide); $("#tmon").hidden = !wide;
-  const ch = Math.max(120, Math.round(wide ? Math.min(H * .74, innerWidth * .22) : H * .74)), cw = Math.round(ch * .75);
+  let ch = Math.max(120, Math.round(wide ? Math.min(H * .74, innerWidth * .22) : H * .74)), cw = Math.round(ch * .75);
+  if (isMenu() && !path.length) { cw = Math.round(Math.min(cw, (sh.clientWidth - 150) / 4 / 1.2)); ch = Math.round(cw * 4 / 3); }   /* the systems stand next to each other between the tabs */
   sh.style.setProperty("--ch", ch + "px"); sh.style.setProperty("--cw", cw + "px");
   sh.style.setProperty("--ctop", Math.round((H - ch) / 2 + 8) + "px");
 }
@@ -1107,6 +1210,13 @@ function drawShelf() {
   const sh = $("#shelf"), els = sh.querySelectorAll(".g"), n = els.length;
   if (!n) return;
   const cw = parseFloat(sh.style.getPropertyValue("--cw")) || 170, step = cw * 1.15;
+  if (isMenu() && !path.length) {    /* the systems stand still; the choice moves */
+    els.forEach((e, i) => { const on = i === sel;
+      e.style.transform = `translateX(${(i - (n - 1) / 2) * cw * 1.2}px) scale(${on ? 1.08 : .96})`;
+      e.style.opacity = 1; e.style.visibility = ""; e.style.zIndex = on ? 10 : 5; e.style.filter = on ? "none" : "brightness(.78)"; e.classList.toggle("sel", on); });
+    $("#glow").style.backgroundColor = HUE[view[sel].id] || "var(--tan)";
+    return;
+  }
   const far = Math.max(2, Math.min(6, Math.ceil(sh.clientWidth / 2 / step)));
   els.forEach((e, i) => {
     let d = ((i - sel) % n + n) % n; if (d > n / 2) d -= n;
@@ -1128,10 +1238,11 @@ function drawShelf() {
     }
   });
   const g = view[sel];
-  $("#glow").style.backgroundColor = (g && COLORS[g.id]) || "var(--tan)";
+  $("#glow").style.backgroundColor = (g && COLORS[g.id]) || (g && HUE[sysOf(g)]) || "var(--tan)";
 }
 addEventListener("resize", () => { if (viewMode === "shelf") { sizeShelf(); drawShelf(); } });
 $("#ctabs").addEventListener("click", e => {
+  if (e.target.closest("[data-up]") && !padBlocks()) { zone = "grid"; act("B"); return; }
   const b = e.target.closest("[data-cat]"); if (!b || padBlocks()) return;
   zone = "grid"; setCat(+b.dataset.cat);
 });
@@ -1152,6 +1263,7 @@ const shEnd = e => {
   swipedAt = performance.now();
   const cw = parseFloat($("#shelf").style.getPropertyValue("--cw")) || 170;
   zone = "grid"; markFocus();
+  if (isMenu() && !path.length) return select(sel + Math.sign(d));   /* these do not move: the choice goes with the finger */
   select(sel - Math.sign(d) * Math.max(1, Math.round(Math.abs(d) / (cw * 1.15))));
   setTimeout(() => { if (viewMode === "shelf" && view[sel]) showDetail(view[sel]); }, 380);
 };
@@ -1176,7 +1288,7 @@ function showJump(text, small) {
   clearTimeout(jumpT); jumpT = setTimeout(() => e.classList.remove("show"), 650);
 }
 function jump(dir) {
-  if (!view.length) return;
+  if (!view.length || isMenu()) return;
   zone = "grid";
   const byLetter = sortMode === "name" && (cats[cat] || {}).id !== "recent";
   let i = sel;
@@ -1267,16 +1379,19 @@ async function loadProgress() {
     const keep = view[sel] && view[sel].id;
     /* one is ready: Lutris' list again; one began: its cover comes, also with "Installed only" on */
     if (was && was.split(",").some(k => !progKey(l).split(",").includes(k))) return load(keep);
-    games = ALL_GAMES.filter(shownGame); buildCats(); applyFilter(keep);
+    setPool(ALL_GAMES.filter(shownGame)); buildCats(); applyFilter(keep);
   }
   drawProgress();
 }
 setInterval(loadProgress, 3000);
 
+let coversSeen = null;
 async function loadRunning() {
   if (demo || document.hidden) return;
   let r = [];
-  try { const res = await api("running"); r = res.running || []; applyMode(res.mode); if (res.last && res.last.failed) showFail(res.last); } catch (e) { return; }
+  try { const res = await api("running"); r = res.running || []; applyMode(res.mode); if (res.last && res.last.failed) showFail(res.last);
+    if (coversSeen !== null && res.covers !== coversSeen) { coversSeen = res.covers; RUNNING = r; return load(view[sel] && view[sel].id); }   /* pictures of old games came in */
+    coversSeen = res.covers; } catch (e) { return; }
   if (JSON.stringify(r) === JSON.stringify(RUNNING)) return;
   RUNNING = r;
   const keep = view[sel] && view[sel].id;
@@ -1341,6 +1456,7 @@ $("#dfolder").addEventListener("click", e => { e.stopPropagation(); if (!padBloc
 async function launch() {
   const g = view[sel];
   if (!g) return;
+  if (g.sys) return enterSys();
   if (g.installed === false) {   /* not installed: Lutris' own install window for it */
     if (demo) return toast(t("Demo: start glyph-games to see your own games"));
     if (!g.slug) return toast(t("Could not start"));
@@ -1431,6 +1547,8 @@ $("#vpower").addEventListener("click", e => { if (e.target === $("#vpower")) clo
 const PERFS = [null, "power-saver", "balanced", "performance"];
 const perfName = m => m ? t(MODE_NAMES[m] || m) : t("Automatic");
 function gameOpts(g) {
+  if (g.system) return [["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["log", "View log", ""],
+    ["fav", isFav(g) ? "Remove from favourites" : "Add to favourites", isFav(g) ? "★" : "☆"]];   /* an old game: not in Lutris, always full screen, buttons by place */
   const o = [["perf", "Power mode for this game", "◀ " + perfName(own(g).perf) + " ▶"], ["lutris", "Open in Lutris", t("settings")]];
   if (isNewer(g)) o.push(["upd", "Update", (vOf(g) || {}).latest || ""]);
   o.push(["pad", "Buttons", "◀ " + (own(g).buttons ? padName(own(g).buttons) : t("Automatic")) + " ▶"]);
@@ -1509,6 +1627,7 @@ $("#vopts").addEventListener("click", e => { if (e.target === $("#vopts")) close
 let zp = null, zpLast = null, zSel = 0;
 function openZoom() {
   if (modal || !view[sel]) return;
+  if (view[sel].sys) return enterSys();
   const pw = $("#hpower").getBoundingClientRect();
   if (pw.height) $("#vzoom").style.setProperty("--pw-bottom", Math.max(8, innerHeight - pw.bottom) + "px");
   modal = "zoom"; zp = null; zpLast = null; zSel = 0;
@@ -1520,6 +1639,7 @@ function renderZoom(dir) {
   const b = $("#zbig");
   if (b.dataset.s !== String(g.id)) {
     b.dataset.s = g.id;
+    b.classList.toggle("old", !!g.system); b.style.setProperty("--hue", HUE[sysOf(g)] || "var(--tan)");
     b.innerHTML = `<span class="gl">${esc(initial(g.name))}</span>`;
     if (g.pics && (g.pics.cover || g.pics.banner)) {
       const im = new Image(); im.alt = ""; im.onload = () => { b.querySelector(".gl") && b.querySelector(".gl").remove(); b.append(im); };
@@ -1532,7 +1652,7 @@ function renderZoom(dir) {
   $("#zinfo").classList.toggle("still", still); $("#zopts").classList.toggle("still", still);
   if (zp === "info") {
     const v = vOf(g);
-    const R = [["Source", g.service !== undefined ? srcName(srcOf(g)) : runnerName(g.runner)], ["Runner", runnerName(g.runner)],
+    const R = [["Source", g.system ? "RetroArch" : g.service !== undefined ? srcName(srcOf(g)) : runnerName(g.runner)], ["Runner", runnerName(g.runner)],
       ["Played", hours(g.playtime)], ["Last played", ago(g.lastplayed)], ["Year", g.year || "–"], ["Platform", g.platform || "–"],
       ["Version", v && v.version ? v.version + (v.newer && v.latest ? " → " + v.latest : "") : srcOf(g) === "steam" ? t("Steam keeps it up to date") : "–"],
       ["Update", isNewer(g) ? (v.kind === "steam" ? t("ready via Steam") : t("ready")) : t("up to date")], ["Power mode", perfName(own(g).perf)]];
@@ -1613,7 +1733,7 @@ $("#zbig").addEventListener("touchend", e => {
 /* ---------- the log ---------- */
 let logBack = null, failId = null;
 async function openLog(id) {
-  const g = games.find(x => x.id === id);
+  const g = ALL_GAMES.find(x => x.id === id);
   logBack = modal === "fail" ? null : modal;
   if (modal === "fail" || modal === "opts") document.querySelectorAll(".veil.show").forEach(e => e.classList.remove("show"));
   if (modal === "opts") logBack = null;
@@ -1637,7 +1757,7 @@ $("#vlog").addEventListener("click", e => { if (e.target === $("#vlog")) closeLo
 
 /* ---------- a game that stopped right away ---------- */
 function showFail(last) {
-  const g = games.find(x => x.id === last.id); if (!g) return;
+  const g = ALL_GAMES.find(x => x.id === last.id); if (!g) return;
   if (modal) { setTimeout(() => showFail(last), 3000); return; }
   failId = g.id; modal = "fail";
   $("#ftext").textContent = last.secs < 60 ? t("%s stopped after %d seconds.").replace("%s", g.name).replace("%d", last.secs)
@@ -1826,7 +1946,7 @@ function act(k) {
       openInstall(); break;
     case "Y": if (zone === "grid" || zone === "detail") { openZoom(); return; } break;
     case "SEARCH": openKb(); return;
-    case "OPTS": if (zone === "grid" || zone === "detail") { openOpts(); return; } break;
+    case "OPTS": if (zone === "grid" || zone === "detail") { if (!(view[sel] || {}).sys) openOpts(); return; } break;
   }
   if (zone === "detail") {   /* the buttons in the info bar: Open folder, and Update when there is a newer version */
     const db = detailButtons();
@@ -1870,7 +1990,8 @@ function act(k) {
     else if (k === "UP") {}
     else if (k === "DOWN") { if (view.length && detailButtons().length) { zone = "detail"; detailSel = detailButtons().length - 1; markFocus(); } }
     else if (k === "A") launch();
-    else if (k === "B" && query) { $("#q").value = ""; query = ""; applyFilter(); }
+    else if (k === "B" && query) { $("#q").value = ""; query = ""; applyFilter(memo[path.join("/")]); }
+    else if (k === "B" && path.length) upSys();
     return;
   }
   switch (k) {

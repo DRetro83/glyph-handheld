@@ -29,6 +29,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -36,6 +37,9 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "lib/glyph-handheld"), "/usr/lib/glyph-handheld"]
+from glyph_retro import SYSTEMS  # noqa: E402  (folder -> console, core, file names)
 
 HOME = Path.home()
 CFG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
@@ -47,20 +51,9 @@ RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PAUSE = RUN / "glyph-padmouse.pause"
 URL = os.environ.get("GLYPH_RETRO_URL") or \
     f"https://buildbot.libretro.com/nightly/linux/{platform.machine()}/latest"
+ASSETS = os.environ.get("GLYPH_RETRO_ASSETS") or "https://buildbot.libretro.com/assets/system"
 UA = "glyph-retro (Glyph handheld)"
 MONTH = 30 * 86400
-
-# folder -> (console, core, file names)
-SYSTEMS = {
-    "nes": ("NES", "nestopia", "nes fds unf unif"),
-    "snes": ("Super Nintendo", "snes9x", "sfc smc swc fig bs st"),
-    "gb": ("Game Boy", "gambatte", "gb dmg"),
-    "gbc": ("Game Boy Color", "gambatte", "gbc"),
-    "gba": ("Game Boy Advance", "mgba", "gba"),
-    "megadrive": ("Mega Drive", "genesis_plus_gx", "md gen smd 68k bin"),
-    "psx": ("PlayStation", "pcsx_rearmed", "cue chd pbp m3u ccd iso img bin"),
-    "n64": ("Nintendo 64", "mupen64plus_next", "n64 z64 v64"),
-}
 
 
 def dutch():
@@ -126,6 +119,25 @@ def fetch(core):
         new.unlink(missing_ok=True)
 
 
+def ppsspp_files():
+    """PPSSPP's own fonts and pictures: without them menus in PSP games miss their letters."""
+    where = GAMES / "bios"
+    if (where / "PPSSPP").is_dir() or not core_file("ppsspp").is_file():
+        return
+    try:
+        rq = urllib.request.Request(ASSETS + "/PPSSPP.zip", headers={"User-Agent": UA})
+        with urllib.request.urlopen(rq, timeout=60) as r:
+            data = r.read()
+        tmp = where / "PPSSPP.new"
+        shutil.rmtree(tmp, ignore_errors=True)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            z.extractall(tmp)
+        ((tmp / "PPSSPP") if (tmp / "PPSSPP").is_dir() else tmp).rename(where / "PPSSPP")
+        shutil.rmtree(tmp, ignore_errors=True)
+    except (OSError, zipfile.BadZipFile) as e:
+        say(f" ! PSP fonts: {e}", f" ! PSP-lettertypes: {e}", err=True)
+
+
 def update():
     say(":: Emulators for RetroArch", ":: Emulators voor RetroArch")
     bad = 0
@@ -139,6 +151,7 @@ def update():
             bad += not kept
             say(f" ! {names} ({core}): {why}" + ("; the one you have stays" if kept else ""),
                 f" ! {names} ({core}): {why}" + ("; de versie die je hebt blijft" if kept else ""), err=True)
+    ppsspp_files()
     if not bad:
         say(" ✓ The emulators are ready", " ✓ De emulators zijn klaar")
     return 0 if not bad else 1 if bad == len(needed()) else 2      # 2: some, enough to begin with
@@ -326,16 +339,23 @@ def play(args):
     write_config()
     write_pads()
     hide_debian_entry()
-    pause(True)
     try:
-        return subprocess.run(cmd + ["--config", str(RA / "retroarch.cfg")]).returncode
+        pause(True)
+        ra = subprocess.Popen(cmd + ["--config", str(RA / "retroarch.cfg")])
+        signal.signal(signal.SIGTERM, lambda *_: ra.terminate())
+        while True:
+            try:
+                return ra.wait(2)
+            except subprocess.TimeoutExpired:
+                if not PAUSE.exists():       # Arcade came in front and went again: it took its own away
+                    pause(True)
     finally:
         pause(False)
 
 
 def status():
     print("RetroArch:", shutil.which("retroarch") or "-")
-    for s, (name, core, _) in SYSTEMS.items():
+    for s, (name, core, *_) in SYSTEMS.items():
         f = core_file(core)
         when = time.strftime("%Y-%m-%d", time.localtime(f.stat().st_mtime)) if f.is_file() else "-"
         try:
