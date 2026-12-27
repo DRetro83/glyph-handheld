@@ -32,18 +32,80 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "glyph-games
 TIMES = DATA / "retro.json"
 THUMBS = os.environ.get("GLYPH_THUMBS_URL") or "https://thumbnails.libretro.com"
 
-# folder -> (console, core, file names, RetroArch's name of the console); in the order Arcade shows them
+# folder -> (console, core, file names, RetroArch's names of the console); in the order Arcade shows them
 SYSTEMS = {
-    "nes": ("NES", "nestopia", "nes fds unf unif", "Nintendo - Nintendo Entertainment System"),
-    "snes": ("Super Nintendo", "snes9x", "sfc smc swc fig bs st", "Nintendo - Super Nintendo Entertainment System"),
-    "gb": ("Game Boy", "gambatte", "gb dmg", "Nintendo - Game Boy"),
-    "gbc": ("Game Boy Color", "gambatte", "gbc", "Nintendo - Game Boy Color"),
-    "gba": ("Game Boy Advance", "mgba", "gba", "Nintendo - Game Boy Advance"),
-    "megadrive": ("Mega Drive", "genesis_plus_gx", "md gen smd 68k bin", "Sega - Mega Drive - Genesis"),
-    "psx": ("PlayStation", "pcsx_rearmed", "m3u cue chd pbp ccd iso img bin", "Sony - PlayStation"),
-    "n64": ("Nintendo 64", "mupen64plus_next", "n64 z64 v64", "Nintendo - Nintendo 64"),
-    "psp": ("PSP", "ppsspp", "iso cso chd pbp", "Sony - PlayStation Portable"),
+    "nes": ("NES", "nestopia", "nes fds unf unif",
+        "Nintendo - Nintendo Entertainment System"),
+    "snes": ("Super Nintendo", "snes9x", "sfc smc swc fig bs st",
+        "Nintendo - Super Nintendo Entertainment System"),
+    "n64": ("Nintendo 64", "mupen64plus_next", "n64 z64 v64",
+        "Nintendo - Nintendo 64"),
+    "gc": ("GameCube", "dolphin", "m3u rvz iso gcm gcz ciso",
+        "Nintendo - GameCube"),
+    "wii": ("Wii", "dolphin", "rvz wbfs iso gcz ciso wad",
+        "Nintendo - Wii"),
+    "gb": ("Game Boy", "gambatte", "gb dmg",
+        "Nintendo - Game Boy"),
+    "gbc": ("Game Boy Color", "gambatte", "gbc",
+        "Nintendo - Game Boy Color"),
+    "gba": ("Game Boy Advance", "mgba", "gba",
+        "Nintendo - Game Boy Advance"),
+    "nds": ("Nintendo DS", "melondsds", "nds",
+        "Nintendo - Nintendo DS"),
+    "virtualboy": ("Virtual Boy", "mednafen_vb", "vb vboy",
+        "Nintendo - Virtual Boy"),
+    "mastersystem": ("Master System", "genesis_plus_gx", "sms",
+        "Sega - Master System - Mark III"),
+    "gamegear": ("Game Gear", "genesis_plus_gx", "gg",
+        "Sega - Game Gear"),
+    "megadrive": ("Mega Drive", "genesis_plus_gx", "md gen smd 68k bin",
+        "Sega - Mega Drive - Genesis"),
+    "megacd": ("Mega CD", "genesis_plus_gx", "m3u cue chd iso",
+        "Sega - Mega-CD - Sega CD"),
+    "sega32x": ("Sega 32X", "picodrive", "32x",
+        "Sega - 32X"),
+    "saturn": ("Saturn", "mednafen_saturn", "m3u cue chd ccd",
+        "Sega - Saturn"),
+    "dreamcast": ("Dreamcast", "flycast", "m3u gdi chd cdi cue",
+        "Sega - Dreamcast"),
+    "psx": ("PlayStation", "pcsx_rearmed", "m3u cue chd pbp ccd iso img bin",
+        "Sony - PlayStation"),
+    "psp": ("PSP", "ppsspp", "iso cso chd pbp",
+        "Sony - PlayStation Portable"),
+    "arcade": ("Arcade", "fbneo", "zip 7z",
+        "FBNeo - Arcade Games"),
+    "neogeo": ("Neo Geo", "fbneo", "zip 7z",
+        "FBNeo - Arcade Games|SNK - Neo Geo"),
+    "ngp": ("Neo Geo Pocket", "mednafen_ngp", "ngp ngc ngpc npc",
+        "SNK - Neo Geo Pocket Color|SNK - Neo Geo Pocket"),
+    "pcengine": ("PC Engine", "mednafen_pce_fast", "m3u pce cue chd ccd",
+        "NEC - PC Engine - TurboGrafx 16|NEC - PC Engine CD - TurboGrafx-CD"),
+    "wonderswan": ("WonderSwan", "mednafen_wswan", "ws wsc pc2",
+        "Bandai - WonderSwan|Bandai - WonderSwan Color"),
+    "atari2600": ("Atari 2600", "stella", "a26 bin",
+        "Atari - 2600"),
+    "atari7800": ("Atari 7800", "prosystem", "a78 bin",
+        "Atari - 7800"),
+    "atarilynx": ("Atari Lynx", "handy", "lnx",
+        "Atari - Lynx"),
+    "3do": ("3DO", "opera", "iso cue chd",
+        "The 3DO Company - 3DO"),
+    "dos": ("DOS", "dosbox_pure", "dosz zip",
+        "DOS"),
+    "c64": ("Commodore 64", "vice_x64", "m3u d64 t64 g64 d81 prg crt tap",
+        "Commodore - 64"),
+    "amiga": ("Amiga", "puae", "m3u adf adz dms ipf hdf hdz lha cue chd",
+        "Commodore - Amiga"),
+    "msx": ("MSX", "bluemsx", "m3u rom mx1 mx2 dsk cas",
+        "Microsoft - MSX|Microsoft - MSX2"),
 }
+# these emulators are always there; the others come with the first game for them
+BASE = ("nestopia", "snes9x", "gambatte", "mgba", "genesis_plus_gx", "pcsx_rearmed", "mupen64plus_next", "ppsspp")
+# a console that does nothing without a file of the real one, in ~/Games/bios: any of these will do
+BIOS = {"megacd": ("bios_CD_E.bin", "bios_CD_U.bin", "bios_CD_J.bin"),
+        "saturn": ("mpr-17933.bin", "sega_101.bin"),
+        "3do": ("panafz1.bin", "panafz10.bin", "panafz10-norsa.bin", "panafz10e-anvil.bin", "goldstar.bin", "sanyotry.bin"),
+        "neogeo": ("neogeo.zip", "fbneo/neogeo.zip")}
 PACKED = ("zip", "7z")
 PICS = ("png", "jpg", "jpeg", "webp")
 TAGS = re.compile(r"\s*[(\[][^()\[\]]*[)\]]")
@@ -51,7 +113,7 @@ TAGS = re.compile(r"\s*[(\[][^()\[\]]*[)\]]")
 
 # ---------- your games ----------
 def in_sheet(f):
-    """The files a .cue, .m3u or .ccd stands for: they are not games of their own."""
+    """The files a .cue, .gdi, .m3u or .ccd stands for: they are not games of their own."""
     low = f.suffix.lower()
     if low == ".ccd":
         return {f.with_suffix(s).name.lower() for s in (".img", ".bin", ".sub")}
@@ -61,6 +123,8 @@ def in_sheet(f):
         return set()
     if low == ".cue":
         names = [a or b for a, b in re.findall(r'^\s*FILE\s+(?:"([^"]+)"|(\S+))', text, re.M | re.I)]
+    elif low == ".gdi":
+        names = [a or b for a, b in re.findall(r'^\s*\d+\s+\d+\s+\d+\s+\d+\s+(?:"([^"]+)"|(\S+))', text, re.M)]
     else:
         names = [x.strip() for x in text.splitlines() if x.strip() and not x.startswith("#")]
     return {re.split(r"[\\/]", n)[-1].lower() for n in names}
@@ -84,8 +148,9 @@ def number(rel):
 def library():
     """[{"id", "system", "name", "file", "rel"}] of what is in the folders now."""
     out = []
-    for s, (_, _, exts, _) in SYSTEMS.items():
+    for s, (_, core, exts, _) in SYSTEMS.items():
         exts, found, hidden = exts.split(), [], set()
+        sets = arcade_names() if core == "fbneo" else {}
         for d, dirs, files in os.walk(ROMS / s, followlinks=True):
             dirs[:] = sorted(x for x in dirs if not x.startswith("."))
             here = Path(d)
@@ -93,18 +158,21 @@ def library():
                 e = n.rsplit(".", 1)[-1].lower() if "." in n else ""
                 if n.startswith(".") or e not in exts and e not in PACKED:
                     continue
+                if sets and sets.get(n.rsplit(".", 1)[0].lower()) == "":
+                    continue              # a BIOS (neogeo.zip): needed there, not a game
                 f = here / n
-                if e in ("cue", "m3u", "ccd"):
+                if e in ("cue", "m3u", "ccd", "gdi"):
                     hidden |= {(d, x) for x in in_sheet(f)}
                     if e == "m3u":        # its discs may lie in a folder below
                         hidden |= {(str(p), x) for x in in_sheet(f) for p in here.iterdir() if p.is_dir()}
                 found.append(f)
         found = [f for f in found if (str(f.parent), f.name.lower()) not in hidden]
-        names = [title(f.stem) for f in found]
-        for f, n in zip(found, names):
+        full = [sets.get(f.stem.lower()) or f.stem for f in found]
+        names = [title(x) for x in full]
+        for f, n, x in zip(found, names, full):
             rel = str(f.relative_to(ROMS))
             out.append({"id": number(rel), "system": s, "file": str(f), "rel": rel,
-                        "name": n if names.count(n) == 1 else title(f.stem, True)})
+                        "name": n if names.count(n) == 1 else title(x, True), "stem": x})
     return out
 
 
@@ -211,6 +279,7 @@ def close(wait=10):
 
 
 # ---------- covers ----------
+_sets = {}          # arcade: short name -> title
 _names = {}         # system -> {key: [full names]}
 _queue = queue.Queue()
 _asked = set()
@@ -224,17 +293,43 @@ def words(name):
     return [w for w in re.split(r"[^a-z0-9]+", s) if w and w not in ("the", "a", "an", "and")]
 
 
+def share(name):
+    for base in (Path(__file__).resolve().parents[2] / "share", Path("/usr/share")):
+        f = base / "glyph-games" / name
+        if f.is_file():
+            return f
+    return None
+
+
+def arcade_names():
+    """{"sf2": "Street Fighter II ..."}: arcade games have short file names. "" is a BIOS."""
+    if not _sets:
+        f = share("arcade.txt.xz")
+        if f:
+            with lzma.open(f, "rt", encoding="utf-8") as fh:
+                _sets.update(x.rstrip("\n").split("\t", 1) for x in fh)
+        _sets.setdefault("", "")
+    return _sets
+
+
+def bios_missing(system):
+    """The file a console still needs in ~/Games/bios, or ""."""
+    any_of = BIOS.get(system)
+    if not any_of or any((d / n).is_file() for d in (GAMES / "bios", ROMS / system) for n in any_of):
+        return ""
+    return any_of[0]
+
+
 def cover_names(system):
-    """The covers RetroArch's server has for a console (the list came with the package)."""
+    """The covers RetroArch's server has for a console (the list came with the package). A name that
+    is under the console's second name (PC Engine CD) begins with "|"."""
     if not _names:
-        for base in (Path(__file__).resolve().parents[2] / "share", Path("/usr/share")):
-            f = base / "glyph-games" / "covers.txt.xz"
-            if f.is_file():
-                with lzma.open(f, "rt", encoding="utf-8") as fh:
-                    for line in fh:
-                        s, _, n = line.rstrip("\n").partition("\t")
-                        _names.setdefault(s, {}).setdefault("".join(words(n)), []).append(n)
-                break
+        f = share("covers.txt.xz")
+        if f:
+            with lzma.open(f, "rt", encoding="utf-8") as fh:
+                for line in fh:
+                    s, _, n = line.rstrip("\n").partition("\t")
+                    _names.setdefault(s, {}).setdefault("".join(words(n)), []).append(n)
         _names.setdefault("", {})
     return _names.get(system, {})
 
@@ -246,7 +341,7 @@ def best(names, stem):
     def score(n):
         t = " ".join(TAGS.findall(n)).lower()
         has = set(re.findall(r"[a-z0-9]+", t))
-        return (n != stem, bool(re.search(r"beta|proto|demo|virtual console|switch online|promo|pirate|unl|hack|aftermarket|collection", t)),
+        return (n.lstrip("|") != stem, bool(re.search(r"beta|proto|demo|virtual console|switch online|promo|pirate|unl|hack|aftermarket|collection", t)),
                 -len(mine & has), not has & {"europe", "world"}, "usa" not in has, len(n), n)
     return min(names, key=score)
 
@@ -286,14 +381,16 @@ def cover(g):
         return pic
     if str(pic) not in _asked:
         _asked.add(str(pic))
-        _queue.put((g["system"], f.stem, pic))
+        _queue.put((g["system"], g["stem"], pic))
         if _worker.acquire(blocking=False):
             threading.Thread(target=_download, daemon=True).start()
     return None
 
 
 def _get(system, name):
-    url = f"{THUMBS}/{urllib.parse.quote(SYSTEMS[system][3])}/Named_Boxarts/{urllib.parse.quote(name)}.png"
+    dbs = SYSTEMS[system][3].split("|")
+    db, name = (dbs[1], name[1:]) if name.startswith("|") else (dbs[0], name)
+    url = f"{THUMBS}/{urllib.parse.quote(db)}/Named_Boxarts/{urllib.parse.quote(name)}.png"
     rq = urllib.request.Request(url, headers={"User-Agent": "glyph-games (Glyph handheld)"})
     with urllib.request.urlopen(rq, timeout=20) as r:
         return r.read(8_000_000)

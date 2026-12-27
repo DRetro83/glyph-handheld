@@ -45,6 +45,8 @@ processes (LUTRIS_GAME_UUID) are gone.
   POST /api/tr           {"strings": [...]}  the words in your language (glyph_lang)
   POST /api/launch       {"id": N}           lutris lutris:rungameid/N (its output in ~/.cache/glyph-games/logs/N.log;
                                              the game's own power mode, if it has one, while it runs)
+  GET  /api/art          Arcade's pictures of the systems and consoles; POST {"id", "pick"}: your own
+  GET  /api/pictures     the names of your pictures (Pictures, Downloads) to choose from
   GET  /api/switch       {"id": N} once, when Home was pressed in a RetroArch game (glyph-retro home):
                          the page shows the saved games; {"wait": true} while it still saves
   GET  /api/busy         {"what": "game"|"lutris"|"steam"|"update", "id", "secs"} while it starts, else {}
@@ -535,6 +537,72 @@ def set_game(gid, key, value):
         return True
     except OSError:
         return False
+
+
+# ---------- the pictures of the systems and the consoles ----------
+# Arcade's own are in art.json; yours (Start on a system -> Picture) are copied, small enough, into ~/.config/glyph
+ART_DIR = CONF / "arcade-art"
+PICKS = []       # the picture files last listed: the page chooses by number, never by path
+
+
+def own_art():
+    """{"steam": when it was chosen}"""
+    try:
+        return {f.stem: int(f.stat().st_mtime) for f in ART_DIR.glob("*.png")}
+    except OSError:
+        return {}
+
+
+def art_ids():
+    return {"recent", "steam", "lutris", "retro"} | set(retro.SYSTEMS if retro else ())
+
+
+def pictures():
+    """Your pictures, newest first: Pictures, Downloads (whatever their name is in your language)."""
+    dirs = [Path.home() / "Pictures", Path.home() / "Downloads"]
+    try:
+        for line in (Path.home() / ".config/user-dirs.dirs").read_text().splitlines():
+            m = re.match(r'XDG_(?:PICTURES|DOWNLOAD)_DIR="(.+)"', line)
+            if m:
+                dirs.append(Path(m.group(1).replace("$HOME", str(Path.home()))))
+    except OSError:
+        pass
+    found = {}
+    for d in {x for x in dirs if x != Path.home()}:
+        for sub in (d, *(p for p in (d.iterdir() if d.is_dir() else ()) if p.is_dir() and not p.name.startswith("."))):
+            try:
+                for f in sub.iterdir():
+                    if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif") and f.is_file():
+                        found[f.resolve()] = f.stat().st_mtime
+            except OSError:
+                pass
+    PICKS[:] = sorted(found, key=found.get, reverse=True)[:120]
+    return [f.name for f in PICKS]
+
+
+def scaled(f, w, h):
+    """The picture as PNG, the right way up, no larger than w x h."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    _, pw, ph = GdkPixbuf.Pixbuf.get_file_info(str(f))
+    p = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(f), w, h, True) if pw > w or ph > h else GdkPixbuf.Pixbuf.new_from_file(str(f))
+    p = p.apply_embedded_orientation()
+    return p.save_to_bufferv("png", [], [])[1]
+
+
+def set_art(sid, pick):
+    """pick: a number of pictures(), or None for Arcade's own again."""
+    f = ART_DIR / f"{sid}.png"
+    if pick is None:
+        f.unlink(missing_ok=True)
+        return True
+    data = scaled(PICKS[pick], 1200, 1200)
+    ART_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(f)
+    return True
 
 
 def retro_switch():
@@ -1505,6 +1573,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, f.read_bytes(), ctype)
             except OSError:
                 return self.reply(404, {"error": "no picture"})
+        m = re.fullmatch(r"/img/(own|pick)/([a-z0-9]+)", path)
+        if m:      # your own picture on a system; one of your pictures, small, to choose from
+            if f"k={self.token}" not in qs.split("&"):
+                return self.reply(403, {"error": "key"})
+            try:
+                if m.group(1) == "own" and m.group(2) in art_ids():
+                    return self.reply(200, (ART_DIR / f"{m.group(2)}.png").read_bytes(), "image/png")
+                if m.group(1) == "pick" and m.group(2).isdigit() and int(m.group(2)) < len(PICKS):
+                    return self.reply(200, scaled(PICKS[int(m.group(2))], 300, 300), "image/png")
+            except Exception:       # gone, or not a picture
+                pass
+            return self.reply(404, {"error": "no picture"})
         if self.headers.get("X-Glyph-Key") != self.token:
             return self.reply(403, {"error": "key"})
         if path == "/api/quick":
@@ -1514,7 +1594,8 @@ class Handler(BaseHTTPRequestHandler):
                                     "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(), "debug": (CONF / "arcade-debug").exists(),
                                     "autostart": get_setting("autostart"), "shown": get_setting("shown"),
                                     "buttons": get_setting("buttons"),
-                                    "retro": [[k, v[0]] for k, v in retro.SYSTEMS.items()] if retro else None,
+                                    "retro": [[k, v[0], retro.bios_missing(k)] for k, v in retro.SYSTEMS.items()] if retro else None,
+                                    "ownart": own_art(),
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
                                     "package": package_version(), **look()})
         if path == "/api/running":   # every 10 s: the games that run, and the mode (Select+X can change it)
@@ -1522,6 +1603,13 @@ class Handler(BaseHTTPRequestHandler):
             LAST.clear()
             return self.reply(200, {"running": running_games(), "mode": glyph_mode(), "last": last or None,
                                     "covers": retro.NEW["n"] if retro else 0})
+        if path == "/api/art":
+            try:
+                return self.reply(200, json.loads(next(d / "art.json" for d in PAGE_DIRS if (d / "art.json").is_file()).read_text()))
+            except (OSError, ValueError, StopIteration):
+                return self.reply(200, {})
+        if path == "/api/pictures":
+            return self.reply(200, {"names": pictures()})
         if path == "/api/switch":
             return self.reply(200, retro_switch() or {})
         if path == "/api/busy":
@@ -1605,6 +1693,15 @@ class Handler(BaseHTTPRequestHandler):
             if "nofull" in data and type(data["nofull"]) is bool:   # game-fullscreen reads it
                 return self.reply(200, {"ok": set_game(gid, "nofull", data["nofull"])})
             return self.reply(400, {"error": "what"})
+        if path == "/api/art":     # your own picture for a system: pick = its number in /api/pictures, or null
+            sid, pick = data.get("id"), data.get("pick")
+            if sid not in art_ids() or pick is not None and (type(pick) is not int or not 0 <= pick < len(PICKS)):
+                return self.reply(400, {"error": "what"})
+            try:
+                return self.reply(200, {"ok": set_art(sid, pick), "ownart": own_art()})
+            except Exception as e:          # not a picture after all
+                print("glyph-games: picture:", e, file=sys.stderr)
+                return self.reply(200, {"ok": False})
         if path == "/api/back":  # the page is in front again: the mouse may come back
             _back.set()
             return self.reply(200, {"ok": True})
