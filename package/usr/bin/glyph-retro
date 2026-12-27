@@ -3,7 +3,8 @@
 
   glyph-retro                RetroArch's own menu (Start -> RetroArch)
   glyph-retro FILE           play this game; the folder it is in says which console
-  glyph-retro update         the emulators ("cores"): missing ones, and newer ones once a month
+  glyph-retro update         the emulators ("cores") for the consoles you have games for: missing ones,
+                             and newer ones once a month
   glyph-retro home           the Home button in a game: save, close, and Arcade shows your saved games
   glyph-retro status         what there is
 
@@ -78,7 +79,8 @@ def say(en, nl, err=False):
 
 
 def needed():
-    return sorted({s[1] for s in SYSTEMS.values()})
+    """The usual ones, and those of the consoles you have games for."""
+    return sorted(set(retro.BASE) | {SYSTEMS[g["system"]][1] for g in retro.library()})
 
 
 def core_file(core):
@@ -126,23 +128,33 @@ def fetch(core):
         new.unlink(missing_ok=True)
 
 
-def ppsspp_files():
-    """PPSSPP's own fonts and pictures: without them menus in PSP games miss their letters."""
+# files of their own that some emulators miss (fonts, tables; no BIOS): core, archive, the folder that shows they are there
+EXTRA_FILES = (("ppsspp", "PPSSPP.zip", "PPSSPP"), ("dolphin", "Dolphin.zip", "dolphin-emu"), ("bluemsx", "blueMSX.zip", "Machines"))
+
+
+def extra_files(core, name, mark):
     where = GAMES / "bios"
-    if (where / "PPSSPP").is_dir() or not core_file("ppsspp").is_file():
+    if (where / mark).is_dir() or not core_file(core).is_file():
         return
+    tmp = where / (mark + ".new")
     try:
-        rq = urllib.request.Request(ASSETS + "/PPSSPP.zip", headers={"User-Agent": UA})
+        rq = urllib.request.Request(f"{ASSETS}/{name}", headers={"User-Agent": UA})
         with urllib.request.urlopen(rq, timeout=60) as r:
             data = r.read()
-        tmp = where / "PPSSPP.new"
         shutil.rmtree(tmp, ignore_errors=True)
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             z.extractall(tmp)
-        ((tmp / "PPSSPP") if (tmp / "PPSSPP").is_dir() else tmp).rename(where / "PPSSPP")
-        shutil.rmtree(tmp, ignore_errors=True)
+        found = next((p for p in [tmp / mark, *tmp.rglob(mark)] if p.is_dir()), None)
+        if found:
+            for p in list(found.parent.iterdir()):         # what lies next to it belongs to it (blueMSX: Databases)
+                if not (where / p.name).exists():
+                    p.rename(where / p.name)
+        else:
+            tmp.rename(where / mark)
     except (OSError, zipfile.BadZipFile) as e:
-        say(f" ! PSP fonts: {e}", f" ! PSP-lettertypes: {e}", err=True)
+        say(f" ! Files for {core}: {e}", f" ! Bestanden voor {core}: {e}", err=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def update():
@@ -158,7 +170,8 @@ def update():
             bad += not kept
             say(f" ! {names} ({core}): {why}" + ("; the one you have stays" if kept else ""),
                 f" ! {names} ({core}): {why}" + ("; de versie die je hebt blijft" if kept else ""), err=True)
-    ppsspp_files()
+    for core, name, mark in EXTRA_FILES:
+        extra_files(core, name, mark)
     if not bad:
         say(" ✓ The emulators are ready", " ✓ De emulators zijn klaar")
     return 0 if not bad else 1 if bad == len(needed()) else 2      # 2: some, enough to begin with
@@ -284,7 +297,7 @@ def system_of(f):
     for d in f.parents:
         if d.name.lower() in SYSTEMS:
             return d.name.lower()
-    hits = [s for s, v in SYSTEMS.items() if f.suffix.lower().lstrip(".") in v[2].split()]
+    hits = [s for s, v in SYSTEMS.items() if v[1] in retro.BASE and f.suffix.lower().lstrip(".") in v[2].split()]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -433,7 +446,9 @@ def status():
             n = sum(1 for x in (ROMS / s).rglob("*") if x.is_file())
         except OSError:
             n = 0
-        print(f"  {name:18} {core:18} {when:12} {n} in {ROMS / s}")
+        b = retro.bios_missing(s) if n else ""
+        if n or core in retro.BASE:
+            print(f"  {name:18} {core:18} {when:12} {n} in {ROMS / s}" + (f"  (bios/{b}!)" if b else ""))
     return 0
 
 
