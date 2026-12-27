@@ -70,6 +70,8 @@ SYSTEMS = {
         "Sega - Dreamcast"),
     "psx": ("PlayStation", "pcsx_rearmed", "m3u cue chd pbp ccd iso img bin",
         "Sony - PlayStation"),
+    "ps2": ("PlayStation 2", "pcsx2", "m3u iso chd cso ciso cue bin gz",
+        "Sony - PlayStation 2"),
     "psp": ("PSP", "ppsspp", "iso cso chd pbp",
         "Sony - PlayStation Portable"),
     "arcade": ("Arcade", "fbneo", "zip 7z",
@@ -101,6 +103,7 @@ SYSTEMS = {
 }
 # these emulators are always there; the others come with the first game for them
 BASE = ("nestopia", "snes9x", "gambatte", "mgba", "genesis_plus_gx", "pcsx_rearmed", "mupen64plus_next", "ppsspp")
+PS2_BIOS = "pcsx2/bios"
 # a console that does nothing without a file of the real one, in ~/Games/bios: any of these will do
 BIOS = {"megacd": ("bios_CD_E.bin", "bios_CD_U.bin", "bios_CD_J.bin"),
         "saturn": ("mpr-17933.bin", "sega_101.bin"),
@@ -314,6 +317,13 @@ def arcade_names():
 
 def bios_missing(system):
     """The file a console still needs in ~/Games/bios, or ""."""
+    if system == "ps2":          # any name will do, unpacked, 4 to 8 MB
+        try:
+            if any(4 << 20 <= f.stat().st_size <= 8 << 20 for f in (GAMES / "bios" / PS2_BIOS).iterdir()):
+                return ""
+        except OSError:
+            pass
+        return PS2_BIOS + "/*.bin"
     any_of = BIOS.get(system)
     if not any_of or any((d / n).is_file() for d in (GAMES / "bios", ROMS / system) for n in any_of):
         return ""

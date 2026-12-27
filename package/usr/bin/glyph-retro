@@ -179,7 +179,7 @@ def update():
 
 # ---------- settings ----------
 def folders():
-    for d in [ROMS / s for s in SYSTEMS] + [GAMES / "bios", GAMES / "saves", GAMES / "states", RA]:
+    for d in [ROMS / s for s in SYSTEMS] + [GAMES / "bios" / retro.PS2_BIOS, GAMES / "saves", GAMES / "states", RA]:
         d.mkdir(parents=True, exist_ok=True)
 
 
@@ -202,6 +202,8 @@ def always():
     return {"savestate_auto_save": "true", "savestate_auto_load": "true", "savestate_thumbnail_enable": "true",
             "sort_savefiles_by_content_enable": "true", "sort_savestates_by_content_enable": "true",
             "sort_savefiles_enable": "false", "sort_savestates_enable": "false",
+            # Debian's list of what emulators can do is older than the emulators: ask the emulator itself
+            "core_info_savestate_bypass": "true",
             "savestates_in_content_dir": "false", "savefiles_in_content_dir": "false",
             "libretro_directory": CORES, "joypad_autoconfig_dir": RA / "autoconfig",
             "input_autodetect_enable": "true", "rgui_browser_directory": ROMS, "system_directory": GAMES / "bios",
@@ -224,6 +226,24 @@ def write_config():
     tmp = f.with_suffix(".tmp")
     tmp.write_text("\n".join(keep) + "\n" + quoted(ours))
     tmp.replace(f)
+
+
+def core_settings():
+    """PlayStation 2 draws with Vulkan (its ARM version is made with that; the other emulators stay with
+    OpenGL). In RetroArch's own file per emulator, once; after that the file is yours. The emulator
+    goes by two names."""
+    names = [RA / "config" / n / (n + ".cfg") for n in ("LRPS2", "ParaLLEl PS2")]
+    if all(f.exists() for f in names) or not core_file("pcsx2").is_file():
+        return
+    try:
+        can = subprocess.run(["retroarch", "--features"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return
+    if re.search(r"Vulkan\s.*yes", can.stdout + can.stderr):
+        for f in names:
+            if not f.exists():
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text('video_driver = "vulkan"\n')
 
 
 def pad_config(name, vendor, product, keys, axes):
@@ -421,6 +441,7 @@ def play(args):
         return 1
     write_config()
     write_pads()
+    core_settings()
     hide_debian_entry()
     try:
         pause(True)
