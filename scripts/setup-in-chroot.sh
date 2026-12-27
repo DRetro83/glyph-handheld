@@ -110,6 +110,14 @@ for app in ${EXTRA_APPS:-}; do
   apt-get install -y $REC "$app" && echo "extra: $app installed" || echo "extra: $app not available, skipped"
 done
 
+# RetroArch's emulators for every console, so old games play without internet on a new card.
+# From RetroArch's own server, tried one by one (this runs on ARM64); one that does not come is
+# fetched on the handheld with the first game for it, so it never stops the build
+timeout 1800 runuser -u glyph -- env HOME=/home/glyph glyph-retro update --all ||
+  echo "RetroArch: not every emulator is in this image"
+runuser -u glyph -- env HOME=/home/glyph glyph-retro status || true
+du -sh /home/glyph/.config/retroarch/cores || true
+
 # Lutris, Wine with Mono and Gecko at the versions of assets.lock, from the files
 # build-image.sh downloaded; the same script brings them up to date later
 # (glyph-handheld-update). The device settings (SYSFS_AT_START, PIPEWIRE_QUANTUM)

@@ -179,3 +179,5 @@ SoC, devicetree and screen.
 
 The scripts here: GPL-3.0, like Glyph. The kernel and ROCKNIX's patches: GPL-2.0.
 Firmware files keep their own (often non-free) licences.
+RetroArch's emulators ("cores") in the image come unchanged from buildbot.libretro.com; each keeps
+its own licence (some are for non-commercial use only), the sources are at github.com/libretro.

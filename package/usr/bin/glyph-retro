@@ -4,7 +4,7 @@
   glyph-retro                RetroArch's own menu (Start -> RetroArch)
   glyph-retro FILE           play this game; the folder it is in says which console
   glyph-retro update         the emulators ("cores") for the consoles you have games for: missing ones,
-                             and newer ones once a month
+                             and newer ones once a month; with --all for every console (the image)
   glyph-retro home           the Home button in a game: save, close, and Arcade shows your saved games
   glyph-retro status         what there is
 
@@ -78,9 +78,14 @@ def say(en, nl, err=False):
     print(nl if NL else en, file=sys.stderr if err else sys.stdout, flush=True)
 
 
-def needed():
-    """The usual ones, and those of the consoles you have games for."""
-    return sorted(set(retro.BASE) | {SYSTEMS[g["system"]][1] for g in retro.library()})
+def needed(every=False):
+    """The usual ones, those of the consoles you have games for, and what is there already (the image
+    comes with all of them); every: all consoles."""
+    cores = {s[1] for s in SYSTEMS.values()}
+    if every:
+        return sorted(cores)
+    return sorted(set(retro.BASE) | {SYSTEMS[g["system"]][1] for g in retro.library()} |
+                  {c for c in cores if core_file(c).is_file()})
 
 
 def core_file(core):
@@ -157,10 +162,10 @@ def extra_files(core, name, mark):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def update():
+def update(every=False):
     say(":: Emulators for RetroArch", ":: Emulators voor RetroArch")
-    bad = 0
-    for core in needed():
+    bad, cores = 0, needed(every)
+    for core in cores:
         names = ", ".join(s[0] for s in SYSTEMS.values() if s[1] == core)
         what, why = fetch(core)
         if what == "new":
@@ -174,7 +179,7 @@ def update():
         extra_files(core, name, mark)
     if not bad:
         say(" ✓ The emulators are ready", " ✓ De emulators zijn klaar")
-    return 0 if not bad else 1 if bad == len(needed()) else 2      # 2: some, enough to begin with
+    return 0 if not bad else 1 if bad == len(cores) else 2      # 2: some, enough to begin with
 
 
 # ---------- settings ----------
@@ -479,9 +484,9 @@ def main(args):
     if args[:1] in (["-h"], ["--help"]):
         print(__doc__)
         return 0
-    if args == ["update"]:
+    if args in (["update"], ["update", "--all"]):
         folders()
-        return update()
+        return update("--all" in args)
     if args == ["home"]:
         return home()
     if args == ["status"]:
