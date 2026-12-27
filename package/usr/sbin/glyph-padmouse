@@ -78,9 +78,12 @@ def layout_state():
     except OSError:
         return False
 
+# Arcade's four controllers are two layouts: by letter, or by place
+LAYOUTS = {"rp6": "nintendo", "nintendo": "nintendo", "xbox": "xbox", "playstation": "xbox"}
+
 def layout_wanted():
     """For the game that runs now: its own choice (Arcade, options of the game), else the one for all
-    games (Arcade's quick menu: games_buttons= in glyph.conf). Standard: nintendo, A is A."""
+    games (Arcade's quick menu: games_buttons= in glyph.conf). Standard: rp6, A is A."""
     try:
         home = pwd.getpwnam("glyph").pw_dir
     except KeyError:
@@ -88,7 +91,7 @@ def layout_wanted():
     conf = os.path.join(home, ".config", "glyph")
     try:
         with open(os.path.join(conf, "arcade-games.json")) as fh:
-            own = {int(k): v["buttons"] for k, v in json.load(fh).items() if v.get("buttons") in ("nintendo", "xbox")}
+            own = {int(k): LAYOUTS[v["buttons"]] for k, v in json.load(fh).items() if v.get("buttons") in LAYOUTS}
     except (OSError, ValueError, AttributeError, TypeError):
         own = {}
     if own:
@@ -106,8 +109,8 @@ def layout_wanted():
     try:
         with open(os.path.join(conf, "glyph.conf")) as fh:
             for line in fh:
-                if line.strip() == "games_buttons=xbox":
-                    return "xbox"
+                if line.startswith("games_buttons="):
+                    return LAYOUTS.get(line.split("=", 1)[1].strip(), "nintendo")
     except OSError:
         pass
     return "nintendo"
