@@ -99,6 +99,21 @@ body.shelf #hsearch{margin:0}
 .qrow .c{white-space:nowrap}
 .qrow.on .c::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;background:var(--amber);vertical-align:-1px}
 .qhelp{padding:8px 14px 10px;border-top:1px solid var(--hov);color:var(--label);font-size:calc(12px * var(--fs))}
+/* the four controllers under "Buttons in games" */
+.pads{display:flex;gap:5px;margin:2px 0 8px}
+.pad1{flex:1 1 auto;padding:5px 2px 4px;border:1px solid var(--lo);text-align:center;cursor:pointer}
+.pad1 svg{display:block;width:62px;height:44px;margin:0 auto}
+.pad1 b,.padsee b{display:block;font-weight:400;font-size:11px;white-space:nowrap}
+.pad1.on{border-color:var(--amber);color:var(--amber)}
+.pads svg>*{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.pads svg>.d{fill:currentColor;stroke:none}
+.padsee{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:6px;text-align:center}
+.padsee svg{display:block;width:84px;height:84px}
+.padsee .to{font-size:20px}
+.padsee circle,.padsee .l *{fill:none;stroke:currentColor;stroke-width:1.5}
+.padsee .l *{stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.padsee text{fill:currentColor;font-size:14px}
+.padsee .low{color:var(--amber)}
 #qside .bhead::after{content:none}
 .qfoot{color:var(--label);font-size:calc(12px * var(--fs));letter-spacing:.06em;text-transform:uppercase;padding:0 2px}
 .scrim{position:absolute;inset:0;z-index:15;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
@@ -667,8 +682,42 @@ const DEMO_GAMES = [
   .forEach((g,i)=>DEMO_GAMES.push({id:-9-i,slug:"",name:g[0],runner:"retro",system:g[1],platform:g[2],year:"",playtime:i,service:"",lastplayed:0}));
 
 /* ---------- state ---------- */
-let gameButtons = "nintendo";
-const padName = b => b === "xbox" ? "Xbox" : "Nintendo";
+let gameButtons = "rp6";
+/* the four controllers to choose from, with their marks by place: top, right, bottom, left. RP6 and Nintendo do the
+   same (the letter counts), Xbox and PlayStation too (the place counts): glyph-padmouse makes two layouts of them */
+const PADS = [["rp6", "RP6", "XABY"], ["nintendo", "Nintendo", "XABY"], ["xbox", "Xbox", "YBAX"], ["playstation", "PlayStation", "toxs"]];
+const padOf = b => PADS.find(p => p[0] === b) || PADS[0];
+const padName = b => padOf(b)[1];
+const padStep = (b, d, none) => { const L = [...(none ? [undefined] : []), ...PADS.map(p => p[0])]; return L[(Math.max(0, L.indexOf(b)) + d + L.length) % L.length]; };
+const PAD_HELP = {rp6: "By letter: press the button with the letter that the game shows.", nintendo: "By letter: press the button with the letter that the game shows.",
+  xbox: "By place: for the A of the game you press the lowest button (B).", playstation: "By place: for the cross you press the lowest button (B)."};
+/* own simple drawings: a handheld with its screen, and three plain controllers */
+const PAD_SHAPE = {
+  rp6: `<rect x="2" y="8" width="60" height="26" rx="6"/><rect x="17" y="11" width="30" height="20" class="s"/>`,
+  nintendo: `<path d="M14 8H50Q58 8 60 18L63 32Q63 38 57 37L48 30H16L7 37Q1 38 1 32L4 18Q6 8 14 8Z"/>`,
+  xbox: `<path d="M16 6Q32 11 48 6Q57 6 60 20L62 33Q61 40 54 36L45 28H19L10 36Q3 40 2 33L4 20Q7 6 16 6Z"/>`,
+  playstation: `<path d="M13 7H51Q59 8 61 22L62 36Q60 41 55 37L47 27H17L9 37Q4 41 2 36L3 22Q5 8 13 7Z"/><rect x="23" y="9" width="18" height="9" class="s"/>`};
+const PAD_STICKS = {rp6: [[9.5, 26], [54.5, 26], [9.5, 15], [54.5, 15]], nintendo: [[14, 16], [40, 24], [24, 24], [50, 16]],
+  xbox: [[14, 15], [40, 23], [24, 23], [50, 15]], playstation: [[24, 23], [40, 23], [13, 15], [51, 15]]};   /* sticks, then cross and buttons */
+const PAD_SIGN = {t: '<path d="M0-5.5L5.5 4H-5.5Z"/>', o: '<circle r="5"/>', x: '<path d="M-4.5-4.5L4.5 4.5M4.5-4.5L-4.5 4.5"/>', s: '<path d="M-4.5-4.5H4.5V4.5H-4.5Z"/>'};
+function padDrawing(k) {
+  const [a, b, c, d] = PAD_STICKS[k];
+  return `<svg viewBox="0 0 64 44" aria-hidden="true">${PAD_SHAPE[k]}<circle cx="${a[0]}" cy="${a[1]}" r="3.4" class="s"/><circle cx="${b[0]}" cy="${b[1]}" r="3.4" class="s"/>` +
+    `<path class="l" d="M${c[0] - 3.5} ${c[1]}h7M${c[0]} ${c[1] - 3.5}v7"/>` +
+    [[0, -3.4], [3.4, 0], [0, 3.4], [-3.4, 0]].map(([x, y]) => `<circle cx="${d[0] + x}" cy="${d[1] + y}" r="1.5" class="d"/>`).join("") + `</svg>`;
+}
+function padDiamond(marks) {
+  return `<svg viewBox="0 0 84 84" aria-hidden="true">` + [[42, 14], [70, 42], [42, 70], [14, 42]].map(([x, y], i) =>
+    `<g transform="translate(${x} ${y})" class="${i === 2 ? "low" : ""}"><circle r="13"/>` +
+    (PAD_SIGN[marks[i]] ? `<g class="l">${PAD_SIGN[marks[i]]}</g>` : `<text y="5" text-anchor="middle">${marks[i]}</text>`) + `</g>`).join("") + `</svg>`;
+}
+/* the four side by side, the chosen one lit; below it what the game shows and what you press */
+function padGuide(k, auto) {
+  const p = padOf(k);
+  return `<div class="pads">` + PADS.map(([id, name]) => `<span class="pad1${id === p[0] ? " on" : ""}" data-pad="${id}">${padDrawing(id)}<b>${name}</b></span>`).join("") + `</div>` +
+    `<div class="padsee"><span>${padDiamond(p[2])}<b>${esc(t("In the game"))}</b></span><span class="to">→</span><span>${padDiamond(PADS[0][2])}<b>${esc(t("On the RP6"))}</b></span></div>` +
+    `<div>${esc(t(PAD_HELP[p[0]]))}${auto ? " " + esc(t("Automatic: as in the quick menu.")) : ""}</div>`;
+}
 let ALL_GAMES = [], shownAll = false;   // every game Lutris knows; shown: installed only, or also not installed (Steam/GOG)
 let games = [], cats = [], cat = 0, view = [], sel = 0, zone = "grid", sideSel = 0;
 let demo = false, lutris = true, modal = null, query = "";
@@ -726,7 +775,8 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
   "Picture","Standard","BIOS missing","A system: your own picture","This picture cannot be shown","From Pictures and Downloads on the handheld. The first one is Arcade's own.","No pictures yet. Put one in Pictures or Downloads on the handheld.",
   "Continue","Start over","Saved","just now","Old games: save, and all your saved games","From the beginning. What you saved in the game itself stays.","%s could not be saved here; save in the game itself.","Systems","Open","No old games yet.","Put them on the handheld in the folder of their console:","game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen","Buttons","Buttons in games","Automatic: as in the quick menu.",
-  "Nintendo: the A of the game is the button marked A. Xbox: by place, the A of the game is the lowest button.",
+  "By letter: press the button with the letter that the game shows.","By place: for the A of the game you press the lowest button (B).",
+  "By place: for the cross you press the lowest button (B).","In the game","On the RP6",
   "The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.","Could not start","Lutris opened",
   "Demo: start glyph-games to see your own games","Controller connected","No games here.",
   "Press X to install one, or open Lutris.","Lutris is not installed.",
@@ -747,7 +797,7 @@ async function load(keepId) {
     applyLook(info);
     applyMode(info.mode);
     PKG = info.package || "";
-    ALL_GAMES = info.games; shownAll = info.shown === "all"; gameButtons = info.buttons === "xbox" ? "xbox" : "nintendo";
+    ALL_GAMES = info.games; shownAll = info.shown === "all"; gameButtons = padOf(info.buttons)[0];
     CONSOLES = info.retro || null; OWNART = info.ownart || {};
     if (!ART.recent) { try { ART = await api("art"); } catch (e) {} }
     lutris = info.lutris; demo = false; OWN = info.own || {};
@@ -1671,8 +1721,7 @@ function toggleFav(g) {
 function doOpt(g, it, d) {
   if (it === "perf") { cyclePerf(g, d || 1); return true; }
   if (it === "pad") {
-    const L = [undefined, "nintendo", "xbox"], i = L.indexOf(own(g).buttons);
-    setOwn(g, "buttons", L[(i + (d || 1) + 3) % 3] || null); return true;
+    setOwn(g, "buttons", padStep(own(g).buttons, d || 1, true) || null); return true;
   }
   if (it === "full") { setOwn(g, "nofull", !own(g).nofull); return true; }
   if (d) return false;
@@ -1698,10 +1747,10 @@ function renderOpts() {
   $("#obody").innerHTML = `<div class="box">` + rows.map(([k, label, right], i) =>
     `<button class="brow${i === oSel ? " cur" : ""}" data-o="${i}"><span>${esc(t(label))}</span><span class="c">${esc(right)}</span></button>`).join("") +
     `<div class="ohelp">${esc(it === "perf" ? t("Automatic = your own mode from the quick menu. Arcade sets this game's mode when it starts and puts yours back when it stops.")
-      : it === "pad" ? t(PAD_HELP) + " " + t("Automatic: as in the quick menu.")
+      : it === "pad" ? ""
       : it === "over" ? t("From the beginning. What you saved in the game itself stays.")
       : it === "full" ? t("The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.")
-      : it === "lutris" ? t("Opens Lutris, for the Wine version, DXVK and the rest.") : t("Arcade itself writes nothing to Lutris."))}</div></div>`;
+      : it === "lutris" ? t("Opens Lutris, for the Wine version, DXVK and the rest.") : t("Arcade itself writes nothing to Lutris."))}${it === "pad" ? padGuide(own(g).buttons || gameButtons, !own(g).buttons) : ""}</div></div>`;
 }
 function optsKey(k) {
   const g = view[sel], rows = optRows(g), it = rows[oSel][0];
@@ -1719,6 +1768,7 @@ function optsKey(k) {
 }
 $("#obody").addEventListener("click", e => {
   e.stopPropagation(); if (padBlocks()) return;
+  const pd = e.target.closest("[data-pad]"); if (pd && view[sel]) { setOwn(view[sel], "buttons", pd.dataset.pad); return renderOpts(); }
   const r = e.target.closest("[data-o]"); if (!r) return; oSel = +r.dataset.o; optsKey("A");
 });
 $("#vopts").addEventListener("click", e => { if (e.target === $("#vopts")) closeModal(); });
@@ -1764,6 +1814,7 @@ function renderZoom(dir) {
     $("#zopts").innerHTML = `<div class="titlebar mtitle"><span class="tlabel">${esc(t("Options"))}</span><span class="tfill"></span></div>` +
       `<div class="mbody"><div class="box">` + O.map(([k, label, right], i) =>
         `<button class="brow${i === zSel ? " cur" : ""}" data-zo="${i}"><span>${esc(t(label))}</span><span class="c">${esc(right)}</span></button>`).join("") +
+      (O[zSel][0] === "pad" ? `<div class="ohelp">${padGuide(own(g).buttons || gameButtons, !own(g).buttons)}</div>` : "") +
       `</div><div class="zfoot">${esc(O[zSel][0] === "perf" ? "◀ ▶ " + t("change") : "A " + t("choose"))} · R1 · B ${esc(t("close"))}</div></div>`;
   }
 }
@@ -1819,6 +1870,7 @@ $("#vzoom").addEventListener("click", e => {
   if (padBlocks() || performance.now() < zSwiped + 500) return;
   const n = e.target.closest("[data-zn]"); if (n) return zoomKey(n.dataset.zn);
   const h = e.target.closest("[data-zk]"); if (h) return zoomKey(h.dataset.zk);
+  const pd = e.target.closest("[data-pad]"); if (pd) { setOwn(view[sel], "buttons", pd.dataset.pad); return renderZoom(0); }
   const o = e.target.closest("[data-zo]"); if (o) { zSel = +o.dataset.zo; return zoomKey("A"); }
   if (e.target.closest(".zpan,.handle,.zbig")) return;
   zp ? (zp = null, renderZoom(0)) : closeModal();
@@ -2167,8 +2219,6 @@ $("#grid").addEventListener("click", e => {
 });
 /* ---------- the quick menu (right): sound, screen, connections, power mode, update, power ---------- */
 let QS = {}, qSel = 0;
-/* A/B and X/Y in games: as printed on this handheld (Nintendo's letters), or by place as an Xbox controller */
-const PAD_HELP = "Nintendo: the A of the game is the button marked A. Xbox: by place, the A of the game is the lowest button.";
 const MODES = ["power-saver", "balanced", "performance"], MODE_NAMES = {"power-saver": "Saver", balanced: "Balanced", performance: "Performance"};
 const MODE_HELP = {"power-saver": "Cool and quiet; on the charger it may still speed up.", balanced: "Speeds up by itself when a game needs it.",
   performance: "Always full speed, also on battery. The fan runs harder."};
@@ -2210,7 +2260,7 @@ function renderQuick() {
        row(15, "Installed only", `<span class="c">◀ ${esc(t(shownAll ? "Off" : "On"))} ▶</span>`) +
        (QROWS[qSel] === "shown" ? `<div class="qhelp">${esc(t("Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one."))}</div>` : "") +
        row(16, "Buttons in games", `<span class="c">◀ ${padName(gameButtons)} ▶</span>`) +
-       (QROWS[qSel] === "buttons" ? `<div class="qhelp">${esc(t(PAD_HELP))}</div>` : "") +
+       (QROWS[qSel] === "buttons" ? `<div class="qhelp">${padGuide(gameButtons)}</div>` : "") +
        (PKG ? `<div class="qhelp">Glyph handheld ${esc(PKG)}</div>` : "") + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
   $("#qside").innerHTML = h;
@@ -2218,6 +2268,11 @@ function renderQuick() {
   if (help && help.classList.contains("qhelp")) keepIn(help);   /* its explanation in sight too */
   keepIn(cur); unshift();
   topBar();
+}
+function setPad(k) {
+  gameButtons = k;
+  if (!demo) api("setting", {name:"buttons", value:k}).catch(() => toast(t("Could not save")));
+  renderQuick();
 }
 function quickKey(k) {
   const it = QROWS[qSel];
@@ -2234,11 +2289,7 @@ function quickKey(k) {
     if (k === "A" && it === "update") { zone = "grid"; markFocus(); return updateHandheld(); }
     if (k === "A" && it === "off") { zone = "grid"; markFocus(); return openPower(); }
     if (it === "view") { const i = VIEW_ROWS.findIndex(x => x[0] === viewMode); setView(VIEW_ROWS[(i + d + VIEW_ROWS.length) % VIEW_ROWS.length][0]); zone = "quick"; markFocus(); return renderQuick(); }
-    if (it === "buttons") {
-      gameButtons = gameButtons === "xbox" ? "nintendo" : "xbox";
-      if (!demo) api("setting", {name:"buttons", value:gameButtons}).catch(() => toast(t("Could not save")));
-      return renderQuick();
-    }
+    if (it === "buttons") return setPad(padStep(gameButtons, d));
     if (it === "shown" && (d || k === "A")) { setShown(!shownAll); return renderQuick(); }
     if (it === "sort") { const i = SORT_ROWS.findIndex(x => x[0] === sortMode); setSort(SORT_ROWS[(i + d + SORT_ROWS.length) % SORT_ROWS.length][0]); return renderQuick(); }
     const ACT = {install:"install", lutris:"lutris", steam:"steam", reload:"reload", test:"test"};
@@ -2250,6 +2301,7 @@ $("#qside").addEventListener("click", e => {
   e.stopPropagation();
   if (padBlocks()) return;
   if (e.target.closest("#qclose")) { zone = "grid"; markFocus(); return; }
+  const pd = e.target.closest("[data-pad]"); if (pd) return setPad(pd.dataset.pad);
   const r = e.target.closest("[data-q]"); if (!r) return;
   qSel = +r.dataset.q;
   const bar = e.target.closest("[data-bar]");
