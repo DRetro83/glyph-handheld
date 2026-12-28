@@ -5,7 +5,8 @@
 #       its install writes the boot partition (glyph-boot-update: the kernel before
 #       stays as the reserve, the new one starts on trial); kernels other than the
 #       running one and the new one are removed
-#   2. Debian's updates (apt), with your own changes to settings files kept
+#   2. Debian's updates (apt), with your own changes to settings files kept; the old
+#      programs Glyph replaced go once (glyph-retire)
 #   3. the big parts at the versions the package asks for (Lutris, Wine, Mono, Gecko)
 #   4. the device settings (apply-device)
 #   pkexec /usr/lib/glyph-handheld/update-system [GLYPH-HANDHELD.deb] [--kernel LINUX-IMAGE.deb]
@@ -46,6 +47,14 @@ fi
 echo ":: Debian: updates"
 # shellcheck disable=SC2086
 apt-get $OPTS full-upgrade
+# the old programs Glyph replaced with its own (Thunar, Mousepad, Ristretto, xarchiver,
+# xfce4-terminal, Blueman): Glyph's glyph-retire removes them once, only when apt would
+# take nothing else with them. Glyph's own update does this too, but only from its
+# second update on; here it happens at the first.
+if [ -x /usr/bin/glyph-retire ]; then
+  echo ":: Old programs Glyph replaced"
+  /usr/bin/glyph-retire || true
+fi
 echo ":: Lutris, Wine, Mono, Gecko"
 "$L/components" install
 echo ":: Device settings"

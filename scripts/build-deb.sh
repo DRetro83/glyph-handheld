@@ -112,6 +112,8 @@ if [ "$1" = configure ]; then
   if [ -d /run/systemd/system ] && command -v journalctl >/dev/null; then
     journalctl --vacuum-size=32M >/dev/null 2>&1 || true
   fi
+  # (Glyph 1.0.31 no longer installs Blueman and glyph-retire removes it; this stays for
+  # a handheld where something else still needs it)
   # blueman-mechanism (Bluetooth manager's helper) started with the system: ~28 s of
   # reading the SD card while Glyph starts (43.6 s -> 16.1 s without it on the RP6).
   # D-Bus starts it on its own when blueman needs it. Only once, so your own choice
