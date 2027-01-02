@@ -47,12 +47,105 @@ Other controllers (8BitDo, Xbox ..., on a cable or Bluetooth) do the same as the
 own gamepad, also plugged in later: they are looked for every 2 seconds. Buttons go by place,
 as in Arcade. Not Steam's virtual gamepads (copies of a real one while Steam runs).
 
+The touch screen, in a web browser: from the left edge to the right is back, from the right edge to
+the left is forward (Alt+Left, Alt+Right), as on a phone. In handheld mode those edges are glyph-home's;
+it leaves them to this program while a browser is in front (Glyph newer than 1.0.33).
+
 It reads the gamepads (and gpio-keys for M1/M2) without taking them away from games,
 and writes to a virtual mouse and keyboard (uinput).
 """
-import json, os, pwd, select, signal, sqlite3, subprocess, sys, threading, time
+import json, os, pwd, re, select, signal, sqlite3, subprocess, sys, threading, time
 import evdev
 from evdev import ecodes as E, UInput
+
+# ---------- the touch screen: back and forward in a web browser ----------
+BROWSER = re.compile(r"(org\.mozilla\.)?firefox|glyph-web|librewolf|vivaldi|chromium|google-chrome|brave", re.I)
+SWIPES = "/run/glyph-browser-swipes"     # our number: glyph-home then leaves the edges alone in a browser
+
+class Touch:
+    """One finger that starts at an edge, goes across and is lifted soon. Read next to labwc, not taken."""
+    EDGE, FAR, SOON = .05, .12, .8
+
+    def __init__(self, dev):
+        self.dev = dev
+        a = dict(dev.capabilities(absinfo=True).get(E.EV_ABS, []))
+        self.x, self.y = a[E.ABS_MT_POSITION_X], a[E.ABS_MT_POSITION_Y]
+        self.slot, self.fingers, self.now = 0, set(), [0.0, 0.0]
+        self.start, self.t, self.more = None, 0.0, False
+
+    def read(self, t):
+        """(from, to) in the touch screen's own directions, 0..1, when such a swipe ended; else None."""
+        end = None
+        for ev in self.dev.read():
+            if ev.type == E.EV_ABS:
+                if ev.code == E.ABS_MT_SLOT:
+                    self.slot = ev.value
+                elif ev.code == E.ABS_MT_TRACKING_ID:
+                    (self.fingers.discard if ev.value < 0 else self.fingers.add)(self.slot)
+                elif self.slot == 0 and ev.code == E.ABS_MT_POSITION_X:
+                    self.now[0] = (ev.value - self.x.min) / max(1, self.x.max - self.x.min)
+                elif self.slot == 0 and ev.code == E.ABS_MT_POSITION_Y:
+                    self.now[1] = (ev.value - self.y.min) / max(1, self.y.max - self.y.min)
+            elif ev.type == E.EV_SYN and ev.code == E.SYN_REPORT:
+                if self.fingers and self.start is None:
+                    self.start, self.t, self.more = tuple(self.now), t, False
+                if len(self.fingers) > 1 or self.fingers - {0}:
+                    self.more = True
+                if not self.fingers and self.start is not None:
+                    a, b, self.start = self.start, tuple(self.now), None
+                    if not self.more and t - self.t <= self.SOON and \
+                            any(min(p, 1 - p) < self.EDGE and abs(q - p) >= self.FAR for p, q in zip(a, b)):
+                        end = a, b
+        return end
+
+def seen(p, turn):
+    """A place on the touch screen -> on the screen as you see it (as glyph-home does)."""
+    x, y = p
+    return {90: (1 - y, x), 180: (1 - x, 1 - y), 270: (y, 1 - x)}.get(turn, (x, y))
+
+def swipe_way(a, b, turn):
+    """"back", "forward" or None."""
+    (ax, ay), (bx, by) = seen(a, turn), seen(b, turn)
+    dx, dy = bx - ax, by - ay
+    if abs(dx) < Touch.FAR or abs(dy) * 9 / 16 > abs(dx) * .6:
+        return None
+    return "back" if ax < Touch.EDGE and dx > 0 else "forward" if ax > 1 - Touch.EDGE and dx < 0 else None
+
+def ask(*cmd):
+    s = session()
+    r = subprocess.run(["runuser", "-u", "glyph", "--", "env"] + s[0] + list(cmd), capture_output=True, text=True, timeout=5)
+    return json.loads(r.stdout or "[]")
+
+def home_in_front(run):
+    """Handheld mode: glyph-home shows its start screen, quick settings or the open apps. A glyph-home
+    that does not tell (Glyph up to 1.0.33) uses the edges itself: then always True."""
+    try:
+        with open(f"{run}/glyph-home-front") as fh:
+            pid, front = fh.read().split()[:2]
+            just = time.time() - os.fstat(fh.fileno()).st_mtime < 1.5     # this same swipe put its start screen away
+        os.kill(int(pid), 0)
+        return front == "1" or just
+    except (OSError, ValueError):
+        return subprocess.run(["pgrep", "-f", "bin/glyph-home( |$)"], stdout=subprocess.DEVNULL).returncode == 0
+
+to_press = []                 # what look_swipe found, for the main loop
+
+def look_swipe(a, b):
+    """On its own thread: how the screen is turned, and whether a browser is in front."""
+    try:
+        run = os.path.dirname(pause_file() or "")
+        if dark() or os.path.exists(f"{run}/glyph-docked"):     # docked: this screen is the touchpad
+            return
+        out = next((o for o in ask("wlr-randr", "--json") if o.get("enabled") and o["name"].startswith(("DSI", "eDP"))), {})
+        way = swipe_way(a, b, int((re.findall(r"90|180|270", str(out.get("transform"))) or ["0"])[0]))
+        if not way:
+            return
+        front = next((w["app_id"] for w in ask("glyph-toplevel", "list") if w["state"] == "on screen"), "")
+        if BROWSER.match(front) and not home_in_front(run):
+            to_press.append("alt+left" if way == "back" else "alt+right")
+            print("glyph-padmouse: swipe:", way, front, flush=True)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        print("glyph-padmouse: swipe:", e, flush=True)
 
 def find_pad():
     """The built-in gamepad: glyph-pad-layout's copy when it is there (the real one is silent then)."""
@@ -355,10 +448,12 @@ class Pad:
 
 pads = {pad.fd: Pad(pad, True)}
 swapped = pad.phys == COPY and layout_state()     # the copy has A/B and X/Y changed over now
+touch = None                  # the touch screen (find_more)
 looked = {pad.path: 9}        # path -> times looked at (a device just plugged in may need a moment)
 
 def find_more():
-    """Controllers that came since the last look."""
+    """Controllers that came since the last look, and the touch screen."""
+    global touch
     try:
         there = {"/dev/input/" + n for n in os.listdir("/dev/input") if n.startswith("event")}
     except OSError:
@@ -380,6 +475,15 @@ def find_more():
                 pads[d.fd] = Pad(d)
                 looked[path] = 9
                 print("glyph-padmouse: also", d.name, d.path, flush=True)
+            elif touch is None and E.ABS_MT_POSITION_X in dict(caps.get(E.EV_ABS, [])) and E.INPUT_PROP_DIRECT in d.input_props():
+                touch = Touch(d)
+                looked[path] = 9
+                print("glyph-padmouse: back and forward in a browser:", d.name, flush=True)
+                try:
+                    with open(SWIPES, "w") as fh:
+                        fh.write(f"{os.getpid()}\n")
+                except OSError:
+                    pass
             else:
                 d.close()
         except OSError:
@@ -714,7 +818,9 @@ while True:
         notify("Alle knoppen staan terug op de standaard.", "Every button is back to the standard.")
     active = on and (not paused or desk)
     active = active and not sleeping
-    fds = list(pads) + ([extra.fd] if extra else [])
+    while to_press:
+        combo(to_press.pop(0))
+    fds = list(pads) + ([extra.fd] if extra else []) + ([touch.dev.fd] if touch else [])
     r, _, _ = select.select(fds, [], [], TICK)
     if extra and extra.fd in r:
         try:
@@ -723,6 +829,15 @@ while True:
                     button(EXTRA_NAME[ev.code], ev.value)
         except OSError:
             extra = None
+    if touch and touch.dev.fd in r:
+        try:
+            swipe = touch.read(time.monotonic())
+            if swipe:
+                threading.Thread(target=look_swipe, args=swipe, daemon=True).start()
+        except BlockingIOError:
+            pass
+        except OSError:
+            touch = None
     for fd in r:
         if fd not in pads:
             continue
