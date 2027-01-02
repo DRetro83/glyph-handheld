@@ -13,6 +13,9 @@
 #   glyph-handheld-power off    dark (also Sleep in Glyph's menu: real sleep
 #                               does not wake up on the RP6, see
 #                               /usr/lib/glyph-handheld/sleep-as-screen-off)
+#   glyph-handheld-power rest   dark after a while without a button or touch
+#                               (screen-rest, which also lights it again): the
+#                               processor keeps its speed, a download goes on
 #   glyph-handheld-power on     lit again, the desktop (the clock screen uses it)
 #   glyph-handheld-power clock  the clock screen now, the screen stays lit
 #                               (Super+L and Ctrl+Alt+L on a keyboard); with a
@@ -27,6 +30,7 @@ RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 PAUSE="$RUN/glyph-padmouse.pause"
 MARK="$RUN/glyph-screen-off"          # the pid in the pause file we made, or "-"
 SAVED="$RUN/glyph-backlight"          # the brightness before, per backlight
+DIMMED="$RUN/glyph-backlight-dimmed"  # the same, when screen-rest dimmed the screen first
 CLOCK="$RUN/glyph-screen-clock"       # there: the clock screen shows (lit)
 COVER=/usr/lib/glyph-handheld/screen-cover
 
@@ -48,6 +52,10 @@ cpu_speed() {
 }
 
 dim() {
+  if [ -s "$DIMMED" ] && mv "$DIMMED" "$SAVED" 2>/dev/null; then
+    for b in /sys/class/backlight/*; do [ -w "$b/brightness" ] && echo 0 > "$b/brightness"; done
+    return
+  fi
   : > "$SAVED"
   for b in /sys/class/backlight/*; do
     [ -w "$b/brightness" ] || continue
@@ -80,7 +88,7 @@ go_off() {
   else
     echo - > "$MARK"
   fi
-  cpu_speed low
+  [ "$1" = rest ] || cpu_speed low
 }
 
 # dark -> the clock screen: lit, the cover shows the clock (SIGUSR1); the gamepad
@@ -140,6 +148,7 @@ go_clock_now() {
 
 case "${1:-toggle}" in
   off) if [ -e "$CLOCK" ]; then go_dark; elif [ ! -e "$MARK" ]; then go_off; fi ;;
+  rest) if [ -e "$CLOCK" ]; then go_dark; elif [ ! -e "$MARK" ]; then go_off rest; fi ;;
   on)  go_on ;;
   clock) if lock_wanted; then exec glyph-lock; else go_clock_now; fi ;;
   *)   if [ -e "$CLOCK" ]; then go_dark

@@ -1,0 +1,264 @@
+#!/usr/bin/python3
+"""screen-rest - the screen rests when you leave the handheld alone.
+
+The RP6 has an OLED screen: a picture that stands still for long (Arcade, the taskbar) stays
+visible for a while afterwards. So after a few minutes without a button, a stick or a touch the
+screen dims, and a minute later it goes dark (glyph-handheld-power rest). Any button or touch lights
+it again and does nothing else when the screen was dark; the power button shows the clock, as always.
+
+Minutes: games_rest= in glyph.conf (Arcade: quick menu, Screen rests after; standard 5, 0 = never).
+Not:
+  - while a game runs (Lutris, Steam, RetroArch ...)
+  - while a program keeps the screen on, such as a video (idle inhibit: swayidle knows that)
+  - while a monitor is connected: this screen is the touchpad then
+  - after the power button made it dark: then only the power button lights it (a pocket)
+The gamepad gives Wayland no input, so this reads the input devices itself: only when something was
+used, never what. Started at login (user-config writes the line in labwc's autostart).
+"""
+import fcntl
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import evdev
+from evdev import ecodes as E
+
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "glyph" / "glyph.conf"
+DARK, CLOCK, DOCKED = RUN / "glyph-screen-off", RUN / "glyph-screen-clock", RUN / "glyph-docked"
+DIMMED = RUN / "glyph-backlight-dimmed"      # the brightness before, for glyph-handheld-power
+LIGHTS = Path("/sys/class/backlight")
+STANDARD, MINUTE, WAYLAND = 5, 60, 30
+STICKS = {E.ABS_X, E.ABS_Y, E.ABS_RX, E.ABS_RY}
+HATS = {E.ABS_HAT0X, E.ABS_HAT0Y}
+
+
+def say(*a):
+    print("screen-rest:", *a, flush=True)
+
+
+def minutes():
+    try:
+        for line in CONF.read_text().splitlines():
+            if line.startswith("games_rest="):
+                return max(0, int(line.split("=", 1)[1]))
+    except (OSError, ValueError):
+        pass
+    return STANDARD
+
+
+def game(proc="/proc"):
+    """A game runs: what Glyph itself looks for (glyph-idle game), or one that Lutris started."""
+    try:
+        if subprocess.run(["glyph-idle", "game"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0:
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for d in os.listdir(proc):
+        if d.isdigit():
+            try:
+                with open(f"{proc}/{d}/environ", "rb") as fh:
+                    env = b"\0" + fh.read()
+                if b"\0LUTRIS_GAME_UUID=" in env and b"\0GAME_NAME=" in env:
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def power(what):
+    try:
+        subprocess.run(["glyph-handheld-power", what], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError) as e:
+        say(f"glyph-handheld-power {what}: {e}")
+
+
+class Inputs:
+    """Every device with buttons: was one used?"""
+
+    def __init__(self):
+        self.devs = {}        # fd -> (device, its axes)
+        self.seen = set()
+        self.next = 0.0
+
+    def look(self, now):
+        if now < self.next:
+            return
+        self.next = now + 5
+        try:
+            there = {n for n in os.listdir("/dev/input") if n.startswith("event")}
+        except OSError:
+            return
+        self.seen &= there
+        for n in there - self.seen:
+            try:
+                d = evdev.InputDevice("/dev/input/" + n)
+            except OSError:
+                continue              # not ours (yet): looked at again
+            self.seen.add(n)
+            caps = d.capabilities()
+            # Glyph's own mouse and keys follow the gamepad, and move by themselves now and then
+            if E.EV_KEY not in caps or d.name.startswith("Glyph gamepad"):
+                d.close()
+                continue
+            self.devs[d.fd] = (d, dict(caps.get(E.EV_ABS, [])))
+
+    def used(self, fd):
+        d, axes = self.devs[fd]
+        hit = False
+        try:
+            for ev in d.read():
+                if ev.type == E.EV_KEY:
+                    hit = hit or ev.code != E.KEY_POWER       # glyph-handheld-power's own
+                elif ev.type == E.EV_REL:
+                    hit = True
+                elif ev.type == E.EV_ABS:
+                    if ev.code >= E.ABS_MT_SLOT:
+                        hit = True
+                    elif ev.code in HATS:
+                        hit = hit or ev.value != 0
+                    elif ev.code in STICKS and ev.code in axes:    # a stick at rest trembles a little
+                        i = axes[ev.code]
+                        hit = hit or abs(ev.value - (i.max + i.min) / 2) > (i.max - i.min) * .15
+        except BlockingIOError:
+            pass
+        except OSError:
+            self.devs.pop(fd)
+            self.seen.discard(os.path.basename(d.path))
+            d.close()
+        return hit
+
+
+class Wayland:
+    """swayidle: quiet for half a minute, and no program keeps the screen on."""
+
+    def __init__(self):
+        self.p, self.quiet, self.next = None, False, 0.0
+
+    def fd(self, now):
+        if self.p and self.p.poll() is not None:      # glyph-idle ends every swayidle when its settings change
+            self.p.stdout.close()
+            self.p, self.quiet = None, False
+        if not self.p and now >= self.next:
+            self.next = now + 5
+            try:
+                self.p = subprocess.Popen(["swayidle", "-C", "/dev/null", "timeout", str(WAYLAND), "echo quiet", "resume", "echo busy"],
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except OSError:
+                self.quiet, self.next = True, now + 1e9       # without it: the input devices alone
+        return self.p.stdout.fileno() if self.p else None
+
+    def read(self):
+        for w in os.read(self.p.stdout.fileno(), 4096).split():
+            self.quiet = w == b"quiet"
+
+
+class Rest:
+    def __init__(self, now):
+        self.state, self.last, self.since = "lit", now, now
+        self.before = {}          # backlight -> (brightness before, dimmed)
+
+    def dim(self):
+        for b in LIGHTS.glob("*"):
+            try:
+                v = int((b / "brightness").read_text())
+                low = max(1, v // 4)
+                if low < v:
+                    self.before[b] = (v, low)
+            except (OSError, ValueError):
+                pass
+        try:
+            DIMMED.write_text("".join(f"{b} {v}\n" for b, (v, _) in self.before.items()))
+            for b, (_, low) in self.before.items():
+                (b / "brightness").write_text(str(low))
+        except OSError as e:
+            say("dim:", e)
+
+    def light(self):
+        """As it was, unless somebody else set it meanwhile (the power button: 0)."""
+        DIMMED.unlink(missing_ok=True)
+        for b, (v, low) in self.before.items():
+            try:
+                if int((b / "brightness").read_text()) == low:
+                    (b / "brightness").write_text(str(v))
+            except (OSError, ValueError):
+                pass
+        self.before = {}
+
+    def to(self, state, now):
+        say(state)
+        self.state, self.since = state, now
+
+    def step(self, now, used, quiet):
+        """One look: used = a button, stick or touch since the last one."""
+        if self.state == "dark":
+            if CLOCK.exists() or not DARK.exists():      # the power button
+                self.to("lit", now)
+                self.last = now
+            elif used:
+                power("on")
+                self.to("lit", now)
+                self.last = now
+            return
+        mins = minutes()
+        busy = used or not quiet or not mins or DOCKED.exists() or (DARK.exists() and not CLOCK.exists())
+        if busy:
+            self.last = now
+            if self.state == "dim":
+                self.light()
+                self.to("lit", now)
+        elif self.state == "lit" and now - self.last >= mins * MINUTE:
+            if game():
+                self.last = now
+            else:
+                self.dim()
+                self.to("dim", now)
+        elif self.state == "dim" and now - self.since >= MINUTE:
+            if game():
+                self.light()
+                self.to("lit", now)
+                self.last = now
+                return
+            power("rest")
+            DIMMED.unlink(missing_ok=True)
+            self.before = {}
+            self.to("dark", now)
+
+
+def main():
+    lock = open(RUN / "glyph-screen-rest.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("screen-rest: runs already")
+    os.set_inheritable(lock.fileno(), False)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    inputs, way, rest = Inputs(), Wayland(), Rest(time.monotonic())
+    try:
+        while True:
+            now = time.monotonic()
+            inputs.look(now)
+            wfd = way.fd(now)
+            ready, _, _ = select.select([*inputs.devs, *([wfd] if wfd is not None else [])], [], [], 1)
+            used = False
+            for fd in ready:
+                if fd == wfd:
+                    way.read()
+                else:
+                    used = inputs.used(fd) or used
+            rest.step(time.monotonic(), used, way.quiet)
+            if ready and rest.state == "lit":
+                time.sleep(1)             # lit: once a second is enough (a game gives hundreds of events)
+    finally:
+        rest.light()
+        if way.p:
+            way.p.terminate()
+
+
+if __name__ == "__main__":
+    main()

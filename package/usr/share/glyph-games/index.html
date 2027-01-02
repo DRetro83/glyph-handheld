@@ -775,6 +775,7 @@ const STRINGS = ["Update the game (New), else install a game","A new version of 
   "Always full speed, also on battery. The fan runs harder.","adjust","choose","close","Library","Recent","All","Runners","Actions","Install a game","Open Lutris","Reload",
   "Picture","Standard","BIOS missing","A system: your own picture","This picture cannot be shown","From Pictures and Downloads on the handheld. The first one is Arcade's own.","No pictures yet. Put one in Pictures or Downloads on the handheld.",
   "Continue","Start over","Saved","just now","Old games: save, and all your saved games","From the beginning. What you saved in the game itself stays.","%s could not be saved here; save in the game itself.","Systems","Open","No old games yet.","Put them on the handheld in the folder of their console:","game","games","never","today","yesterday","days ago","Starting","STARTING","INSTALLING","MONITOR","Full screen","Buttons","Buttons in games","Automatic: as in the quick menu.",
+  "Screen rests after","Never","Nothing used for this long: the screen dims, a minute later it goes dark. Any button lights it. Not during a game.",
   "By letter: press the button with the letter that the game shows.","By place: for the A of the game you press the lowest button (B).",
   "By place: for the cross you press the lowest button (B).","In the game","On the RP6",
   "The game's window fills the screen when it starts. Turn it off for a game that shows wrong then.","Could not start","Lutris opened",
@@ -797,7 +798,7 @@ async function load(keepId) {
     applyLook(info);
     applyMode(info.mode);
     PKG = info.package || "";
-    ALL_GAMES = info.games; shownAll = info.shown === "all"; gameButtons = padOf(info.buttons)[0];
+    ALL_GAMES = info.games; shownAll = info.shown === "all"; gameButtons = padOf(info.buttons)[0]; restMin = RESTS.includes(info.rest) ? info.rest : "5";
     CONSOLES = info.retro || null; OWNART = info.ownart || {};
     if (!ART.recent) { try { ART = await api("art"); } catch (e) {} }
     lutris = info.lutris; demo = false; OWN = info.own || {};
@@ -2223,7 +2224,9 @@ let QS = {}, qSel = 0;
 const MODES = ["power-saver", "balanced", "performance"], MODE_NAMES = {"power-saver": "Saver", balanced: "Balanced", performance: "Performance"};
 const MODE_HELP = {"power-saver": "Cool and quiet; on the charger it may still speed up.", balanced: "Speeds up by itself when a game needs it.",
   performance: "Always full speed, also on battery. The fan runs harder."};
-const QROWS = ["vol", "bright", "wifi", "bt", "bat", "power", "update", "off", "install", "lutris", "steam", "view", "sort", "reload", "test", "shown", "buttons"];
+const RESTS = ["0", "2", "5", "10", "15"], restName = m => m === "0" ? t("Never") : m + " min";
+let restMin = "5";
+const QROWS = ["vol", "bright", "rest", "wifi", "bt", "bat", "power", "update", "off", "install", "lutris", "steam", "view", "sort", "reload", "test", "shown", "buttons"];
 async function loadQuick() {
   renderQuick();
   try { QS = await api("quick"); } catch (e) { QS = {}; }
@@ -2236,31 +2239,33 @@ async function setQuick(what, value) {
 function renderQuick() {
   const bar = (k, v) => v == null ? `<span class="c">–</span>` :
     `<span class="qbar" data-bar="${k}"><i style="width:${v}%"></i></span><span class="c">${v}</span>`;
-  const row = (i, label, right, cls = "") =>
+  const row = (name, label, right, cls = "", i = QROWS.indexOf(name)) =>
     `<button class="brow qrow${cls}${zone === "quick" && qSel === i ? " cur" : ""}" data-q="${i}"><span>${esc(t(label))}</span>${right}</button>`;
   const w = QS.wifi || {}, b = QS.bt || {}, bat = QS.bat, mode = QS.power;
   let h = `<div class="titlebar mtitle"><span class="tlabel">${esc(t("Quick menu"))}</span><span class="tfill"></span>` +
           `<button class="mclose" id="qclose" aria-label="${esc(t("close"))}">×</button></div><div class="mbody">`;
   h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("Sound and screen"))}</div>` +
-       row(0, "Volume", bar("vol", QS.vol)) + row(1, "Brightness", bar("bright", QS.bright)) + `</div>`;
+       row("vol", "Volume", bar("vol", QS.vol)) + row("bright", "Brightness", bar("bright", QS.bright)) +
+       row("rest", "Screen rests after", `<span class="c">◀ ${esc(restName(restMin))} ▶</span>`) +
+       (zone === "quick" && QROWS[qSel] === "rest" ? `<div class="qhelp">${esc(t("Nothing used for this long: the screen dims, a minute later it goes dark. Any button lights it. Not during a game."))}</div>` : "") + `</div>`;
   h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("Connections"))}</div>` +
-       row(2, "Wifi", `<span class="c">${esc(!QS.wifi ? "–" : w.on ? (w.name || t("not connected")) : t("off"))}</span>`, w.on ? " on" : "") +
-       row(3, "Bluetooth", `<span class="c">${esc(!QS.bt ? "–" : b.on ? (b.name || t("on")) : t("off"))}</span>`, b.on ? " on" : "") +
-       row(4, "Battery", `<span class="c">${bat ? esc(bat.pct + "%" + (bat.charging ? " · " + t("charging") + " ⚡" : "")) : esc(t("No battery"))}</span>`) + `</div>`;
+       row("wifi", "Wifi", `<span class="c">${esc(!QS.wifi ? "–" : w.on ? (w.name || t("not connected")) : t("off"))}</span>`, w.on ? " on" : "") +
+       row("bt", "Bluetooth", `<span class="c">${esc(!QS.bt ? "–" : b.on ? (b.name || t("on")) : t("off"))}</span>`, b.on ? " on" : "") +
+       row("bat", "Battery", `<span class="c">${bat ? esc(bat.pct + "%" + (bat.charging ? " · " + t("charging") + " ⚡" : "")) : esc(t("No battery"))}</span>`) + `</div>`;
   h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("System"))}</div>` +
-       row(5, "Power mode", `<span class="c">${mode ? "◀ " + esc(t(MODE_NAMES[mode] || mode)) + " ▶" : "–"}</span>`) +
-       (zone === "quick" && qSel === 5 && mode ? `<div class="qhelp">${esc(t(MODE_HELP[mode] || ""))}</div>` : "") +
-       row(6, "Update", `<span class="c">${esc(t("Update handheld"))} ›</span>`) +
-       row(7, "Power", `<span class="c">${esc(t("open"))} ›</span>`) + `</div>`;
+       row("power", "Power mode", `<span class="c">${mode ? "◀ " + esc(t(MODE_NAMES[mode] || mode)) + " ▶" : "–"}</span>`) +
+       (zone === "quick" && QROWS[qSel] === "power" && mode ? `<div class="qhelp">${esc(t(MODE_HELP[mode] || ""))}</div>` : "") +
+       row("update", "Update", `<span class="c">${esc(t("Update handheld"))} ›</span>`) +
+       row("off", "Power", `<span class="c">${esc(t("open"))} ›</span>`) + `</div>`;
   h += `<div class="box"><div class="bhead" style="cursor:default">${esc(t("Games"))}</div>` +
-       row(8, "Install a game", `<span class="c">X ›</span>`) + row(9, "Open Lutris", `<span class="c">›</span>`) +
-       row(10, "Steam", `<span class="c">›</span>`) +
-       row(11, "View", `<span class="c">◀ ${esc(t(VIEW_ROWS.find(x => x[0] === viewMode)[1]))} ▶</span>`) +
-       row(12, "Sort", `<span class="c">◀ ${esc(t(SORT_ROWS.find(x => x[0] === sortMode)[1]))} ▶</span>`) +
-       row(13, "Reload", `<span class="c">›</span>`) + row(14, "Test buttons", `<span class="c">›</span>`) +
-       row(15, "Installed only", `<span class="c">◀ ${esc(t(shownAll ? "Off" : "On"))} ▶</span>`) +
+       row("install", "Install a game", `<span class="c">X ›</span>`) + row("lutris", "Open Lutris", `<span class="c">›</span>`) +
+       row("steam", "Steam", `<span class="c">›</span>`) +
+       row("view", "View", `<span class="c">◀ ${esc(t(VIEW_ROWS.find(x => x[0] === viewMode)[1]))} ▶</span>`) +
+       row("sort", "Sort", `<span class="c">◀ ${esc(t(SORT_ROWS.find(x => x[0] === sortMode)[1]))} ▶</span>`) +
+       row("reload", "Reload", `<span class="c">›</span>`) + row("test", "Test buttons", `<span class="c">›</span>`) +
+       row("shown", "Installed only", `<span class="c">◀ ${esc(t(shownAll ? "Off" : "On"))} ▶</span>`) +
        (QROWS[qSel] === "shown" ? `<div class="qhelp">${esc(t("Off: your Steam and GOG games that are not installed show too, darker; A opens Lutris to install one."))}</div>` : "") +
-       row(16, "Buttons in games", `<span class="c">◀ ${padName(gameButtons)} ▶</span>`) +
+       row("buttons", "Buttons in games", `<span class="c">◀ ${padName(gameButtons)} ▶</span>`) +
        (QROWS[qSel] === "buttons" ? `<div class="qhelp">${padGuide(gameButtons)}</div>` : "") +
        (PKG ? `<div class="qhelp">Glyph handheld ${esc(PKG)}</div>` : "") + `</div>`;
   h += `<div class="qfoot">◀ ▶ ${esc(t("adjust"))} · A ${esc(t("choose"))} · B ${esc(t("close"))}</div></div>`;
@@ -2290,6 +2295,11 @@ function quickKey(k) {
     if (k === "A" && it === "update") { zone = "grid"; markFocus(); return updateHandheld(); }
     if (k === "A" && it === "off") { zone = "grid"; markFocus(); return openPower(); }
     if (it === "view") { const i = VIEW_ROWS.findIndex(x => x[0] === viewMode); setView(VIEW_ROWS[(i + d + VIEW_ROWS.length) % VIEW_ROWS.length][0]); zone = "quick"; markFocus(); return renderQuick(); }
+    if (it === "rest") {
+      restMin = RESTS[(RESTS.indexOf(restMin) + d + RESTS.length) % RESTS.length];
+      if (!demo) api("setting", {name:"rest", value:restMin}).catch(() => toast(t("Could not save")));
+      return renderQuick();
+    }
     if (it === "buttons") return setPad(padStep(gameButtons, d));
     if (it === "shown" && (d || k === "A")) { setShown(!shownAll); return renderQuick(); }
     if (it === "sort") { const i = SORT_ROWS.findIndex(x => x[0] === sortMode); setSort(SORT_ROWS[(i + d + SORT_ROWS.length) % SORT_ROWS.length][0]); return renderQuick(); }
