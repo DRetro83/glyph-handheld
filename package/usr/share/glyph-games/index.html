@@ -924,7 +924,7 @@ const SORT_ROWS = [["name","Name"],["last","Last played"],["playtime","Play time
 const FOOT = [["install","Install"],["lutris","Open Lutris"],["steam","Steam"],["reload","Reload"],["test","Test buttons"],["hupdate","Update handheld"]];
 const BTN_GROUPS = [["In Arcade", [["A","Open / play"],["Y","Large cover"],["SELECT+Y","Search (keyboard)"],["START","Options for this game"],
     ["B","Back to the systems"],["START","A system: your own picture"],["L1 · R1","Tab before / after"],["L1 · R1","Large cover: info / options"],["X","Update the game (New), else install a game"],["L2 · R2","Previous / next letter"]]],
-  ["Always", [["SELECT+A","Quick menu"],["R3","Quick menu"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
+  ["Always", [["SELECT+A","Quick menu"],["R3","Quick menu"],["HOME","Power"],["⏻","Power (the small tab)"],["SELECT+HOME","To the desktop and back"]]],
   ["During a game", [["SELECT+HOME","To Arcade, the game keeps running"],["HOME","Old games: save, and all your saved games"],["SELECT+BACK","Close the game"],["SELECT+START","Mouse on / off"]]]];
 function renderButtons() {
   sideRows = [{kind:"btns", key:"btns"}]; sideSel = 0;
@@ -2062,6 +2062,7 @@ $("#q").addEventListener("input", e => { query = e.target.value.toLowerCase().tr
 
 /* ---------- one place for every button ---------- */
 function act(k) {
+  if (k === "HOME") { modal === "power" ? closeModal() : openPower(); return; }   /* as on the desktop; openPower waits for another window */
   if (modal === "switch") { switchKey(k); return; }
   if (modal === "art") { artKey(k); return; }
   if (modal === "power") { powerKey(k); return; }
@@ -2475,7 +2476,7 @@ function poll(now) {
     const trig = name => AXIS_TRIG[name] !== undefined && (p.axes[AXIS_TRIG[name]] || 0) - AXIS_REST[AXIS_TRIG[name]] > 1;
     const s = {LEFT:b(LEFT) || ax < -.6, RIGHT:b(RIGHT) || ax > .6, UP:b(UP) || ay < -.6, DOWN:b(DOWN) || ay > .6,
       A:b(PAD.A), OPTS:b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1),
-      L2:b(L2) || trig("L2"), R2:b(R2) || trig("R2"), QUICK:b(11)};
+      L2:b(L2) || trig("L2"), R2:b(R2) || trig("R2"), QUICK:b(11), HOME:b(16)};
     if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; requestAnimationFrame(poll); return; }
     /* Select + a button, as on the desktop: Select+Y = the keyboard (Arcade's own, to search),
        Select+A = the quick menu. While Arcade is in front glyph-padmouse leaves these two to Arcade;
