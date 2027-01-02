@@ -3,21 +3,20 @@
 
 The start-up screen (Plymouth's Glyph theme) as it ends, drawn again over everything
 (same pictures, same places, the bar full), so the desktop does not flash by; under it
-three small choices:
+two small choices:
 
     DESKTOP      the Glyph desktop
     ARCADE       Arcade opens, over the desktop
-    CONSOLE      Arcade opens and comes back by itself when it closes
 
 The one of Start-up (Arcade's power menu: Boot into; games_autostart in glyph.conf)
 is lit; a thin line under it fills in 3 seconds, then it goes on with that one.
 Arcade already starts behind this screen meanwhile (faster); it ignores the gamepad
 until it is in front, and it gets the focus after. Left/right (D-pad, stick or
 arrow keys) stops the bar; Enter, A or B starts the lit one; Esc goes on with Start-up.
-Select held while it starts: the desktop, this time (the way out of Console).
+Select held while it starts: the desktop, this time.
 
 The choice is for this start only; Start-up changes in Arcade's power menu.
-For Arcade and Console the screen stays until Arcade's window is there.
+For Arcade the screen stays until Arcade's window is there.
 """
 import glob
 import json
@@ -43,7 +42,7 @@ DESK = {}                                  # the desktop's environment, from --s
 LOG = RUN / "glyph-boot-choice.log"        # how long each step took (for slow starts)
 THEME = Path("/usr/share/plymouth/themes/glyph")   # the start-up screen this one looks like
 WAIT = 3.0                                 # seconds before it goes on by itself
-CHOICES = [("off", "DESKTOP", "BUREAUBLAD"), ("always", "ARCADE", "ARCADE"), ("console", "CONSOLE", "CONSOLE")]
+CHOICES = [("off", "DESKTOP", "BUREAUBLAD"), ("always", "ARCADE", "ARCADE")]
 # the design's colours (Arcade keeps its own, whatever the Glyph theme is)
 COL = {"lo": "#0c0b0a", "panel": "#1a1714", "win": "#2c2925", "hi": "#57514a", "tan": "#a8957c",
        "tanlo": "#6e5f4c", "text": "#e6dac4", "label": "#c7bba6", "amber": "#ffb340", "tink": "#0c0b0a"}
@@ -200,7 +199,7 @@ def rgb(h, a=1.0):
 
 def startup():
     v = kv(CONF / "glyph.conf").get("games_autostart", "always")   # Arcade unless you chose otherwise
-    return {"handheld": "always"}.get(v, v) if v in ("off", "handheld", "always", "console") else "always"
+    return "off" if v == "off" else "always"      # also the older choices (handheld, console): Arcade
 
 
 def select_held():
@@ -354,7 +353,7 @@ class Choice(Gtk.Window):
         self.proc, self.proc_mode = None, None   # Arcade, started behind this screen
         self.look = boot_look()
         self.ps = panel_size()
-        self.boxes = []              # where the three choices are drawn (for touch)
+        self.boxes = []              # where the choices are drawn (for touch)
         self.area = Gtk.DrawingArea()
         self.area.connect("draw", self.draw)
         self.add(self.area)
@@ -372,7 +371,7 @@ class Choice(Gtk.Window):
             READY.unlink()
         except OSError:
             pass
-        args = ["glyph-games"] + (["--console"] if mode == "console" else [])
+        args = ["glyph-games"]
         try:
             self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, start_new_session=True,
@@ -385,7 +384,7 @@ class Choice(Gtk.Window):
     def stop_arcade(self):
         if self.proc and self.proc.poll() is None:
             try:
-                os.kill(self.proc.pid, signal.SIGUSR1)   # Arcade closes and stays closed (also Console)
+                os.kill(self.proc.pid, signal.SIGUSR1)   # Arcade closes
             except OSError:
                 pass
         self.proc, self.proc_mode = None, None
@@ -577,12 +576,12 @@ class Choice(Gtk.Window):
                 cr.fill()
         sy = by + sh + fs
         sth = pic(L["starting"], "Starting …", f"IBM Plex Mono {int(fs * 0.8)}px", L["tan"], PW / 2, sy)
-        # the three choices, small, under it
+        # the two choices, small, in the middle under it
         nl = self.nl
         bw_all = max(total, fs * 27)
         g = fs * 0.8
         cw, ch = (bw_all - 2 * g) / 3, fs * 1.9
-        cx0, cy = PW / 2 - bw_all / 2, sy + sth + fs * 1.6
+        cx0, cy = PW / 2 - (len(CHOICES) * (cw + g) - g) / 2, sy + sth + fs * 1.6
         hi, panel = rgb(COL["hi"]), rgb(COL["panel"])
         self.boxes = []
         for i, c in enumerate(CHOICES):
@@ -729,7 +728,7 @@ def main():
         w.destroy()                  # the screen goes first, then the keyboard is free
         while Gtk.events_pending():
             Gtk.main_iteration()
-        if chosen in ("always", "console"):
+        if chosen == "always":
             focus_arcade()
             time.sleep(0.4)          # Arcade's own pause line comes with its focus
     finally:
