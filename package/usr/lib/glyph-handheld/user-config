@@ -73,8 +73,8 @@ fi
 if [ -f "$AS" ] && ! grep -q "glyph-dock" "$AS"; then
   printf 'glyph-dock >/dev/null 2>&1 &\n' >> "$AS"
 fi
-# the start-up choice (boot-choice): right at the login, over everything, Desktop / Arcade /
-# Console, going on by itself with Start-up (Arcade's power menu: Boot into) after 3 s; it
+# the start-up choice (boot-choice): right at the login, over everything, Desktop /
+# Arcade, going on by itself with Start-up (Arcade's power menu: Boot into) after 3 s; it
 # replaces the older line that opened Arcade a few seconds after the start screen
 if [ -f "$AS" ] && command -v glyph-games >/dev/null; then
   sed -i '/Glyph handheld: Games at login when Start-up in its menu says so/d; /glyph-games --autostart/d' "$AS"
@@ -82,7 +82,7 @@ if [ -f "$AS" ] && command -v glyph-games >/dev/null; then
   # and the taskbar start under it and never flash by (the line at the end of 17 December goes)
   sed -i '/Glyph handheld: the start-up choice (Desktop, Arcade, Console)/d; \|^/usr/lib/glyph-handheld/boot-choice >/dev/null 2>&1 &$|d' "$AS"
   if ! grep -q "glyph-handheld/boot-choice --start" "$AS"; then
-    sed -i '1a # Glyph handheld: the start-up choice first (Desktop, Arcade, Console); the desktop starts under it\n/usr/lib/glyph-handheld/boot-choice --start >/dev/null 2>\&1' "$AS"
+    sed -i '1a # Glyph handheld: the start-up choice first (Desktop, Arcade); the desktop starts under it\n/usr/lib/glyph-handheld/boot-choice --start >/dev/null 2>\&1' "$AS"
   fi
 fi
 # Start-up is Arcade unless you chose otherwise: the old default "off" becomes Arcade once
