@@ -103,6 +103,13 @@ if [ -n "${LUTRIS_VERSION:-}" ]; then
   dpkg-deb -f "$W/stage/lutris.deb" Package Version
 fi
 
+# Glyph Web: Firefox in the Glyph look (GLYPH_WEB=yes), its newest release. An extra: without it
+# the image is still made, and the first update on the handheld brings it
+if [ "${GLYPH_WEB:-}" = yes ]; then
+  curl -fL --retry 3 -o "$W/stage/glyph-web.deb" https://github.com/DRetro83/glyph-web/releases/latest/download/glyph-web.deb &&
+    dpkg-deb -f "$W/stage/glyph-web.deb" Package Version || { rm -f "$W/stage/glyph-web.deb"; echo "Glyph Web: no release, left out"; }
+fi
+
 # Glyph's start-up screen (BOOT_SPLASH=yes): the Plymouth theme from glyph's extras/boot
 if [ "${BOOT_SPLASH:-}" = yes ]; then
   cp -a "$W/glyph-src/extras/boot" "$W/stage/boot-look"

@@ -92,6 +92,7 @@ also in Arcade's menu) brings everything up to date in one go, with one password
   login script, glyph-steam, the device settings (`devices/*.conf`) and the fixed versions (`assets.lock`);
 - Debian's updates (`apt full-upgrade`, your own changes to settings files kept);
 - Lutris, Wine, Wine Mono and Gecko at the versions of `assets.lock`
+- [Glyph Web](https://github.com/DRetro83/glyph-web) (Firefox in the Glyph look, without AI), its newest release; taken away with apt, it stays away
   (`/usr/lib/glyph-handheld/components`, the same script the image build uses);
 - the device settings: settings under /sys at every start, PipeWire, the start-up options
   (`/usr/lib/glyph-handheld/apply-device`, run by the package);

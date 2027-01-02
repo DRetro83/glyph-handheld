@@ -42,10 +42,6 @@ chmod 755 "$PKG/usr/bin/"* "$PKG/usr/sbin/"* "$PKG/usr/games/"* "$PKG/usr/lib/gl
 # sudo ignores a sudoers file that others can write or read
 chmod 755 "$PKG/etc" "$PKG/etc/sudoers.d"
 chmod 440 "$PKG/etc/sudoers.d/"*
-# Firefox: its own title bar (browser.tabs.inTitlebar 0), so the window gets Glyph's frame;
-# a default only, a choice in Firefox's settings stays
-chmod 755 "$PKG/etc/firefox" "$PKG/etc/firefox/policies"
-chmod 644 "$PKG/etc/firefox/policies/policies.json"
 mkdir -p "$PKG/DEBIAN"
 
 cat > "$PKG/DEBIAN/control" <<EOF
@@ -92,6 +88,15 @@ if [ "$1" = configure ]; then
     fi
     /usr/lib/glyph-handheld/apply-device || echo "glyph-handheld: apply-device did not finish"
   fi
+  # Firefox: its own title bar (browser.tabs.inTitlebar 0), so the window gets Glyph's frame; a
+  # default only, a choice in Firefox's settings stays. Glyph Web has more settings (no AI): its
+  # own installer then puts both in this one file, so a file that is there already is left alone.
+  P=/etc/firefox/policies/policies.json
+  if [ ! -e "$P" ]; then
+    install -d -m 755 /etc/firefox /etc/firefox/policies
+    install -m 644 /usr/share/glyph-handheld/firefox-policies.json "$P"
+  fi
+  if [ -x /usr/share/glyph-web/install.sh ]; then /usr/share/glyph-web/install.sh settings >/dev/null || true; fi
   # the SD slot's speed (SD_FAST, glyph-sd-mode) into the devicetree on the boot partition
   /usr/sbin/glyph-sd-mode apply || true
   # e2scrub_reap only cleans up LVM snapshots, which a handheld has none of: it held
@@ -168,6 +173,9 @@ EOF
 cat > "$PKG/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
+if [ "$1" = remove ] && cmp -s /usr/share/glyph-handheld/firefox-policies.json /etc/firefox/policies/policies.json; then
+  rm -f /etc/firefox/policies/policies.json
+fi
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop glyph-padmouse.service || true
   systemctl disable --now glyph-pad-layout.service >/dev/null 2>&1 || true
