@@ -393,6 +393,7 @@ SETTINGS = {"view": ("letters", "lutris"),                      # games_view= (o
                                                         # desktop, Arcade (also: only in handheld mode), Console
             "buttons": ("rp6", "nintendo", "xbox", "playstation"),  # games_buttons=: A and B in games as printed (rp6, nintendo),
                                                         # or by place (xbox, playstation): glyph-pad-layout
+            "rest": ("5", "0", "2", "10", "15"),                # games_rest=: minutes until the screen dims (screen-rest), 0 = never
             "shown": ("installed", "all")}                      # games_shown=: installed only, or also your not installed Steam/GOG games
 
 
@@ -1594,7 +1595,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"games": games(), "lutris": lutris_cmd() is not None,
                                     "view": get_setting("view"), "look": get_setting("look"), "sort": get_setting("sort"), "own": game_settings(), "debug": (CONF / "arcade-debug").exists(),
                                     "autostart": get_setting("autostart"), "shown": get_setting("shown"),
-                                    "buttons": get_setting("buttons"),
+                                    "buttons": get_setting("buttons"), "rest": get_setting("rest"),
                                     "retro": [[k, v[0], retro.bios_missing(k)] for k, v in retro.SYSTEMS.items()] if retro else None,
                                     "ownart": own_art(),
                                     "picture": lutris_picture_kind(), "mode": glyph_mode(),
@@ -1841,7 +1842,9 @@ def webkit_window(url):
     win.connect("focus-out-event", focus_out)
 
     # the gamepad, read by Arcade itself (native_pad), to the page while Arcade is in front
-    pad = {"b": [0] * 17, "a": [0.0] * 4, "n": [], "front": False}
+    # a button that was down when Arcade came to the front (it lit the screen, or chose Arcade at the
+    # start) is not a press for Arcade: it counts once it has been let go
+    pad = {"b": [0] * 17, "a": [0.0] * 4, "n": [], "front": False, "old": set()}
 
     def js(script):
         try:
@@ -1853,19 +1856,21 @@ def webkit_window(url):
                 pass
 
     def send():
-        b = pad["b"] if pad["front"] else [0] * 17    # not in front: everything let go
+        b = [0 if i in pad["old"] else v for i, v in enumerate(pad["b"])] if pad["front"] else [0] * 17    # not in front: everything let go
         a = pad["a"] if pad["front"] else [0.0] * 4
         js(f"window.glyphPad && window.glyphPad({json.dumps({'b': b, 'a': a, 'n': pad['n']})})")
         return False
 
     def pushed(b, a, names):
         pad["b"], pad["a"], pad["n"] = b, a, names
+        pad["old"] = {i for i in pad["old"] if b[i]}
         if pad["front"]:
             GLib.idle_add(send)
 
     def front(on):
         if pad["front"] != on:
             pad["front"] = on
+            pad["old"] = {i for i, v in enumerate(pad["b"]) if v} if on else set()
             send()
         return False
     win.connect("focus-in-event", lambda *_: front(True))

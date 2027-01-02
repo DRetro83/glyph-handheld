@@ -214,3 +214,6 @@ A system: your own picture = Een systeem: je eigen afbeelding
 This picture cannot be shown = Deze afbeelding kan niet getoond worden
 From Pictures and Downloads on the handheld. The first one is Arcade's own. = Uit Afbeeldingen en Downloads op de handheld. De eerste is die van Arcade zelf.
 No pictures yet. Put one in Pictures or Downloads on the handheld. = Nog geen afbeeldingen. Zet er een in Afbeeldingen of Downloads op de handheld.
+Screen rests after = Scherm rust na
+Never = Nooit
+Nothing used for this long: the screen dims, a minute later it goes dark. Any button lights it. Not during a game. = Zo lang niets gedaan: het scherm dimt, en een minuut later wordt het donker. Elke knop maakt het weer wakker. Niet tijdens een spel.
