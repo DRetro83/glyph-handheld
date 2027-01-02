@@ -125,3 +125,32 @@ if [ -f "$GC" ]; then
   grep -q '^sound_style=' "$GC" || echo "sound_style=soft" >> "$GC"
   grep -q '^sound_volume=' "$GC" || echo "sound_volume=quiet" >> "$GC"
 fi
+
+# one browser to see: Glyph Web. It runs on Firefox ESR, so that one stays, out of the start menu.
+# Once: what you change afterwards stays (Firefox back in the menu, another browser for links).
+# Without Glyph Web (taken away with apt) Firefox comes back.
+GD="${XDG_CONFIG_HOME:-$HOME/.config}/glyph"
+APPS=${GLYPH_APPS_DIR:-/usr/share/applications}
+links() { xdg-mime default "$1" x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml 2>/dev/null; }
+if [ -f "$APPS/glyph-web.desktop" ]; then
+  if [ ! -e "$GD/.one-browser" ]; then
+    mkdir -p "$GD"
+    grep -qx firefox-esr.desktop "$GD/menu-hidden" 2>/dev/null || echo firefox-esr.desktop >> "$GD/menu-hidden"
+    if [ -f "$GD/favorites" ]; then      # in Firefox's place
+      grep -qx glyph-web.desktop "$GD/favorites" || sed -i 's/^firefox-esr\.desktop$/glyph-web.desktop/' "$GD/favorites"
+      sed -i '/^firefox-esr\.desktop$/d' "$GD/favorites"
+    else                                 # never changed: Glyph's own list, with Glyph Web
+      for a in glyph-terminal glyph-files glyph-music glyph-web glyph-editor glyph-settings; do
+        [ ! -f "$APPS/$a.desktop" ] || echo "$a.desktop"
+      done > "$GD/favorites"
+    fi
+    # links from other programs, unless you chose another browser
+    case "$(xdg-mime query default x-scheme-handler/https 2>/dev/null)" in ''|firefox*) links glyph-web.desktop ;; esac
+    touch "$GD/.one-browser"
+  fi
+elif [ -e "$GD/.one-browser" ]; then
+  sed -i '/^firefox-esr\.desktop$/d' "$GD/menu-hidden" 2>/dev/null
+  sed -i 's/^glyph-web\.desktop$/firefox-esr.desktop/' "$GD/favorites" 2>/dev/null
+  [ "$(xdg-mime query default x-scheme-handler/https 2>/dev/null)" != glyph-web.desktop ] || links firefox-esr.desktop
+  rm -f "$GD/.one-browser"
+fi
