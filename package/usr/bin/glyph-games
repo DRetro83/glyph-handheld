@@ -85,6 +85,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import threading
@@ -963,6 +964,17 @@ def update_ready():
     return ready
 
 
+_EVENT = struct.Struct("llHHi")      # the kernel's input_event: seconds, microseconds, type, code, value
+
+
+def pad_events(dev):
+    """dev.read(), without its leak: python3-evdev 1.9.1 (Debian 13) keeps about 100 bytes of every event,
+    and a stick gives hundreds a second (RP6 2 Jan: 214 MB after 5 minutes of a game)."""
+    from evdev import InputEvent
+    data = os.read(dev.fd, 64 * _EVENT.size)
+    return [InputEvent(*x) for x in _EVENT.iter_unpack(data[:len(data) // _EVENT.size * _EVENT.size])]
+
+
 def native_pad(push):
     """Read every gamepad straight from evdev (not grabbed: glyph-padmouse and games read them too):
     the built-in one and any controller plugged in or paired (8BitDo, Xbox, ...), found again every
@@ -1067,7 +1079,7 @@ def native_pad(push):
                 continue
             b, a, info, trig = p["b"], p["a"], p["info"], p["trig"]
             try:
-                for ev in p["dev"].read():
+                for ev in pad_events(p["dev"]):
                     if ev.type == E.EV_MSC and ev.code == E.MSC_RAW and p["dev"].phys == COPY:
                         p["swap"] = bool(ev.value)
                     elif ev.type == E.EV_KEY and ev.code in BTN and ev.value in (0, 1):
@@ -1841,7 +1853,7 @@ def webkit_window(url):
     # the gamepad, read by Arcade itself (native_pad), to the page while Arcade is in front
     # a button that was down when Arcade came to the front (it lit the screen, or chose Arcade at the
     # start) is not a press for Arcade: it counts once it has been let go
-    pad = {"b": [0] * 17, "a": [0.0] * 4, "n": [], "front": False, "old": set()}
+    pad = {"b": [0] * 17, "a": [0.0] * 4, "n": [], "front": False, "old": set(), "due": False}
 
     def js(script):
         try:
@@ -1858,11 +1870,19 @@ def webkit_window(url):
         js(f"window.glyphPad && window.glyphPad({json.dumps({'b': b, 'a': a, 'n': pad['n']})})")
         return False
 
+    def sending():
+        pad["due"] = False
+        return send()
+
     def pushed(b, a, names):
-        pad["b"], pad["a"], pad["n"] = b, a, names
+        a = [round(x, 2) for x in a]
+        if (b, a, names) == (pad["b"], pad["a"], pad["n"]):
+            return                         # a stick that trembles
+        pad["b"], pad["a"], pad["n"] = list(b), a, names
         pad["old"] = {i for i in pad["old"] if b[i]}
-        if pad["front"]:
-            GLib.idle_add(send)
+        if pad["front"] and not pad["due"]:       # one at a time: it sends what is so by then
+            pad["due"] = True
+            GLib.idle_add(sending)
 
     def front(on):
         if pad["front"] != on:

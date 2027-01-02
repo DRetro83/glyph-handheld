@@ -19,6 +19,7 @@ import fcntl
 import os
 import select
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -35,6 +36,14 @@ LIGHTS = Path("/sys/class/backlight")
 STANDARD, MINUTE, WAYLAND = 5, 60, 30
 STICKS = {E.ABS_X, E.ABS_Y, E.ABS_RX, E.ABS_RY}
 HATS = {E.ABS_HAT0X, E.ABS_HAT0Y}
+EVENT = struct.Struct("llHHi")      # the kernel's input_event
+
+
+def events(dev):
+    """dev.read(), without its leak: python3-evdev 1.9.1 (Debian 13) keeps about 100 bytes of every event,
+    and a stick gives hundreds a second (RP6 2 Jan: 214 MB after 5 minutes of a game)."""
+    data = os.read(dev.fd, 64 * EVENT.size)
+    return [evdev.InputEvent(*x) for x in EVENT.iter_unpack(data[:len(data) // EVENT.size * EVENT.size])]
 
 
 def say(*a):
@@ -112,7 +121,7 @@ class Inputs:
         d, axes = self.devs[fd]
         hit = False
         try:
-            for ev in d.read():
+            for ev in events(d):
                 if ev.type == E.EV_KEY:
                     hit = hit or ev.code != E.KEY_POWER       # glyph-handheld-power's own
                 elif ev.type == E.EV_REL:
