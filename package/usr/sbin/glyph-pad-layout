@@ -18,14 +18,17 @@ and Arcade can undo it: Select+Y stays Select+Y.
 
 When it stops, the real gamepad is given back (ExecStopPost: glyph-pad-layout --restore).
 """
+import errno
 import glob
 import os
 import select
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import time
+import traceback
 
 import evdev
 from evdev import ecodes as E
@@ -33,11 +36,19 @@ from evdev import ecodes as E
 PHYS = "glyph-pad-layout"
 WANT, STATE = "/run/glyph-pad-want", "/run/glyph-pad-layout"
 RULE = "/run/udev/rules.d/62-glyph-pad-layout.rules"
+EVENT = struct.Struct("llHHi")      # the kernel's input_event: seconds, microseconds, type, code, value
 SWAP = {E.BTN_SOUTH: E.BTN_EAST, E.BTN_EAST: E.BTN_SOUTH, E.BTN_NORTH: E.BTN_WEST, E.BTN_WEST: E.BTN_NORTH}
 
 
 def say(*a):
     print("glyph-pad-layout:", *a, flush=True)
+
+
+def events(dev):
+    """dev.read(), without its leak: python3-evdev 1.9.1 (Debian 13) keeps about 100 bytes of every event,
+    and a stick gives hundreds a second (RP6 2 Jan: 214 MB after 5 minutes of a game)."""
+    data = os.read(dev.fd, 64 * EVENT.size)
+    return [evdev.InputEvent(*x) for x in EVENT.iter_unpack(data[:len(data) // EVENT.size * EVENT.size])]
 
 
 def ready():
@@ -125,6 +136,15 @@ class Copy:
         self.swapped = False
         self.held = set()         # the four buttons, as the real gamepad has them
 
+    def put(self, *what):
+        """Write to the copy. "Not now" is no reason to lose it: a button would stay pressed."""
+        for _ in range(50):
+            try:
+                return self.out.write(*what)
+            except (BlockingIOError, InterruptedError):
+                time.sleep(.001)
+        say("an event did not get through:", *what)
+
     def event(self, ev):
         if ev.type == E.EV_SYN and ev.code != E.SYN_REPORT:
             return                # SYN_DROPPED is about the real one's queue
@@ -133,7 +153,7 @@ class Copy:
             (self.held.discard if ev.value == 0 else self.held.add)(code)
             if self.swapped:
                 code = SWAP[code]
-        self.out.write(ev.type, code, ev.value)
+        self.put(ev.type, code, ev.value)
 
     def turn(self, on):
         """The other layout, once none of the four is held."""
@@ -147,35 +167,39 @@ class Copy:
             os.replace(STATE + ".new", STATE)
         except OSError:
             pass
-        self.out.write(E.EV_MSC, E.MSC_RAW, int(on))
-        self.out.syn()
+        self.put(E.EV_MSC, E.MSC_RAW, int(on))
+        self.put(E.EV_SYN, E.SYN_REPORT, 0)
         say("a game: A = A (nintendo)" if on else "by place (xbox)")
         return True
 
 
 def rumble(real, out, effects):
     """Rumble goes the other way: from the game, through the copy, to the real motors."""
-    for ev in out.read():
+    for ev in events(out):
         if ev.type == E.EV_UINPUT and ev.code == E.UI_FF_UPLOAD:
             up = out.begin_upload(ev.value)
-            try:
+            up.retval = -1
+            try:                  # (the game waits in there until end_upload)
                 mine = up.effect.id
                 up.effect.id = effects.get(mine, -1)
                 effects[mine] = real.upload_effect(up.effect)
                 up.effect.id = mine
                 up.retval = 0
             except OSError:
-                up.retval = -1
-            out.end_upload(up)
+                pass
+            finally:
+                out.end_upload(up)
         elif ev.type == E.EV_UINPUT and ev.code == E.UI_FF_ERASE:
             er = out.begin_erase(ev.value)
+            er.retval = -1
             try:
                 if er.effect_id in effects:
                     real.erase_effect(effects.pop(er.effect_id))
                 er.retval = 0
             except OSError:
-                er.retval = -1
-            out.end_erase(er)
+                pass
+            finally:
+                out.end_erase(er)
         elif ev.type == E.EV_FF:
             real.write(E.EV_FF, effects.get(ev.code, ev.code), ev.value)
 
@@ -213,14 +237,31 @@ def main():
     out.syn()
     say(real.name, real.path, "-> a copy", "with rumble" if motors else "")
     ready()
-    effects, last = {}, 0.0
+    effects, last, told = {}, 0.0, set()
+
+    def hiccup(e, where):
+        """Something failed for a moment. Stopping takes the controller away in the middle of a game
+        (RP6 2 Jan: "Resource temporarily unavailable"), so only when the gamepad itself is gone."""
+        if e.errno in (errno.ENODEV, errno.EBADF):
+            raise e
+        if (where, e.errno) not in told:       # once each, with its place
+            told.add((where, e.errno))
+            say(f"{where}: {e}, going on;", " < ".join(f"{f.name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__))))
+        time.sleep(.002)
+
     while True:
         r, _, _ = select.select([real.fd] + ([out.fd] if motors else []), [], [], .25)
         if real.fd in r:
-            for ev in real.read():
-                copy.event(ev)
+            try:
+                for ev in events(real):
+                    copy.event(ev)
+            except OSError as e:
+                hiccup(e, "buttons")
         if motors and out.fd in r:
-            rumble(real, out, effects)
+            try:
+                rumble(real, out, effects)
+            except OSError as e:
+                hiccup(e, "rumble")
         now = time.monotonic()
         if now - last >= .25:
             last = now

@@ -2467,26 +2467,40 @@ window.glyphPad = st => {
   NATIVE = {id: "Arcade (evdev): " + ((st.n || []).join(" + ") || "none"), mapping: "standard", buttons: st.b.map(v => ({pressed: !!v, value: v})), axes: st.a};
   startPoll();
 };
+/* Arcade's own gamepad comes as messages: look then, and again only while a direction is held. No more
+   looking at every picture of the screen: with the monitor just gone that ran thousands of times a
+   second and Arcade hung (RP6 2 Jan). */
+let padTimer = 0;
+function padLook() {
+  clearTimeout(padTimer); padTimer = 0;
+  if (document.hidden) return;
+  readPad(NATIVE, performance.now());
+  if (held.LEFT || held.RIGHT || held.UP || held.DOWN) padTimer = setTimeout(padLook, 30);
+}
 const padsNow = () => NATIVE ? [NATIVE] : (navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []);
 function startPoll() {
+  if (NATIVE) return padLook();
   if (!padLoop && !document.hidden && padsNow().length) { padLoop = true; requestAnimationFrame(poll); }
 }
 function poll(now) {
   const pads = padsNow();
-  if (!pads.length || document.hidden) { padLoop = false; return; }
-  const p = pads[0];
+  if (!pads.length || document.hidden || NATIVE) { padLoop = false; return; }
+  readPad(pads[0], now);
+  requestAnimationFrame(poll);
+}
+function readPad(p, now) {
   if (p) {
     const b = i => !!(p.buttons[i] && p.buttons[i].pressed);
     /* An axis that rests at -1 or +1 is a trigger, not a stick (on the RP6, WebKit puts R2 at
        axes[1], where the left stick's up/down should be: it read "up" all the time). */
-    calibrate(p);
-    const stick = i => AXIS_KIND[i] === "stick" && AXIS_LIVE[i] ? (p.axes[i] || 0) : 0;
+    if (!NATIVE) calibrate(p);        /* glyph-games says which axis is which */
+    const stick = i => NATIVE ? p.axes[i] || 0 : AXIS_KIND[i] === "stick" && AXIS_LIVE[i] ? (p.axes[i] || 0) : 0;
     const ax = stick(0), ay = stick(1);
     const trig = name => AXIS_TRIG[name] !== undefined && (p.axes[AXIS_TRIG[name]] || 0) - AXIS_REST[AXIS_TRIG[name]] > 1;
     const s = {LEFT:b(LEFT) || ax < -.6, RIGHT:b(RIGHT) || ax > .6, UP:b(UP) || ay < -.6, DOWN:b(DOWN) || ay > .6,
       A:b(PAD.A), OPTS:b(START), B:b(PAD.B), X:b(PAD.X), Y:b(PAD.Y), L1:b(L1), R1:b(R1),
       L2:b(L2) || trig("L2"), R2:b(R2) || trig("R2"), QUICK:b(11), HOME:b(16)};
-    if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; requestAnimationFrame(poll); return; }
+    if (modal === "test") { drawTest(p); if (b(START) && !held.START) { held.START = true; closeModal(); } else if (!b(START)) held.START = false; return; }
     /* Select + a button, as on the desktop: Select+Y = the keyboard (Arcade's own, to search),
        Select+A = the quick menu. While Arcade is in front glyph-padmouse leaves these two to Arcade;
        the rest (Select+Home, Select+Back, Select+Start, Select+X) stay glyph-padmouse's. */
@@ -2506,7 +2520,6 @@ function poll(now) {
       held[k] = s[k];
     }
   }
-  requestAnimationFrame(poll);
 }
 addEventListener("gamepadconnected", () => { toast(t("Controller connected")); startPoll(); });
 document.addEventListener("visibilitychange", startPoll);

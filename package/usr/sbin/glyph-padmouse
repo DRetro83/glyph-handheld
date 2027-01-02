@@ -54,9 +54,16 @@ it leaves them to this program while a browser is in front (Glyph newer than 1.0
 It reads the gamepads (and gpio-keys for M1/M2) without taking them away from games,
 and writes to a virtual mouse and keyboard (uinput).
 """
-import json, os, pwd, re, select, signal, sqlite3, subprocess, sys, threading, time
+import json, os, pwd, re, select, signal, sqlite3, struct, subprocess, sys, threading, time
 import evdev
 from evdev import ecodes as E, UInput
+
+EVENT = struct.Struct("llHHi")      # the kernel's input_event
+def events(dev):
+    """dev.read(), without its leak: python3-evdev 1.9.1 (Debian 13) keeps about 100 bytes of every event,
+    and a stick gives hundreds a second (RP6 2 Jan: 214 MB after 5 minutes of a game)."""
+    data = os.read(dev.fd, 64 * EVENT.size)
+    return [evdev.InputEvent(*x) for x in EVENT.iter_unpack(data[:len(data) // EVENT.size * EVENT.size])]
 
 # ---------- the touch screen: back and forward in a web browser ----------
 BROWSER = re.compile(r"(org\.mozilla\.)?firefox|glyph-web|librewolf|vivaldi|chromium|google-chrome|brave", re.I)
@@ -76,7 +83,7 @@ class Touch:
     def read(self, t):
         """(from, to) in the touch screen's own directions, 0..1, when such a swipe ended; else None."""
         end = None
-        for ev in self.dev.read():
+        for ev in events(self.dev):
             if ev.type == E.EV_ABS:
                 if ev.code == E.ABS_MT_SLOT:
                     self.slot = ev.value
@@ -824,7 +831,7 @@ while True:
     r, _, _ = select.select(fds, [], [], TICK)
     if extra and extra.fd in r:
         try:
-            for ev in extra.read():
+            for ev in events(extra):
                 if ev.type == E.EV_KEY and ev.code in EXTRA_NAME:
                     button(EXTRA_NAME[ev.code], ev.value)
         except OSError:
@@ -843,13 +850,13 @@ while True:
             continue
         p = pads[fd]
         try:
-            events = list(p.dev.read())
+            came = events(p.dev)
         except BlockingIOError:
             continue
         except OSError:
             drop(fd)
             continue
-        for ev in events:
+        for ev in came:
             pad_event(p, ev)
     now = time.monotonic(); dt = now - last; last = now
     if not active: continue
