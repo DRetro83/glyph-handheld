@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # components - the big parts of Glyph handheld that come with a fixed version
 # (assets.lock in this package): Lutris, Wine (x86-64, WoW64, run by Box64),
-# Wine Mono and Wine Gecko. The image build and glyph-handheld-update both use
+# Wine Mono and Wine Gecko; and Glyph Web, always its newest release. The image build and glyph-handheld-update both use
 # this, so a handheld gets the same parts as a new image.
 #
 #   components status                 one line per part: name, what you have, what the package wants
@@ -10,14 +10,16 @@
 #                                     with --from, take the downloads from DIR (the image build)
 #
 # Only parts the device asks for: Wine (with Mono and Gecko) when WINE=yes in
-# /etc/glyph-handheld.conf, Lutris when LUTRIS_VERSION is set.
+# /etc/glyph-handheld.conf, Lutris when LUTRIS_VERSION is set, Glyph Web when GLYPH_WEB=yes
+# (taken away with apt, it stays away).
 set -euo pipefail
 LOCK=${GLYPH_ASSETS_LOCK:-/usr/share/glyph-handheld/assets.lock}
 CONF=${GLYPH_HANDHELD_CONF:-/etc/glyph-handheld.conf}
 WINE_DIR=${GLYPH_WINE_DIR:-/opt/wine}
 # shellcheck disable=SC1090
 . "$LOCK"
-WINE=
+WINE=; GLYPH_WEB=
+WEB_CAME=${GLYPH_WEB_CAME:-/var/lib/glyph-handheld/glyph-web-came}     # there: it was installed once
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
 
@@ -41,6 +43,28 @@ have_gecko() {   # the version only when both (x86_64 and x86) are there
   done
 }
 
+have_web() { dpkg-query -W -f='${db:Status-Status} ${Version}' glyph-web 2>/dev/null | sed -n 's/^installed //p' || true; }
+# The newest release: WEB_WANT (its version), WEB_URL and WEB_SUM; empty without internet.
+# The release v0.18.0 has the package 0.18.0+signed1, v0.18.0-2 has 0.18.0+signed2.
+find_web() {
+  [ "${GLYPH_WEB:-}" = yes ] && [ -z "${WEB_WANT:-}" ] || return 0
+  [ -n "$(have_web)" ] || [ ! -e "$WEB_CAME" ] || return 0
+  if [ -n "${FROM:-}" ] && [ -f "$FROM/glyph-web.deb" ]; then
+    WEB_WANT=$(dpkg-deb -f "$FROM/glyph-web.deb" Version); WEB_URL=; WEB_SUM=
+  else
+    read -r WEB_WANT WEB_URL WEB_SUM < <(curl -fsSL --max-time 20 https://api.github.com/repos/DRetro83/glyph-web/releases/latest 2>/dev/null | python3 -c '
+import json, re, sys
+try:
+    r = json.load(sys.stdin)
+    m = re.fullmatch(r"v([0-9.]+)(?:-([0-9]+))?", r["tag_name"])
+    a = next(x for x in r["assets"] if x["name"] == "glyph-web.deb")
+    print(f"{m[1]}+signed{m[2] or 1}", a["browser_download_url"], (a.get("digest") or "").removeprefix("sha256:"))
+except (ValueError, KeyError, TypeError, StopIteration):
+    pass') || true
+  fi
+  export WEB_WANT WEB_URL WEB_SUM
+}
+
 # name have want, for every part this device has
 # (a part without a version in assets.lock is left alone)
 parts() {
@@ -50,6 +74,7 @@ parts() {
     [ -n "${WINE_MONO_VERSION:-}" ] && echo "wine-mono $(have_mono) $WINE_MONO_VERSION"
     [ -n "${WINE_GECKO_VERSION:-}" ] && echo "wine-gecko $(have_gecko) $WINE_GECKO_VERSION"
   fi
+  [ -n "${WEB_WANT:-}" ] && echo "glyph-web $(have_web) $WEB_WANT"
   return 0
 }
 # a part is outdated when it is missing or older (never when it is newer)
@@ -175,6 +200,15 @@ install_gecko() {
   find "$WINE_DIR/share/wine/gecko" -mindepth 1 -maxdepth 1 ! -name "wine-gecko-$WINE_GECKO_VERSION-*" -exec rm -rf {} +
 }
 
+install_web() {
+  get glyph-web.deb "${WEB_SUM:-}" ${WEB_URL:+"$WEB_URL"}
+  [ "$(dpkg-deb -f "$WORK/glyph-web.deb" Package)" = glyph-web ] || { say "glyph-web.deb is not Glyph Web"; return 1; }
+  chmod 755 "$WORK"; chmod 644 "$WORK/glyph-web.deb"
+  apt-get install -y "$WORK/glyph-web.deb"
+  mkdir -p "$(dirname "$WEB_CAME")"; touch "$WEB_CAME"
+}
+
+case "${1:-}" in status|outdated) find_web ;; esac
 case "${1:-}" in
   status) parts | while read -r n h w; do [ -z "$w" ] && { w=$h; h=-; }; echo "$n ${h:--} $w"; done ;;
   outdated) out=$(outdated); [ -n "$out" ] || exit 1; echo "$out" ;;
@@ -183,12 +217,13 @@ case "${1:-}" in
     [ "${2:-}" = --from ] && FROM=${3:?--from DIR}
     export DEBIAN_FRONTEND=noninteractive
     WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+    find_web
     todo=$(outdated || true)
     [ -n "$todo" ] || { say "everything is up to date"; exit 0; }
     # every part on its own (its own process, so an error stops only that part);
     # Wine first: Mono and Gecko go into it
     failed=
-    for n in lutris wine wine-mono wine-gecko; do
+    for n in lutris wine wine-mono wine-gecko glyph-web; do
       line=$(echo "$todo" | awk -v n="$n" '$1 == n')
       [ -n "$line" ] || continue
       case "$n:$failed " in wine-*:*" wine "*) say "$n waits for Wine"; failed="$failed $n"; continue ;; esac
@@ -196,7 +231,9 @@ case "${1:-}" in
       if FROM=$FROM WORK=$WORK bash "$0" _one "$n"; then
         say "$n done"; [ "$n" = wine ] && wine_new=1
       else
-        say "$n did NOT work"; failed="$failed $n"
+        say "$n did NOT work"
+        # Glyph Web is an extra: without it the rest of the update goes on
+        [ "$n" = glyph-web ] || failed="$failed $n"
       fi
     done
     # a new Wine while Mono and Gecko were fine: check them again
@@ -217,6 +254,7 @@ case "${1:-}" in
       wine) install_wine ;;
       wine-mono) install_mono ;;
       wine-gecko) install_gecko ;;
+      glyph-web) install_web ;;
       *) exit 2 ;;
     esac ;;
   *) echo "usage: components status | outdated | install [--from DIR]" >&2; exit 2 ;;
